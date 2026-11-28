@@ -27,9 +27,21 @@ export function shot(file) {
       writeFileSync(file, await page.screenshot({ scale: "css" }));
       return file;
     }
+    // The frame at its real size in the top left corner, captured beyond the
+    // window's edges, whatever the window's size.
+    const { width, height } = await frame.evaluate(() => ({
+      width: globalThis.innerWidth,
+      height: globalThis.innerHeight
+    }));
     await page.evaluate(() => globalThis.__tvScreen.unscaled(true));
     try {
-      writeFileSync(file, await page.locator("#tv").screenshot({ scale: "css" }));
+      const session = await page.context().newCDPSession(page);
+      const { data } = await session.send("Page.captureScreenshot", {
+        format: "png",
+        captureBeyondViewport: true,
+        clip: { x: 0, y: 0, width, height, scale: 1 }
+      });
+      writeFileSync(file, Buffer.from(data, "base64"));
     } finally {
       await page.evaluate(() => globalThis.__tvScreen.unscaled(false));
     }

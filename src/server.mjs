@@ -37,7 +37,15 @@ iframe{position:absolute;left:50%;top:50%;width:${width}px;height:${height}px;bo
   var frame = document.getElementById("tv");
   var forced = null;
   function fit() {
-    var scale = forced || Math.min(innerWidth / ${width}, innerHeight / ${height});
+    if (forced) {
+      frame.style.left = "0";
+      frame.style.top = "0";
+      frame.style.transform = "none";
+      return;
+    }
+    var scale = Math.min(innerWidth / ${width}, innerHeight / ${height});
+    frame.style.left = "50%";
+    frame.style.top = "50%";
     frame.style.transform =
       "translate(" + (-${width} * scale) / 2 + "px," + (-${height} * scale) / 2 + "px) scale(" + scale + ")";
   }
