@@ -26,9 +26,12 @@ export function createServices({ app, profile, log }) {
     if (running.has(id)) return true;
     const service = app.services.find((entry) => entry.id === id);
     if (!service) return false;
+    // Its own process group: through Volta a service is a wrapper with a
+    // Node child, and both have to stop with the harness.
     const child = spawn(command, [...prefix, runner, path.join(app.dir, service.src)], {
       cwd: app.dir,
-      stdio: ["ignore", "pipe", "pipe"]
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: true
     });
     const name = id.split(".").pop();
     const forward = (stream) =>
@@ -50,7 +53,13 @@ export function createServices({ app, profile, log }) {
   }
 
   function stopAll() {
-    running.forEach((child) => child.kill("SIGTERM"));
+    running.forEach((child) => {
+      try {
+        process.kill(-child.pid, "SIGTERM");
+      } catch {
+        child.kill("SIGTERM");
+      }
+    });
   }
 
   return { start, stopAll };

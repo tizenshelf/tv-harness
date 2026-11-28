@@ -193,5 +193,6 @@ export async function run(options) {
   context.on("close", stop);
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
+  process.on("exit", () => services.stopAll());
   return { context, page, stop };
 }
