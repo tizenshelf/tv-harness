@@ -16,36 +16,41 @@ function log(line) {
   console.log(`${new Date().toISOString().slice(11, 19)} ${line}`);
 }
 
-// Keeps the page a TV screen (profile.viewport in CSS pixels) shown at the
-// largest scale that fits the window, however the window is resized.
+// Keeps the page a TV screen (profile.viewport in CSS pixels) shown whole,
+// centered, at the largest scale that fits the window, with black bars like
+// a TV's, however the window is resized.
 async function fitTvScreen(context, page, viewport) {
   const session = await context.newCDPSession(page);
   const { windowId } = await session.send("Browser.getWindowForTarget");
-  // The window frame (title bar, borders), measured once before scaling.
-  const measured = await session.send("Runtime.evaluate", {
-    expression: "[window.outerWidth - window.innerWidth, window.outerHeight - window.innerHeight]",
-    returnByValue: true
-  });
-  const [frameWidth, frameHeight] = measured.result.value;
-  let last = "";
+  let lastBounds = "";
   const fit = async () => {
     const { bounds } = await session.send("Browser.getWindowBounds", { windowId });
-    const width = Math.max(1, bounds.width - frameWidth);
-    const height = Math.max(1, bounds.height - frameHeight);
+    const key = `${bounds.width}x${bounds.height}:${bounds.windowState}`;
+    if (key === lastBounds) return;
+    lastBounds = key;
+    // The window's real content size, read without the emulation on.
+    await session.send("Emulation.clearDeviceMetricsOverride");
+    const measured = await session.send("Runtime.evaluate", {
+      expression: "[window.innerWidth, window.innerHeight]",
+      returnByValue: true
+    });
+    const [width, height] = measured.result.value;
     const scale = Math.min(width / viewport.width, height / viewport.height);
-    const key = scale.toFixed(4);
-    if (key === last) return;
-    last = key;
     await session.send("Emulation.setDeviceMetricsOverride", {
       width: viewport.width,
       height: viewport.height,
       deviceScaleFactor: 1,
       mobile: false,
       scale,
+      positionX: Math.max(0, Math.floor((width - viewport.width * scale) / 2)),
+      positionY: Math.max(0, Math.floor((height - viewport.height * scale) / 2)),
       screenWidth: viewport.width,
       screenHeight: viewport.height
     });
   };
+  await session.send("Emulation.setDefaultBackgroundColorOverride", {
+    color: { r: 0, g: 0, b: 0, a: 1 }
+  });
   await fit();
   const timer = setInterval(() => fit().catch(() => {}), 400);
   page.on("close", () => clearInterval(timer));
