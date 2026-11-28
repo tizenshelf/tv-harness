@@ -23,9 +23,10 @@ node bin/tv-harness.mjs key ArrowDown 3       # remote key presses
 node bin/tv-harness.mjs eval "location.href"  # JavaScript in the app
 ```
 
-`--headless` runs without a window, `--scale` sets the window size (0.5 shows
-1920x1080 in a 960x540 window), `--reset-storage` reloads the profile's saved
-app storage.
+The window can be resized freely: the TV screen (1920x1080) is always shown
+whole, scaled to fit. `--scale` sets the window's first size (0.5: half the TV
+screen), `--headless` runs without a window, `--reset-storage` reloads the
+profile's saved app storage.
 
 ## What a profile emulates
 

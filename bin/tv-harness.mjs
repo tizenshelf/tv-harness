@@ -6,7 +6,7 @@ import { run } from "../src/run.mjs";
 
 const USAGE = `tv-harness <command>
 
-  run --app <wgt|dir> [--profile tizen-9] [--headless] [--scale 0.5]
+  run --app <wgt|dir> [--profile tizen-9] [--headless] [--scale 0.5 (first window size)]
       [--port 4180] [--reset-storage] [--storage-app nuvio] [--verbose]
       Opens the app the way the profile's TV runs it, in a window.
   shot <file.png>        Screenshot of the running app at TV resolution.

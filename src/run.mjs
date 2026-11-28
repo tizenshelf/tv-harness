@@ -16,6 +16,41 @@ function log(line) {
   console.log(`${new Date().toISOString().slice(11, 19)} ${line}`);
 }
 
+// Keeps the page a TV screen (profile.viewport in CSS pixels) shown at the
+// largest scale that fits the window, however the window is resized.
+async function fitTvScreen(context, page, viewport) {
+  const session = await context.newCDPSession(page);
+  const { windowId } = await session.send("Browser.getWindowForTarget");
+  // The window frame (title bar, borders), measured once before scaling.
+  const measured = await session.send("Runtime.evaluate", {
+    expression: "[window.outerWidth - window.innerWidth, window.outerHeight - window.innerHeight]",
+    returnByValue: true
+  });
+  const [frameWidth, frameHeight] = measured.result.value;
+  let last = "";
+  const fit = async () => {
+    const { bounds } = await session.send("Browser.getWindowBounds", { windowId });
+    const width = Math.max(1, bounds.width - frameWidth);
+    const height = Math.max(1, bounds.height - frameHeight);
+    const scale = Math.min(width / viewport.width, height / viewport.height);
+    const key = scale.toFixed(4);
+    if (key === last) return;
+    last = key;
+    await session.send("Emulation.setDeviceMetricsOverride", {
+      width: viewport.width,
+      height: viewport.height,
+      deviceScaleFactor: 1,
+      mobile: false,
+      scale,
+      screenWidth: viewport.width,
+      screenHeight: viewport.height
+    });
+  };
+  await fit();
+  const timer = setInterval(() => fit().catch(() => {}), 400);
+  page.on("close", () => clearInterval(timer));
+}
+
 // The app's own storage, as a TV that has used it would have it. Only the
 // key count is ever printed.
 async function seedStorage(page, origin, file) {
@@ -60,11 +95,15 @@ export async function run(options) {
   mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
   const context = await chromium.launchPersistentContext(userDataDir, {
     headless: options.headless,
-    viewport: profile.viewport,
+    // Headless: the TV screen itself. In a window: the window's own size,
+    // with the TV screen scaled into it (fitTvScreen).
+    viewport: options.headless ? profile.viewport : null,
     userAgent: profile.userAgent,
     locale: profile.language,
     args: [
-      `--force-device-scale-factor=${options.headless ? 1 : options.scale}`,
+      `--window-size=${Math.round(profile.viewport.width * options.scale)},${Math.round(
+        profile.viewport.height * options.scale
+      )}`,
       `--remote-debugging-port=${CDP_PORT}`,
       "--autoplay-policy=no-user-gesture-required",
       // A TV web app with <access origin="*"> is not held to CORS.
@@ -92,6 +131,7 @@ export async function run(options) {
 
   const storage = profile.storage[options.storageApp];
   if (storage && (fresh || options.resetStorage)) await seedStorage(page, origin, storage);
+  if (!options.headless) await fitTvScreen(context, page, profile.viewport);
   await page.goto(`${origin}/${app.start}`);
 
   mkdirSync(path.dirname(SESSION_FILE), { recursive: true });
