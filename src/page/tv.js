@@ -4,7 +4,8 @@
 (function installTv() {
   "use strict";
   var harness = window.__TV_HARNESS__;
-  if (!harness || window.tizen) return;
+  // The harness's own pages (the window's screen) are not the TV app.
+  if (!harness || window.tizen || location.pathname.indexOf("/__harness/") === 0) return;
   var profile = harness.profile;
   var app = harness.app;
 

@@ -23,8 +23,9 @@ node bin/tv-harness.mjs key ArrowDown 3       # remote key presses
 node bin/tv-harness.mjs eval "location.href"  # JavaScript in the app
 ```
 
-The window can be resized freely: the TV screen (1920x1080) is always shown
-whole, scaled to fit. `--scale` sets the window's first size (0.5: half the TV
+The window can be resized freely: the app runs in a frame of the TV's screen
+size (1920x1080), scaled to fit the window and centered on black bars, so the
+app always sees exactly the TV's viewport. `--scale` sets the window's first size (0.5: half the TV
 screen), `--headless` runs without a window, `--reset-storage` reloads the
 profile's saved app storage.
 

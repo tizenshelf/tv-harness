@@ -16,46 +16,6 @@ function log(line) {
   console.log(`${new Date().toISOString().slice(11, 19)} ${line}`);
 }
 
-// Keeps the page a TV screen (profile.viewport in CSS pixels) shown whole,
-// centered, at the largest scale that fits the window, with black bars like
-// a TV's, however the window is resized.
-async function fitTvScreen(context, page, viewport) {
-  const session = await context.newCDPSession(page);
-  const { windowId } = await session.send("Browser.getWindowForTarget");
-  let lastBounds = "";
-  const fit = async () => {
-    const { bounds } = await session.send("Browser.getWindowBounds", { windowId });
-    const key = `${bounds.width}x${bounds.height}:${bounds.windowState}`;
-    if (key === lastBounds) return;
-    lastBounds = key;
-    // The window's real content size, read without the emulation on.
-    await session.send("Emulation.clearDeviceMetricsOverride");
-    const measured = await session.send("Runtime.evaluate", {
-      expression: "[window.innerWidth, window.innerHeight]",
-      returnByValue: true
-    });
-    const [width, height] = measured.result.value;
-    const scale = Math.min(width / viewport.width, height / viewport.height);
-    await session.send("Emulation.setDeviceMetricsOverride", {
-      width: viewport.width,
-      height: viewport.height,
-      deviceScaleFactor: 1,
-      mobile: false,
-      scale,
-      positionX: Math.max(0, Math.floor((width - viewport.width * scale) / 2)),
-      positionY: Math.max(0, Math.floor((height - viewport.height * scale) / 2)),
-      screenWidth: viewport.width,
-      screenHeight: viewport.height
-    });
-  };
-  await session.send("Emulation.setDefaultBackgroundColorOverride", {
-    color: { r: 0, g: 0, b: 0, a: 1 }
-  });
-  await fit();
-  const timer = setInterval(() => fit().catch(() => {}), 400);
-  page.on("close", () => clearInterval(timer));
-}
-
 // The app's own storage, as a TV that has used it would have it. Only the
 // key count is ever printed.
 async function seedStorage(page, origin, file) {
@@ -80,6 +40,7 @@ export async function run(options) {
   const services = createServices({ app, profile, log });
   const server = createServer({
     app,
+    screen: profile.viewport,
     onControl(action, body) {
       if (action === "service-start") return { started: services.start(body.id) };
       if (action === "app-exit") log("app exited");
@@ -100,8 +61,7 @@ export async function run(options) {
   mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
   const context = await chromium.launchPersistentContext(userDataDir, {
     headless: options.headless,
-    // Headless: the TV screen itself. In a window: the window's own size,
-    // with the TV screen scaled into it (fitTvScreen).
+    // Headless: the TV screen itself. In a window: the window's own size.
     viewport: options.headless ? profile.viewport : null,
     userAgent: profile.userAgent,
     locale: profile.language,
@@ -136,8 +96,9 @@ export async function run(options) {
 
   const storage = profile.storage[options.storageApp];
   if (storage && (fresh || options.resetStorage)) await seedStorage(page, origin, storage);
-  if (!options.headless) await fitTvScreen(context, page, profile.viewport);
-  await page.goto(`${origin}/${app.start}`);
+  // In a window the app runs in a TV-sized frame that the screen page
+  // scales into the window (server.mjs); headless, it is the page itself.
+  await page.goto(options.headless ? `${origin}/${app.start}` : `${origin}/__harness/screen`);
 
   mkdirSync(path.dirname(SESSION_FILE), { recursive: true });
   writeFileSync(

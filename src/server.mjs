@@ -22,7 +22,42 @@ const TYPES = {
 
 // Serves the app's files like the TV's file:// root, plus the harness's own
 // control routes under /__harness/.
-export function createServer({ app, onControl }) {
+// The window's page: the TV screen as a frame of the profile's size, scaled
+// to fit the window and centered on black, as a TV letterboxes. The app in
+// the frame sees exactly the TV's viewport.
+export function screenPage({ width, height }, src) {
+  return `<!doctype html>
+<html><head><meta charset="utf-8"><title>TV</title><style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+iframe{position:absolute;left:50%;top:50%;width:${width}px;height:${height}px;border:0;transform-origin:0 0;background:#000}
+</style></head><body>
+<iframe id="tv" src="${src}" allow="autoplay; fullscreen; encrypted-media"></iframe>
+<script>
+(function () {
+  var frame = document.getElementById("tv");
+  var forced = null;
+  function fit() {
+    var scale = forced || Math.min(innerWidth / ${width}, innerHeight / ${height});
+    frame.style.transform =
+      "translate(" + (-${width} * scale) / 2 + "px," + (-${height} * scale) / 2 + "px) scale(" + scale + ")";
+  }
+  addEventListener("resize", fit);
+  // Keys belong to the TV: keep the focus in the frame.
+  frame.addEventListener("load", function () {
+    frame.focus();
+    // The window shows the app's own title.
+    try { document.title = frame.contentDocument.title || document.title; } catch (error) {}
+  });
+  addEventListener("mouseup", function () { setTimeout(function () { frame.focus(); }); });
+  addEventListener("keydown", function () { frame.focus(); }, true);
+  // Screenshots at TV resolution show the frame unscaled for a moment.
+  window.__tvScreen = { unscaled: function (on) { forced = on ? 1 : null; fit(); } };
+  fit();
+})();
+</script></body></html>`;
+}
+
+export function createServer({ app, screen, onControl }) {
   return http.createServer((request, response) => {
     const url = new URL(request.url, "http://localhost");
     if (url.pathname.startsWith("/__harness/") && request.method === "POST") {
@@ -36,6 +71,11 @@ export function createServer({ app, onControl }) {
         response.writeHead(200, { "Content-Type": "application/json" });
         response.end(JSON.stringify(answer ?? {}));
       });
+      return;
+    }
+    if (url.pathname === "/__harness/screen") {
+      response.writeHead(200, { "Content-Type": TYPES[".html"] });
+      response.end(screenPage(screen, `/${app.start}`));
       return;
     }
     // The page the window opens on, at the app's origin, before the app.
