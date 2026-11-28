@@ -7,7 +7,7 @@ import { run } from "../src/run.mjs";
 const USAGE = `tv-harness <command>
 
   run --app <wgt|dir> [--profile tizen-9] [--headless] [--scale 0.5 (first window size)]
-      [--port 4180] [--reset-storage] [--storage-app nuvio] [--verbose]
+      [--port 4180] [--reset-storage] [--storage-app nuvio] [--verbose] [--writes]
       Opens the app the way the profile's TV runs it, in a window.
   shot <file.png>        Screenshot of the running app at TV resolution.
   key <name> [times]     Presses a remote key: ArrowUp, Enter, Back, MediaPlayPause, ...
@@ -30,7 +30,8 @@ try {
         port: { type: "string", default: "4180" },
         "reset-storage": { type: "boolean", default: false },
         "storage-app": { type: "string", default: "nuvio" },
-        verbose: { type: "boolean", default: false }
+        verbose: { type: "boolean", default: false },
+        writes: { type: "boolean", default: false }
       }
     });
     if (!values.app) throw new Error("run needs --app <wgt|dir>");
@@ -42,7 +43,8 @@ try {
       port: Number(values.port),
       resetStorage: values["reset-storage"],
       storageApp: values["storage-app"],
-      verbose: values.verbose
+      verbose: values.verbose,
+      writes: values.writes
     });
   } else if (command === "shot") {
     console.log(await shot(rest[0] || "tv.png"));

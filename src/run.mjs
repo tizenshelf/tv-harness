@@ -49,6 +49,28 @@ async function keepTvShape(context, page, viewport) {
   page.on("close", () => clearInterval(timer));
 }
 
+// Hosts the profile keeps read-only (a real account behind a mirrored
+// storage): reads pass, writes are refused, so trying things out never
+// changes the account. --writes lets them through.
+export function isBlockedWrite(request, hosts = []) {
+  if (!hosts.length || ["GET", "HEAD", "OPTIONS"].includes(request.method)) return false;
+  const host = new URL(request.url).hostname;
+  return hosts.some((entry) => host === entry || host.endsWith(`.${entry}`));
+}
+
+async function keepHostsReadOnly(context, hosts = [], allowWrites = false) {
+  if (!hosts.length || allowWrites) return;
+  await context.route("**/*", (route) => {
+    const request = route.request();
+    if (!isBlockedWrite({ method: request.method(), url: request.url() }, hosts)) {
+      return route.fallback();
+    }
+    log(`[read-only] ${request.method()} ${new URL(request.url()).hostname} refused`);
+    return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
+  });
+  log(`read-only hosts: ${hosts.length}`);
+}
+
 // The app's own storage, as a TV that has used it would have it. Only the
 // key count is ever printed.
 async function seedStorage(page, origin, file) {
@@ -121,6 +143,7 @@ export async function run(options) {
       control: `${origin}/__harness`
     })};\n${readFileSync(pageScript, "utf8")}`
   });
+  await keepHostsReadOnly(context, profile.readOnlyHosts, options.writes);
   const page = context.pages()[0] || (await context.newPage());
   page.on("console", (message) => {
     if (message.type() === "error" || options.verbose) log(`[page] ${message.text()}`);

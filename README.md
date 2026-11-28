@@ -52,6 +52,12 @@ storage (`"apps": { "nuvio": { "storage": "storage.json" } }`), which is
 loaded into a fresh browser profile. Its browser data stays in the same
 folder between runs, like the app's data on a TV.
 
+A private profile can also keep hosts read-only (`"readOnlyHosts":
+["api.example.com"]`): requests that would change something there (anything
+but GET, HEAD and OPTIONS) are refused and logged, so trying features with a
+real account's mirrored storage never changes the account. `--writes` lets
+them through.
+
 ## Not emulated yet
 
 - sdbd and the package manager (installing, updating, launching apps).

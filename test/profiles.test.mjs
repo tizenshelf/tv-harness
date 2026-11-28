@@ -50,3 +50,22 @@ test("services run on the profile's Node.js through Volta", () => {
   ]);
   assert.deepEqual(serviceCommand("18.18.2", { volta: false }), [process.execPath, []]);
 });
+
+test("writes to a read-only host are refused, reads pass", async () => {
+  const { isBlockedWrite } = await import("../src/run.mjs");
+  const hosts = ["example.invalid"];
+  assert.equal(
+    isBlockedWrite({ method: "POST", url: "https://api.example.invalid/x" }, hosts),
+    true
+  );
+  assert.equal(isBlockedWrite({ method: "PATCH", url: "https://example.invalid/x" }, hosts), true);
+  assert.equal(
+    isBlockedWrite({ method: "GET", url: "https://api.example.invalid/x" }, hosts),
+    false
+  );
+  assert.equal(isBlockedWrite({ method: "POST", url: "https://other.invalid/x" }, hosts), false);
+  assert.equal(
+    isBlockedWrite({ method: "POST", url: "https://notexample.invalid/x" }, hosts),
+    false
+  );
+});
