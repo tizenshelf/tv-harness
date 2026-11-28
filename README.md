@@ -32,6 +32,12 @@ thin black bars, as a TV picture would. `--scale` sets the window's first size (
 screen), `--headless` runs without a window, `--reset-storage` reloads the
 profile's saved app storage.
 
+Several harnesses can run side by side, each with its own window, session,
+page port, CDP port and browser data: `--instance two --port 4181 --cdp-port
+9334`, then `shot`, `key` and `eval` with `--instance two`. The app's own Web
+Service ports are fixed in the app, so instances running the same app share
+its services, and different builds of one app cannot run at the same time.
+
 ## What a profile emulates
 
 - The TV's browser: user agent, 1920x1080 viewport, language.

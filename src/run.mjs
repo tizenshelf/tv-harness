@@ -9,8 +9,12 @@ import { createServer } from "./server.mjs";
 import { createServices } from "./services.mjs";
 
 const pageScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "page", "tv.js");
-export const SESSION_FILE = path.join(os.homedir(), ".cache", "tv-harness", "session.json");
-const CDP_PORT = 9333;
+// Each running harness is an instance with its own session file, CDP port,
+// page port and browser data, so several can run side by side.
+export function sessionFile(instance = "default") {
+  const name = instance === "default" ? "session.json" : `session-${instance}.json`;
+  return path.join(os.homedir(), ".cache", "tv-harness", name);
+}
 
 function log(line) {
   console.log(`${new Date().toISOString().slice(11, 19)} ${line}`);
@@ -110,7 +114,7 @@ export async function run(options) {
   // the app's data.
   const userDataDir = path.join(
     profile.dir || path.join(os.homedir(), ".cache", "tv-harness", "profiles", profile.id),
-    "browser"
+    options.instance === "default" ? "browser" : `browser-${options.instance}`
   );
   const fresh = !existsSync(userDataDir);
   mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
@@ -124,7 +128,7 @@ export async function run(options) {
       `--window-size=${Math.round(profile.viewport.width * options.scale)},${Math.round(
         profile.viewport.height * options.scale
       )}`,
-      `--remote-debugging-port=${CDP_PORT}`,
+      `--remote-debugging-port=${options.cdpPort}`,
       "--autoplay-policy=no-user-gesture-required",
       // A TV web app with <access origin="*"> is not held to CORS.
       "--disable-web-security",
@@ -157,11 +161,12 @@ export async function run(options) {
   await page.goto(options.headless ? `${origin}/${app.start}` : `${origin}/__harness/screen`);
   if (!options.headless) await keepTvShape(context, page, profile.viewport);
 
-  mkdirSync(path.dirname(SESSION_FILE), { recursive: true });
+  const session = sessionFile(options.instance);
+  mkdirSync(path.dirname(session), { recursive: true });
   writeFileSync(
-    SESSION_FILE,
+    session,
     JSON.stringify({
-      cdp: `http://127.0.0.1:${CDP_PORT}`,
+      cdp: `http://127.0.0.1:${options.cdpPort}`,
       origin,
       profile: profile.id,
       pid: process.pid

@@ -1,11 +1,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { SESSION_FILE } from "./run.mjs";
+import { sessionFile } from "./run.mjs";
 
 // Drives a running harness from another process (CLI, agents): the app is
 // the screen page's frame in a window, or the page itself when headless.
-async function withApp(callback) {
-  const session = JSON.parse(readFileSync(SESSION_FILE, "utf8"));
+async function withApp(callback, instance = "default") {
+  const session = JSON.parse(readFileSync(sessionFile(instance), "utf8"));
   const browser = await chromium.connectOverCDP(session.cdp);
   try {
     const page = browser
@@ -21,7 +21,7 @@ async function withApp(callback) {
   }
 }
 
-export function shot(file) {
+export function shot(file, instance) {
   return withApp(async ({ page, frame }) => {
     if (frame === page.mainFrame()) {
       writeFileSync(file, await page.screenshot({ scale: "css" }));
@@ -46,18 +46,18 @@ export function shot(file) {
       await page.evaluate(() => globalThis.__tvScreen.unscaled(false));
     }
     return file;
-  });
+  }, instance);
 }
 
-export function key(name, times = 1) {
+export function key(name, times = 1, instance) {
   return withApp(async ({ frame }) => {
     for (let index = 0; index < times; index += 1) {
       await frame.evaluate((keyName) => globalThis.__tvKey(keyName), name);
       await frame.waitForTimeout(120);
     }
-  });
+  }, instance);
 }
 
-export function evaluate(expression) {
-  return withApp(({ frame }) => frame.evaluate(expression));
+export function evaluate(expression, instance) {
+  return withApp(({ frame }) => frame.evaluate(expression), instance);
 }

@@ -69,3 +69,9 @@ test("writes to a read-only host are refused, reads pass", async () => {
     false
   );
 });
+
+test("each instance has its own session file", async () => {
+  const { sessionFile } = await import("../src/run.mjs");
+  assert.match(sessionFile(), /session\.json$/);
+  assert.match(sessionFile("second"), /session-second\.json$/);
+});
