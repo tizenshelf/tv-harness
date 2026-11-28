@@ -56,23 +56,28 @@ async function keepTvShape(context, page, viewport) {
 // Hosts the profile keeps read-only (a real account behind a mirrored
 // storage): reads pass, writes are refused, so trying things out never
 // changes the account. --writes lets them through.
-export function isBlockedWrite(request, hosts = []) {
+// Paths that are reads although they are POSTs (the profile lists them, for
+// example an API's "pull" procedures) pass as well.
+export function isBlockedWrite(request, hosts = [], readPaths = []) {
   if (!hosts.length || ["GET", "HEAD", "OPTIONS"].includes(request.method)) return false;
-  const host = new URL(request.url).hostname;
-  return hosts.some((entry) => host === entry || host.endsWith(`.${entry}`));
+  const url = new URL(request.url);
+  if (readPaths.some((prefix) => url.pathname.startsWith(prefix))) return false;
+  return hosts.some((entry) => url.hostname === entry || url.hostname.endsWith(`.${entry}`));
 }
 
-async function keepHostsReadOnly(context, hosts = [], allowWrites = false) {
+async function keepHostsReadOnly(context, hosts = [], readPaths = [], allowWrites = false) {
   if (!hosts.length || allowWrites) return;
   await context.route("**/*", (route) => {
     const request = route.request();
-    if (!isBlockedWrite({ method: request.method(), url: request.url() }, hosts)) {
+    if (!isBlockedWrite({ method: request.method(), url: request.url() }, hosts, readPaths)) {
       return route.fallback();
     }
-    log(`[read-only] ${request.method()} ${new URL(request.url()).hostname} refused`);
-    return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
+    const url = new URL(request.url());
+    log(`[read-only] ${request.method()} ${url.hostname}${url.pathname} refused`);
+    // As if the network failed: an invented answer could be taken for data.
+    return route.abort("connectionfailed");
   });
-  log(`read-only hosts: ${hosts.length}`);
+  log(`read-only hosts: ${hosts.length}, read paths: ${readPaths.length}`);
 }
 
 // The app's own storage, as a TV that has used it would have it. Only the
@@ -147,7 +152,12 @@ export async function run(options) {
       control: `${origin}/__harness`
     })};\n${readFileSync(pageScript, "utf8")}`
   });
-  await keepHostsReadOnly(context, profile.readOnlyHosts, options.writes);
+  await keepHostsReadOnly(
+    context,
+    profile.readOnlyHosts,
+    profile.readOnlyReadPaths,
+    options.writes
+  );
   const page = context.pages()[0] || (await context.newPage());
   page.on("console", (message) => {
     if (message.type() === "error" || options.verbose) log(`[page] ${message.text()}`);

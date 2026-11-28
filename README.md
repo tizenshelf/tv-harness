@@ -61,8 +61,10 @@ folder between runs, like the app's data on a TV.
 A private profile can also keep hosts read-only (`"readOnlyHosts":
 ["api.example.com"]`): requests that would change something there (anything
 but GET, HEAD and OPTIONS) are refused and logged, so trying features with a
-real account's mirrored storage never changes the account. `--writes` lets
-them through.
+real account's mirrored storage never changes the account. Refused requests
+fail like a lost connection, so the app never takes an invented answer for
+data. POSTs that only read (`"readOnlyReadPaths": ["/rest/v1/rpc/sync_pull_"]`)
+pass. `--writes` lets everything through.
 
 ## Not emulated yet
 
