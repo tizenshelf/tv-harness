@@ -1,0 +1,119 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { openApp } from "./package.mjs";
+import { loadProfile } from "./profiles.mjs";
+import { createServer } from "./server.mjs";
+import { createServices } from "./services.mjs";
+
+const pageScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "page", "tv.js");
+export const SESSION_FILE = path.join(os.homedir(), ".cache", "tv-harness", "session.json");
+const CDP_PORT = 9333;
+
+function log(line) {
+  console.log(`${new Date().toISOString().slice(11, 19)} ${line}`);
+}
+
+// The app's own storage, as a TV that has used it would have it. Only the
+// key count is ever printed.
+async function seedStorage(page, origin, file) {
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  const entries = Object.entries(saved.localStorage || saved);
+  // The window opens on the blank page itself; wait for that navigation
+  // before writing, or it would discard the context.
+  await page
+    .waitForURL(`${origin}/__harness/blank`)
+    .catch(() => page.goto(`${origin}/__harness/blank`));
+  await page.waitForLoadState("load");
+  await page.evaluate((list) => {
+    localStorage.clear();
+    list.forEach(([key, value]) => localStorage.setItem(key, value));
+  }, entries);
+  log(`storage seeded from the profile (${entries.length} entries)`);
+}
+
+export async function run(options) {
+  const profile = loadProfile(options.profile);
+  const app = openApp(options.app);
+  const services = createServices({ app, profile, log });
+  const server = createServer({
+    app,
+    onControl(action, body) {
+      if (action === "service-start") return { started: services.start(body.id) };
+      if (action === "app-exit") log("app exited");
+      if (action === "app-hide") log("app hidden");
+      return {};
+    }
+  });
+  await new Promise((resolve) => server.listen(options.port, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${options.port}`;
+
+  // One browser profile per TV profile, kept between runs like the TV keeps
+  // the app's data.
+  const userDataDir = path.join(
+    profile.dir || path.join(os.homedir(), ".cache", "tv-harness", "profiles", profile.id),
+    "browser"
+  );
+  const fresh = !existsSync(userDataDir);
+  mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
+  const context = await chromium.launchPersistentContext(userDataDir, {
+    headless: options.headless,
+    viewport: profile.viewport,
+    userAgent: profile.userAgent,
+    locale: profile.language,
+    args: [
+      `--force-device-scale-factor=${options.headless ? 1 : options.scale}`,
+      `--remote-debugging-port=${CDP_PORT}`,
+      "--autoplay-policy=no-user-gesture-required",
+      // A TV web app with <access origin="*"> is not held to CORS.
+      "--disable-web-security",
+      `--app=${origin}/__harness/blank`
+    ]
+  });
+  await context.addInitScript({
+    content: `window.__TV_HARNESS__ = ${JSON.stringify({
+      profile,
+      app: {
+        appId: app.appId,
+        packageId: app.packageId,
+        version: app.version,
+        services: app.services.map((service) => service.id)
+      },
+      control: `${origin}/__harness`
+    })};\n${readFileSync(pageScript, "utf8")}`
+  });
+  const page = context.pages()[0] || (await context.newPage());
+  page.on("console", (message) => {
+    if (message.type() === "error" || options.verbose) log(`[page] ${message.text()}`);
+  });
+  page.on("pageerror", (error) => log(`[page] ${error.message}`));
+
+  const storage = profile.storage[options.storageApp];
+  if (storage && (fresh || options.resetStorage)) await seedStorage(page, origin, storage);
+  await page.goto(`${origin}/${app.start}`);
+
+  mkdirSync(path.dirname(SESSION_FILE), { recursive: true });
+  writeFileSync(
+    SESSION_FILE,
+    JSON.stringify({
+      cdp: `http://127.0.0.1:${CDP_PORT}`,
+      origin,
+      profile: profile.id,
+      pid: process.pid
+    })
+  );
+  log(`${app.appId} ${app.version} on ${profile.name} at ${origin}`);
+
+  const stop = async () => {
+    services.stopAll();
+    server.close();
+    await context.close().catch(() => {});
+    process.exit(0);
+  };
+  context.on("close", stop);
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  return { context, page, stop };
+}

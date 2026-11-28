@@ -1,0 +1,29 @@
+{
+  "name": "tv-harness",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Run a Smart TV web app on a laptop the way a given TV runs it.",
+  "type": "module",
+  "bin": {
+    "tv-harness": "bin/tv-harness.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "dependencies": {
+    "playwright-core": "1.63.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.15.0",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1"
+  }
+}

@@ -1,0 +1,54 @@
+# tv-harness
+
+Runs a Smart TV web app on a laptop the way a given TV runs it, so features
+can be built and checked without the TV. The app opens in a window at TV
+resolution; the TV's APIs, remote keys and Web Services are emulated.
+
+## Use
+
+```sh
+npm install
+node bin/tv-harness.mjs run --app path/to/App.wgt --profile tizen-9
+```
+
+In the window: arrow keys, Enter, Escape or Backspace for Back, Space for
+Play/Pause, r g y b for the color keys, i for Info, PageUp/PageDown for
+Channel.
+
+From another terminal, or an agent:
+
+```sh
+node bin/tv-harness.mjs shot screen.png       # screenshot at TV resolution
+node bin/tv-harness.mjs key ArrowDown 3       # remote key presses
+node bin/tv-harness.mjs eval "location.href"  # JavaScript in the app
+```
+
+`--headless` runs without a window, `--scale` sets the window size (0.5 shows
+1920x1080 in a 960x540 window), `--reset-storage` reloads the profile's saved
+app storage.
+
+## What a profile emulates
+
+- The TV's browser: user agent, 1920x1080 viewport, language.
+- `tizen.application` (launch, app controls, the current application),
+  `tizen.tvinputdevice`, `tizen.systeminfo`.
+- `webapis.productinfo`, `webapis.network`, `webapis.appcommon` and AVPlay,
+  played by a video element under the page as the TV plays it under the web
+  layer.
+- Remote control key codes.
+- Web Services from `config.xml`, started when the app launches them, on the
+  Node.js version of the TV (through Volta when it is installed).
+- No CORS, as for a TV app allowed to reach any origin.
+
+Built-in profiles are in `profiles/`. A private profile lives outside the
+repository in `~/.local/share/tv-harness/profiles/<id>/profile.json` and can
+extend a built-in one (`"extends": "tizen-9"`) and bring an app's saved
+storage (`"apps": { "nuvio": { "storage": "storage.json" } }`), which is
+loaded into a fresh browser profile. Its browser data stays in the same
+folder between runs, like the app's data on a TV.
+
+## Not emulated yet
+
+- sdbd and the package manager (installing, updating, launching apps).
+- `/home/owner/share` for Web Services.
+- AVPlay tracks, DRM and streaming properties.

@@ -1,0 +1,12 @@
+{
+  "id": "tizen-5.5",
+  "name": "Samsung 2020 TV, Tizen 5.5",
+  "tizen": "5.5",
+  "chromium": "69.0.3497.106",
+  "userAgent": "Mozilla/5.0 (SMART-TV; LINUX; Tizen 5.5) AppleWebKit/537.36 (KHTML, like Gecko) 69.0.3497.106/5.5 TV Safari/537.36",
+  "viewport": { "width": 1920, "height": 1080 },
+  "language": "en-US",
+  "serviceNode": "4.4.3",
+  "model": "UE55TU8000",
+  "firmware": "T-NKMDEUC-0000.0"
+}
