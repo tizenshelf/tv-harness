@@ -25,7 +25,10 @@ node bin/tv-harness.mjs eval "location.href"  # JavaScript in the app
 
 The window can be resized freely: the app runs in a frame of the TV's screen
 size (1920x1080), scaled to fit the window and centered on black bars, so the
-app always sees exactly the TV's viewport. `--scale` sets the window's first size (0.5: half the TV
+app always sees exactly the TV's viewport. A normal window keeps the TV's
+16:9 shape (after a resize its height follows its width), so there are no
+bars; a maximized or fullscreen window on a screen of another shape shows
+thin black bars, as a TV picture would. `--scale` sets the window's first size (0.5: half the TV
 screen), `--headless` runs without a window, `--reset-storage` reloads the
 profile's saved app storage.
 

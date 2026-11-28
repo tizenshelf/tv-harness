@@ -16,6 +16,39 @@ function log(line) {
   console.log(`${new Date().toISOString().slice(11, 19)} ${line}`);
 }
 
+// Keeps a normal (not maximized or fullscreen) window at the TV screen's
+// shape: once a resize settles, the height follows the width, so the TV
+// screen fills the window without bars.
+async function keepTvShape(context, page, viewport) {
+  const session = await context.newCDPSession(page);
+  const { windowId } = await session.send("Browser.getWindowForTarget");
+  const ratio = viewport.height / viewport.width;
+  let seen = "";
+  let stableSince = 0;
+  const check = async () => {
+    const { bounds } = await session.send("Browser.getWindowBounds", { windowId });
+    const key = `${bounds.width}x${bounds.height}:${bounds.windowState}`;
+    if (key !== seen) {
+      seen = key;
+      stableSince = Date.now();
+      return;
+    }
+    if (bounds.windowState !== "normal" || Date.now() - stableSince < 400) return;
+    const [innerWidth, innerHeight] = await page.evaluate(() => [
+      globalThis.innerWidth,
+      globalThis.innerHeight
+    ]);
+    const wanted = Math.round(innerWidth * ratio);
+    if (Math.abs(wanted - innerHeight) <= 1) return;
+    await session.send("Browser.setWindowBounds", {
+      windowId,
+      bounds: { height: bounds.height - innerHeight + wanted }
+    });
+  };
+  const timer = setInterval(() => check().catch(() => {}), 200);
+  page.on("close", () => clearInterval(timer));
+}
+
 // The app's own storage, as a TV that has used it would have it. Only the
 // key count is ever printed.
 async function seedStorage(page, origin, file) {
@@ -99,6 +132,7 @@ export async function run(options) {
   // In a window the app runs in a TV-sized frame that the screen page
   // scales into the window (server.mjs); headless, it is the page itself.
   await page.goto(options.headless ? `${origin}/${app.start}` : `${origin}/__harness/screen`);
+  if (!options.headless) await keepTvShape(context, page, profile.viewport);
 
   mkdirSync(path.dirname(SESSION_FILE), { recursive: true });
   writeFileSync(
