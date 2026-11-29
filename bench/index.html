@@ -1,0 +1,355 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #0e0f12;
+        color: #fff;
+        font: 28px sans-serif;
+        overflow: hidden;
+        width: 1920px;
+        height: 1080px;
+      }
+      #status {
+        position: fixed;
+        top: 20px;
+        left: 40px;
+        z-index: 9;
+      }
+      .row {
+        display: flex;
+        gap: 24px;
+        padding: 12px 40px;
+        will-change: transform;
+      }
+      .card {
+        flex: 0 0 auto;
+        width: 240px;
+        height: 360px;
+        border-radius: 16px;
+        overflow: hidden;
+        position: relative;
+        background: #222;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+        transition:
+          transform 0.18s ease,
+          box-shadow 0.18s ease;
+      }
+      .card img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .card .t {
+        position: absolute;
+        left: 12px;
+        bottom: 10px;
+        font-size: 22px;
+        text-shadow: 0 2px 4px #000;
+      }
+      .card.focused {
+        transform: scale(1.08);
+        box-shadow:
+          0 0 0 4px #fff,
+          0 12px 32px rgba(0, 0, 0, 0.7);
+      }
+      #stage {
+        position: absolute;
+        top: 80px;
+        left: 0;
+        right: 0;
+      }
+      .hero {
+        position: absolute;
+        inset: 0;
+        background-size: cover;
+        filter: blur(0);
+        opacity: 0.35;
+      }
+    </style>
+    <script src="compute.js"></script>
+    <script>
+      setTimeout(function () {
+        try {
+          tizen.application.launch("NuvioTst01.Bench");
+        } catch (e) {}
+      }, 500);
+    </script>
+  </head>
+  <body>
+    <div id="status">bench</div>
+    <div id="stage"></div>
+    <script>
+      // Where poster.jpg, backdrop.jpg and big.bin are served (bench/README.md).
+      var BASE =
+        (location.search.match(/base=([^&]+)/) || [])[1] ||
+        localStorage.getItem("benchBase") ||
+        location.origin;
+      var raf = function () {
+        return new Promise(function (r) {
+          requestAnimationFrame(r);
+        });
+      };
+      var wait = function (ms) {
+        return new Promise(function (r) {
+          setTimeout(r, ms);
+        });
+      };
+      var T = Compute.now,
+        med = Compute.median;
+      function stat(list) {
+        var s = list.slice().sort(function (a, b) {
+          return a - b;
+        });
+        var p = function (q) {
+          return Math.round(s[Math.min(s.length - 1, Math.floor(q * s.length))] * 10) / 10;
+        };
+        return {
+          n: s.length,
+          p50: p(0.5),
+          p95: p(0.95),
+          max: p(1),
+          over20: Math.round(
+            (100 *
+              s.filter(function (x) {
+                return x > 20;
+              }).length) /
+              s.length
+          ),
+          over34: Math.round(
+            (100 *
+              s.filter(function (x) {
+                return x > 34;
+              }).length) /
+              s.length
+          )
+        };
+      }
+      function status(t) {
+        document.getElementById("status").textContent = t;
+      }
+      var posterUrl;
+      function buildGrid(rows, cols) {
+        var stage = document.getElementById("stage");
+        stage.innerHTML = "";
+        var html = "";
+        for (var r = 0; r < rows; r++) {
+          html += '<div class="row">';
+          for (var c = 0; c < cols; c++)
+            html +=
+              '<div class="card"><img src="' +
+              posterUrl +
+              '"><div class="t">Title ' +
+              r +
+              "-" +
+              c +
+              "</div></div>";
+          html += "</div>";
+        }
+        stage.innerHTML = html;
+        return stage;
+      }
+      async function domBench() {
+        var out = [];
+        for (var i = 0; i < 5; i++) {
+          var t = T();
+          var stage = buildGrid(10, 40); // 400 cards, like a full Home
+          void stage.offsetHeight;
+          out.push(T() - t);
+          await raf();
+        }
+        var restyle = [];
+        var cards = document.querySelectorAll(".card");
+        for (var k = 0; k < 5; k++) {
+          var t2 = T();
+          for (var j = 0; j < cards.length; j++)
+            cards[j].classList.toggle("focused", (j + k) % 9 === 0);
+          void document.body.offsetHeight;
+          restyle.push(T() - t2);
+          await raf();
+        }
+        // Interleaved write/read: the classic forced-reflow pattern.
+        var thrash = [];
+        for (var m = 0; m < 5; m++) {
+          var t3 = T();
+          for (var q = 0; q < 200; q++) {
+            cards[q].style.width = 240 + ((q + m) % 3) + "px";
+            void cards[q].offsetWidth;
+          }
+          thrash.push(T() - t3);
+          await raf();
+        }
+        for (var z = 0; z < 200; z++) cards[z].style.width = "";
+        return {
+          build400: Math.round(med(out)),
+          restyle400: Math.round(med(restyle) * 10) / 10,
+          thrash200: Math.round(med(thrash) * 10) / 10
+        };
+      }
+      async function imageBench() {
+        var blob = await (await fetch(BASE + "/poster.jpg?d=" + Date.now())).blob();
+        var back = await (await fetch(BASE + "/backdrop.jpg?d=" + Date.now())).blob();
+        var decode = [],
+          decodeBack = [],
+          canvas = [];
+        for (var i = 0; i < 9; i++) {
+          var t = T();
+          var bm = await createImageBitmap(blob);
+          decode.push(T() - t);
+          var t1 = T();
+          var bb = await createImageBitmap(back);
+          decodeBack.push(T() - t1);
+          var c = document.createElement("canvas");
+          c.width = 250;
+          c.height = 375;
+          var g = c.getContext("2d");
+          var t2 = T();
+          g.drawImage(bm, 0, 0, 250, 375);
+          g.getImageData(0, 0, 250, 375);
+          canvas.push(T() - t2);
+          bm.close && bm.close();
+          bb.close && bb.close();
+        }
+        // Fresh network images through <img>, like posters scrolling in.
+        var loads = [];
+        var t3 = T();
+        await Promise.all(
+          Array.from({ length: 24 }, function (_, n) {
+            return new Promise(function (ok) {
+              var im = new Image();
+              var s = T();
+              im.onload = im.onerror = function () {
+                loads.push(T() - s);
+                ok();
+              };
+              im.src = BASE + "/poster.jpg?n=" + n + "&d=" + Date.now();
+            });
+          })
+        );
+        return {
+          decodePoster: Math.round(med(decode) * 10) / 10,
+          decodeBackdrop: Math.round(med(decodeBack) * 10) / 10,
+          scaleReadback: Math.round(med(canvas) * 10) / 10,
+          imgs24ms: Math.round(T() - t3),
+          imgP50: Math.round(med(loads))
+        };
+      }
+      // JS-driven horizontal scroll with a spring, focus moves every 200 ms.
+      async function framesBench(ms) {
+        buildGrid(4, 24);
+        var rows = document.querySelectorAll(".row"),
+          cards = rows[1].querySelectorAll(".card");
+        var gaps = [],
+          last = T(),
+          start = last,
+          x = 0,
+          target = 0,
+          v = 0,
+          focus = 0,
+          lastMove = start;
+        while (T() - start < ms) {
+          await raf();
+          var now = T();
+          gaps.push(now - last);
+          last = now;
+          if (now - lastMove > 200) {
+            lastMove = now;
+            cards[focus].classList.remove("focused");
+            focus = (focus + 1) % cards.length;
+            cards[focus].classList.add("focused");
+            target = -Math.max(0, focus - 3) * 264;
+          }
+          var f = 0.18 * (target - x) - 0.55 * v;
+          v += f;
+          x += v;
+          rows[1].style.transform = "translate3d(" + x.toFixed(1) + "px,0,0)";
+        }
+        cards[focus].classList.remove("focused");
+        return stat(gaps.slice(5));
+      }
+      // Same while the main thread is busy 10 ms per frame (hydration, renders).
+      async function framesBusy(ms) {
+        buildGrid(4, 24);
+        var rows = document.querySelectorAll(".row");
+        var gaps = [],
+          last = T(),
+          start = last,
+          x = 0;
+        while (T() - start < ms) {
+          await raf();
+          var now = T();
+          gaps.push(now - last);
+          last = now;
+          var spin = T();
+          while (T() - spin < 10) {}
+          x -= 6;
+          rows[2].style.transform = "translate3d(" + x + "px,0,0)";
+        }
+        return stat(gaps.slice(5));
+      }
+      async function netBench() {
+        var t = T();
+        var r = await fetch(BASE + "/big.bin?d=" + Date.now());
+        var buf = await r.arrayBuffer();
+        var dt = (T() - t) / 1000;
+        var lat = [];
+        for (var i = 0; i < 15; i++) {
+          var s = T();
+          await (
+            await fetch(BASE + "/poster.jpg?h=" + i + Date.now(), { method: "HEAD" })
+          ).status;
+          lat.push(T() - s);
+        }
+        return {
+          lanMbps: Math.round((buf.byteLength * 8) / dt / 1e6),
+          lanRttMs: Math.round(med(lat) * 10) / 10
+        };
+      }
+      window.runBench = async function (which) {
+        which = which || ["compute", "dom", "image", "frames", "busy", "net"];
+        var res = {
+          ua: navigator.userAgent,
+          cores: navigator.hardwareConcurrency,
+          mem: performance.memory ? Math.round(performance.memory.jsHeapSizeLimit / 1048576) : null,
+          dpr: devicePixelRatio,
+          screen: screen.width + "x" + screen.height
+        };
+        posterUrl = URL.createObjectURL(await (await fetch(BASE + "/poster.jpg")).blob());
+        if (which.indexOf("compute") >= 0) {
+          status("compute");
+          res.compute = Compute.run(5);
+        }
+        if (which.indexOf("dom") >= 0) {
+          status("dom");
+          res.dom = await domBench();
+        }
+        if (which.indexOf("image") >= 0) {
+          status("image");
+          res.image = await imageBench();
+        }
+        if (which.indexOf("frames") >= 0) {
+          status("frames");
+          await wait(300);
+          res.frames = await framesBench(4000);
+        }
+        if (which.indexOf("busy") >= 0) {
+          status("busy");
+          await wait(300);
+          res.busy = await framesBusy(3000);
+        }
+        if (which.indexOf("net") >= 0) {
+          status("net");
+          res.net = await netBench();
+        }
+        document.getElementById("stage").innerHTML = "";
+        status("done");
+        window.benchResult = res;
+        return res;
+      };
+    </script>
+  </body>
+</html>
