@@ -72,6 +72,30 @@ Layout and image decode stay about twice as fast as on the TV, and frame
 pacing is a little harsher; a slow path in either is still slower on the TV.
 Without systemd the quotas are skipped (the run says so).
 
+## Measuring
+
+```sh
+node bin/tv-harness.mjs perf "ArrowDown*10,ArrowUp*10" --interval 500
+node bin/tv-harness.mjs perf "ArrowDown*6" --profile down.cpuprofile
+node bin/tv-harness.mjs marks
+```
+
+`perf` presses the keys from inside the app and reports what a person at
+the TV feels: each key's time to the screen (to the second frame after it),
+frame pacing while the keys are pressed, long main-thread tasks, and the
+renderer's own counters per key (style and layout passes and their cost,
+script time). `--profile` also records a CPU profile (open it in DevTools)
+and lists the functions that kept the main thread busiest. `marks` lists
+the performance marks the app set (startup stages, for example).
+
+Runs differ when the network does: `run --record <name>` saves the app's
+internet traffic and `run --replay <name>` serves it again, so two builds
+can be compared on the same answers (missing requests go to the network).
+Only the internet is recorded, not the app's own files or Web Services. A
+recording holds account data: it is kept with the private profile,
+readable by its owner only, and never committed. Even replayed, response
+times vary between runs; the style and layout passes per key are steadier.
+
 ## What a profile emulates
 
 - The TV's browser: user agent, 1920x1080 viewport, language.

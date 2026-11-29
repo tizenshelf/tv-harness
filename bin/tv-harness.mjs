@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { listProfiles } from "../src/profiles.mjs";
-import { evaluate, key, shot } from "../src/remote.mjs";
+import { evaluate, key, shot, marks, perf } from "../src/remote.mjs";
 import { run } from "../src/run.mjs";
 
 const USAGE = `tv-harness <command>
@@ -9,12 +9,17 @@ const USAGE = `tv-harness <command>
   run --app <wgt|dir> [--profile tizen-9] [--headless] [--scale 0.5 (first window size)]
       [--port 4180] [--cdp-port 9333] [--instance default] [--reset-storage]
       [--storage-app nuvio] [--verbose] [--writes] [--full-speed]
+      [--record name | --replay name]
       Opens the app the way the profile's TV runs it, in a window. Several
       instances can run side by side: give each its own --instance, --port and
       --cdp-port (the app's own service ports stay shared).
   shot <file.png> [--instance name]       Screenshot at TV resolution.
   key <name> [times] [--instance name]    Remote key: ArrowUp, Enter, Back, ...
   eval <expression> [--instance name]     JavaScript in the running app.
+  perf <keys> [--interval 300] [--settle 1000] [--profile out.cpuprofile] [--instance name]
+      Presses keys ("ArrowRight*5,ArrowDown") and reports each key's time
+      to screen, frame pacing and long main-thread tasks.
+  marks [--instance name]                 The app's performance marks.
   profiles                                Lists the TV profiles.
 
 Laptop keys in the window: arrows, Enter, Escape/Backspace = Back, Space =
@@ -47,7 +52,9 @@ try {
         "storage-app": { type: "string", default: "nuvio" },
         verbose: { type: "boolean", default: false },
         writes: { type: "boolean", default: false },
-        "full-speed": { type: "boolean", default: false }
+        "full-speed": { type: "boolean", default: false },
+        record: { type: "string" },
+        replay: { type: "string" }
       }
     });
     if (!values.app) throw new Error("run needs --app <wgt|dir>");
@@ -65,7 +72,9 @@ try {
       storageApp: values["storage-app"],
       verbose: values.verbose,
       writes: values.writes,
-      fullSpeed: values["full-speed"]
+      fullSpeed: values["full-speed"],
+      record: values.record,
+      replay: values.replay
     });
   } else if (command === "shot") {
     const { instance, rest } = instanceOf(args);
@@ -76,6 +85,30 @@ try {
   } else if (command === "eval") {
     const { instance, rest } = instanceOf(args);
     console.log(JSON.stringify(await evaluate(rest.join(" "), instance), null, 2));
+  } else if (command === "perf") {
+    const { instance, rest } = instanceOf(args);
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        interval: { type: "string", default: "300" },
+        settle: { type: "string", default: "1000" },
+        profile: { type: "string" }
+      }
+    });
+    const report = await perf(
+      positionals.join(","),
+      {
+        interval: Number(values.interval),
+        settleMs: Number(values.settle),
+        profile: values.profile
+      },
+      instance
+    );
+    console.log(JSON.stringify(report, null, 2));
+  } else if (command === "marks") {
+    const { instance } = instanceOf(args);
+    console.log(JSON.stringify(await marks(instance), null, 2));
   } else if (command === "profiles") {
     console.log(listProfiles().join("\n"));
   } else {

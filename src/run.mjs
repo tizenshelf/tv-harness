@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,6 +81,38 @@ async function keepHostsReadOnly(context, hosts = [], readPaths = [], allowWrite
   log(`read-only hosts: ${hosts.length}, read paths: ${readPaths.length}`);
 }
 
+// The app's network, recorded once and replayed, so two runs see the same
+// answers at the same speed and can be compared. Only the internet is
+// recorded: the app's own files and its Web Services stay live. A recording
+// holds account data, so it lives with the private profile. Registered
+// before the read-only guard, which therefore still sees every request first.
+export function harFile(profile, name) {
+  if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new Error("recording names: letters, digits, - and _");
+  const dir =
+    profile.dir || path.join(os.homedir(), ".cache", "tv-harness", "profiles", profile.id);
+  mkdirSync(path.join(dir, "recordings"), { recursive: true, mode: 0o700 });
+  return path.join(dir, "recordings", `${name}.zip`);
+}
+
+export const INTERNET_ONLY = /^https?:\/\/(?!(127\.0\.0\.1|localhost|\[::1\])[:/])/;
+
+async function routeRecording(context, profile, { record, replay }) {
+  const name = record || replay;
+  if (!name) return;
+  const file = harFile(profile, name);
+  if (replay && !existsSync(file)) throw new Error(`No recording "${name}" for this profile`);
+  await context.routeFromHAR(file, {
+    url: INTERNET_ONLY,
+    update: Boolean(record),
+    updateContent: "attach",
+    updateMode: "minimal",
+    // Anything the recording does not have goes to the network.
+    notFound: "fallback"
+  });
+  log(record ? `recording the network as "${name}"` : `replaying the network from "${name}"`);
+  return record ? file : null;
+}
+
 // The app's own storage, as a TV that has used it would have it. Only the
 // key count is ever printed.
 async function seedStorage(page, origin, file) {
@@ -127,6 +159,10 @@ export async function run(options) {
   mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
   const context = await chromium.launchPersistentContext(userDataDir, {
     headless: options.headless,
+    // The harness stops the browser itself (stop below), after saving.
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    handleSIGHUP: false,
     executablePath: browserExecutable(
       performance,
       chromium.executablePath(),
@@ -160,6 +196,7 @@ export async function run(options) {
       control: `${origin}/__harness`
     })};\n${readFileSync(pageScript, "utf8")}`
   });
+  const recording = await routeRecording(context, profile, options);
   await keepHostsReadOnly(
     context,
     profile.readOnlyHosts,
@@ -194,11 +231,19 @@ export async function run(options) {
   );
   log(`${app.appId} ${app.version} on ${profile.name} at ${origin}`);
 
-  const stop = async () => {
-    services.stopAll();
-    server.close();
-    await context.close().catch(() => {});
-    process.exit(0);
+  // Once: closing the context fires "close" again, and exiting from that
+  // second call would cut short what the first is still saving (a recording).
+  let stopping = null;
+  const stop = () => {
+    stopping ||= (async () => {
+      services.stopAll();
+      server.close();
+      await context.close().catch(() => {});
+      // Account data: readable by its owner only.
+      if (recording && existsSync(recording)) chmodSync(recording, 0o600);
+      process.exit(0);
+    })();
+    return stopping;
   };
   context.on("close", stop);
   process.on("SIGINT", stop);

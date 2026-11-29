@@ -106,3 +106,59 @@ test("services and the browser run under a CPU quota only when asked and possibl
   const { readFileSync } = await import("node:fs");
   assert.match(readFileSync(wrapper, "utf8"), /CPUQuota=80% .* "\/c" "\$@"/);
 });
+
+test("perf reads key specs and sums up frames, keys and long tasks", async () => {
+  const { parseKeys, summarize } = await import("../src/perf.mjs");
+  assert.deepEqual(parseKeys("ArrowRight*2, Enter"), ["ArrowRight", "ArrowRight", "Enter"]);
+  assert.throws(() => parseKeys("Enter*0"));
+  const report = summarize({
+    frames: [16, 17, 40, 16],
+    responses: [
+      { key: "ArrowRight", index: 0, handler: 2, paint: 30 },
+      { key: "ArrowRight", index: 1, handler: 50, paint: 90 }
+    ],
+    longTasks: [60, 120]
+  });
+  assert.equal(report.keys, 2);
+  assert.equal(report.response.max, 90);
+  assert.match(report.response.slowest[0], /ArrowRight#1 90 ms \(handler 50\)/);
+  assert.equal(report.frames.over20, 25);
+  assert.deepEqual(report.longTasks, { count: 2, totalMs: 180, max: 120 });
+});
+
+test("a CPU profile is summed up as self time per function, idle left out", async () => {
+  const { topFunctions } = await import("../src/perf.mjs");
+  const frame = (functionName, lineNumber) => ({
+    functionName,
+    url: "http://x/app.js",
+    lineNumber
+  });
+  const busiest = topFunctions({
+    nodes: [
+      { id: 1, callFrame: frame("(idle)", 0) },
+      { id: 2, callFrame: frame("focusNode", 9) },
+      { id: 3, callFrame: frame("render", 19) }
+    ],
+    // Each sample lasts until the next one: the next delta is its time.
+    samples: [1, 2, 2, 3, 1],
+    timeDeltas: [0, 4000, 6000, 1000, 2000]
+  });
+  assert.deepEqual(busiest, [
+    { place: "focusNode app.js:10", ms: 7 },
+    { place: "render app.js:20", ms: 2 }
+  ]);
+});
+
+test("recordings cover the internet only and are named safely", async () => {
+  const { INTERNET_ONLY, harFile } = await import("../src/run.mjs");
+  assert.ok(INTERNET_ONLY.test("https://image.tmdb.org/t/p/w342/x.jpg"));
+  assert.ok(!INTERNET_ONLY.test("http://127.0.0.1:4180/index.html"));
+  assert.ok(!INTERNET_ONLY.test("http://localhost:2710/health"));
+  assert.ok(!INTERNET_ONLY.test("http://[::1]:2711/"));
+  // Kept with the private profile, never in the repository.
+  mkdirSync(path.join(home, "rec-tv"));
+  writeFileSync(path.join(home, "rec-tv", "profile.json"), JSON.stringify({ extends: "tizen-9" }));
+  const profile = loadProfile("rec-tv");
+  assert.equal(harFile(profile, "home-1"), path.join(home, "rec-tv", "recordings", "home-1.zip"));
+  assert.throws(() => harFile(profile, "../x"));
+});
