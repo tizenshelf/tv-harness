@@ -162,3 +162,34 @@ test("recordings cover the internet only and are named safely", async () => {
   assert.equal(harFile(profile, "home-1"), path.join(home, "rec-tv", "recordings", "home-1.zip"));
   assert.throws(() => harFile(profile, "../x"));
 });
+
+test("the TV's /home/owner is a profile folder for services and the page", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { readFileSync } = await import("node:fs");
+  const { privateFile, readPrivateText, ensureAppDataDir } = await import("../src/owner-home.mjs");
+  const owner = path.join(home, "owner-test");
+  ensureAppDataDir(owner, "Example001");
+  // A service writes where the TV keeps the app's data and the share folder.
+  const service = path.join(home, "write-service.cjs");
+  writeFileSync(
+    service,
+    `module.exports.onStart = function () {
+      var fs = require("fs");
+      fs.writeFileSync("/home/owner/apps_rw/Example001/data/token", "secret");
+      fs.mkdirSync("/opt/usr/home/owner/share/app", { recursive: true });
+      fs.writeFileSync("/opt/usr/home/owner/share/app/plan.json", "{}");
+      process.exit(0);
+    };`
+  );
+  const run = spawnSync(process.execPath, [path.resolve("src/service-runner.cjs"), service], {
+    env: { ...process.env, TV_HARNESS_OWNER_HOME: owner },
+    encoding: "utf8"
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(readFileSync(path.join(owner, "share", "app", "plan.json"), "utf8"), "{}");
+  // The page reads the private file as wgt-private, and nothing outside it.
+  assert.equal(readPrivateText(owner, "Example001", "wgt-private/token"), "secret");
+  assert.equal(readPrivateText(owner, "Example001", "wgt-private/missing"), null);
+  assert.equal(privateFile(owner, "Example001", "wgt-private/../../Other001/data/x"), null);
+  assert.equal(privateFile(owner, "Example001", "documents/x"), null);
+});

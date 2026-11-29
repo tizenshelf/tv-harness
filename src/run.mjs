@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { applyToPage, browserExecutable, chromiumArgs, describe } from "./performance.mjs";
+import { ensureAppDataDir, ownerHome, readPrivateText } from "./owner-home.mjs";
 import { openApp } from "./package.mjs";
 import { loadProfile } from "./profiles.mjs";
 import { createServer } from "./server.mjs";
@@ -135,12 +136,21 @@ export async function run(options) {
   const profile = loadProfile(options.profile);
   const app = openApp(options.app);
   const performance = options.fullSpeed ? null : profile.performance;
-  const services = createServices({ app, profile, log, fullSpeed: options.fullSpeed });
+  const home = ownerHome(profile);
+  ensureAppDataDir(home, app.packageId);
+  const services = createServices({
+    app,
+    profile,
+    log,
+    fullSpeed: options.fullSpeed,
+    ownerHome: home
+  });
   const server = createServer({
     app,
     screen: profile.viewport,
     onControl(action, body) {
       if (action === "service-start") return { started: services.start(body.id) };
+      if (action === "file-read") return { text: readPrivateText(home, app.packageId, body.path) };
       if (action === "app-exit") log("app exited");
       if (action === "app-hide") log("app hidden");
       return {};

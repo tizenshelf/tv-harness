@@ -78,3 +78,40 @@ test("the page sees a Samsung TV", async () => {
     await browser.close();
   }
 });
+
+test("the page reads its private folder through tizen.filesystem, read-only", async () => {
+  const { browser, tab } = await page();
+  try {
+    const seen = await tab.evaluate(
+      () =>
+        new Promise((resolve) => {
+          let openFile = "";
+          try {
+            tizen.filesystem.openFile("wgt-private/none", "r");
+          } catch (error) {
+            openFile = error.name;
+          }
+          let write = "";
+          try {
+            tizen.filesystem.openFile("wgt-private/none", "w");
+          } catch (error) {
+            write = error.name;
+          }
+          tizen.filesystem.resolve(
+            "wgt-private/none",
+            () => resolve({ openFile, write, resolve: "found" }),
+            (error) => resolve({ openFile, write, resolve: error.name }),
+            "r"
+          );
+        })
+    );
+    // No harness answers in this test, so nothing is found.
+    assert.deepEqual(seen, {
+      openFile: "NotFoundError",
+      write: "NotSupportedError",
+      resolve: "NotFoundError"
+    });
+  } finally {
+    await browser.close();
+  }
+});

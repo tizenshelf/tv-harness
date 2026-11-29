@@ -39,7 +39,7 @@ function hasVolta() {
   return spawnSync("volta", ["--version"], { stdio: "ignore" }).status === 0;
 }
 
-export function createServices({ app, profile, log, fullSpeed = false }) {
+export function createServices({ app, profile, log, fullSpeed = false, ownerHome = null }) {
   const running = new Map();
   const node = serviceCommand(profile.serviceNode);
   if (node[0] === process.execPath && profile.serviceNode) {
@@ -57,6 +57,7 @@ export function createServices({ app, profile, log, fullSpeed = false }) {
     // Node child, and both have to stop with the harness.
     const child = spawn(command, [...prefix, runner, path.join(app.dir, service.src)], {
       cwd: app.dir,
+      env: ownerHome ? { ...process.env, TV_HARNESS_OWNER_HOME: ownerHome } : process.env,
       stdio: ["ignore", "pipe", "pipe"],
       detached: true
     });

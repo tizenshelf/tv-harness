@@ -16,7 +16,9 @@ export default [
   {
     // Runs inside the page, before the app.
     files: ["src/page/**/*.js"],
-    languageOptions: { sourceType: "script", globals: { ...globals.browser } }
+    languageOptions: { sourceType: "script", globals: { ...globals.browser } },
+    // ES5 there: no optional catch binding, so an unused one is named _x.
+    rules: { "no-unused-vars": ["error", { caughtErrorsIgnorePattern: "^_" }] }
   },
   {
     // page.evaluate callbacks run in the TV page.

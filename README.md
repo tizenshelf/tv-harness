@@ -108,6 +108,10 @@ times vary between runs; the style and layout passes per key are steadier.
 - Web Services from `config.xml`, started when the app launches them, on the
   Node.js version of the TV (through Volta when it is installed).
 - No CORS, as for a TV app allowed to reach any origin.
+- The TV's `/home/owner`, kept with the profile: Web Services read and write
+  `/home/owner/...` (and `/opt/usr/home/owner/...`) there, including the
+  shared folder apps hand files through and the app's private data folder,
+  which the page reads as `tizen.filesystem`'s `wgt-private` (read-only).
 
 Built-in profiles are in `profiles/`. A private profile lives outside the
 repository in `~/.local/share/tv-harness/profiles/<id>/profile.json` and can

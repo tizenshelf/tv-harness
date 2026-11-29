@@ -36,6 +36,20 @@
     });
   }
 
+  // Synchronous, as tizen.filesystem.openFile is on the TV.
+  function readPrivate(location) {
+    try {
+      var request = new XMLHttpRequest();
+      request.open("POST", harness.control + "/file-read", false);
+      request.setRequestHeader("Content-Type", "application/json");
+      request.send(JSON.stringify({ path: String(location) }));
+      var text = JSON.parse(request.responseText).text;
+      return typeof text === "string" ? text : null;
+    } catch (_error) {
+      return null;
+    }
+  }
+
   function later(callback, value) {
     if (typeof callback === "function") {
       setTimeout(function () {
@@ -212,6 +226,34 @@
       },
       unregisterKeyBatch: function (names, success) {
         later(success);
+      }
+    },
+    // Read-only, the app's private folder ("wgt-private"), which the
+    // harness keeps with the profile (owner-home.mjs) where the app's Web
+    // Services write it.
+    filesystem: {
+      openFile: function (location, mode) {
+        if (mode !== "r") throw webApiError("NotSupportedError", "The harness only reads files");
+        var text = readPrivate(location);
+        if (text == null) throw webApiError("NotFoundError", "No file " + location);
+        return {
+          readString: function () {
+            return text;
+          },
+          close: function () {}
+        };
+      },
+      resolve: function (location, success, error) {
+        var text = readPrivate(location);
+        if (text == null) {
+          later(error, webApiError("NotFoundError", "No file " + location));
+          return;
+        }
+        later(success, {
+          readAsText: function (onText) {
+            later(onText, text);
+          }
+        });
       }
     },
     systeminfo: {
