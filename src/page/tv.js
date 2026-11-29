@@ -9,6 +9,23 @@
   var profile = harness.profile;
   var app = harness.app;
 
+  // The TV's CPU cores and memory as the page reads them: apps size worker
+  // pools and pick their performance paths from these.
+  if (profile.hardware) {
+    [
+      ["hardwareConcurrency", profile.hardware.cores],
+      ["deviceMemory", profile.hardware.deviceMemoryGB]
+    ].forEach(function (entry) {
+      if (entry[1] == null) return;
+      Object.defineProperty(Navigator.prototype, entry[0], {
+        configurable: true,
+        get: function () {
+          return entry[1];
+        }
+      });
+    });
+  }
+
   function control(action, body) {
     return fetch(harness.control + "/" + action, {
       method: "POST",

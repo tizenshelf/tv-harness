@@ -61,14 +61,18 @@ test("the page sees a Samsung TV", async () => {
       back: tizen.tvinputdevice.getKey("Back").code,
       model: webapis.productinfo.getModel(),
       avplay: typeof webapis.avplay.prepareAsync,
-      state: webapis.avplay.getState()
+      state: webapis.avplay.getState(),
+      cores: navigator.hardwareConcurrency,
+      memory: navigator.deviceMemory
     }));
     assert.deepEqual(seen, {
       app: "Example001.App",
       back: 10009,
       model: "QN55QN90C",
       avplay: "function",
-      state: "NONE"
+      state: "NONE",
+      cores: 4,
+      memory: 2
     });
   } finally {
     await browser.close();

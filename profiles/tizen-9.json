@@ -12,6 +12,12 @@
   "serviceNode": "18.18.2",
   "model": "QN55QN90C",
   "firmware": "T-PTMDEUC-0000.0",
+  "hardware": {
+    "cores": 4,
+    "deviceMemoryGB": 2,
+    "ramMB": 1774,
+    "cpu": "ARMv7 (32-bit)"
+  },
   "performance": {
     "cpuSlowdown": 5,
     "browserCpuPercent": 80,
