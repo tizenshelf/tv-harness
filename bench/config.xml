@@ -4,7 +4,6 @@
   <content src="index.html"/>
   <access origin="*" subdomains="true"/>
   <feature name="http://tizen.org/feature/web.service"/>
-  <icon src="icon.png"/>
   <name>Bench</name>
   <tizen:privilege name="http://tizen.org/privilege/internet"/>
   <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
