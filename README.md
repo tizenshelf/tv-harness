@@ -38,6 +38,40 @@ page port, CDP port and browser data: `--instance two --port 4181 --cdp-port
 Service ports are fixed in the app, so instances running the same app share
 its services, and different builds of one app cannot run at the same time.
 
+## Performance
+
+A profile's `performance` block makes the harness about as slow as its TV,
+so stutters and slow paths show on the laptop too:
+
+- `cpuSlowdown`: the app page's main thread, through CDP CPU throttling.
+- `browserCpuPercent` with `chromiumArgs` `--disable-gpu`,
+  `--num-raster-threads=1`: the whole browser under a CPU quota (systemd user
+  scope), so painting and rasterizing cost what they cost on the TV instead of
+  running on the laptop's GPU.
+- `networkMbps`: the page's bandwidth (TV Ethernet ports are 100 Mbit/s).
+- `jsHeapMB`: the page's JavaScript heap limit.
+- `serviceCpuPercent`: Web Services under a CPU quota.
+
+`--full-speed` turns it off. Run at `--scale 1` when frame pacing matters: a
+smaller window rasterizes fewer pixels than the TV does.
+
+The `tizen-9` figures were measured on a QN90C (Tizen 9, 4-core ARMv7,
+1.7 GB RAM) with `bench/` and compared with the harness at these settings:
+
+| Benchmark                                  | TV          | Harness     |
+| ------------------------------------------ | ----------- | ----------- |
+| JavaScript work, page (objects, regex)     | 368, 143 ms | 432, 145 ms |
+| JavaScript work, service (objects, regex)  | 419, 133 ms | 460, 129 ms |
+| Scroll with focus moves, frames over 20 ms | 70 %        | 58 %        |
+| Same without card shadows                  | 10 %        | 29 %        |
+| Build 400 cards, 200 forced reflows        | 190, 213 ms | 121, 99 ms  |
+| Image decode, poster and backdrop          | 15, 33 ms   | 9, 20 ms    |
+| Download                                   | 89 Mbit/s   | 79 Mbit/s   |
+
+Layout and image decode stay about twice as fast as on the TV, and frame
+pacing is a little harsher; a slow path in either is still slower on the TV.
+Without systemd the quotas are skipped (the run says so).
+
 ## What a profile emulates
 
 - The TV's browser: user agent, 1920x1080 viewport, language.

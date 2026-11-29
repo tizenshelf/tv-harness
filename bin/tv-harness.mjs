@@ -8,7 +8,7 @@ const USAGE = `tv-harness <command>
 
   run --app <wgt|dir> [--profile tizen-9] [--headless] [--scale 0.5 (first window size)]
       [--port 4180] [--cdp-port 9333] [--instance default] [--reset-storage]
-      [--storage-app nuvio] [--verbose] [--writes]
+      [--storage-app nuvio] [--verbose] [--writes] [--full-speed]
       Opens the app the way the profile's TV runs it, in a window. Several
       instances can run side by side: give each its own --instance, --port and
       --cdp-port (the app's own service ports stay shared).
@@ -46,7 +46,8 @@ try {
         "reset-storage": { type: "boolean", default: false },
         "storage-app": { type: "string", default: "nuvio" },
         verbose: { type: "boolean", default: false },
-        writes: { type: "boolean", default: false }
+        writes: { type: "boolean", default: false },
+        "full-speed": { type: "boolean", default: false }
       }
     });
     if (!values.app) throw new Error("run needs --app <wgt|dir>");
@@ -63,7 +64,8 @@ try {
       resetStorage: values["reset-storage"],
       storageApp: values["storage-app"],
       verbose: values.verbose,
-      writes: values.writes
+      writes: values.writes,
+      fullSpeed: values["full-speed"]
     });
   } else if (command === "shot") {
     const { instance, rest } = instanceOf(args);

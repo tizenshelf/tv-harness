@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { applyToPage, browserExecutable, chromiumArgs, describe } from "./performance.mjs";
 import { openApp } from "./package.mjs";
 import { loadProfile } from "./profiles.mjs";
 import { createServer } from "./server.mjs";
@@ -101,7 +102,8 @@ async function seedStorage(page, origin, file) {
 export async function run(options) {
   const profile = loadProfile(options.profile);
   const app = openApp(options.app);
-  const services = createServices({ app, profile, log });
+  const performance = options.fullSpeed ? null : profile.performance;
+  const services = createServices({ app, profile, log, fullSpeed: options.fullSpeed });
   const server = createServer({
     app,
     screen: profile.viewport,
@@ -125,6 +127,11 @@ export async function run(options) {
   mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
   const context = await chromium.launchPersistentContext(userDataDir, {
     headless: options.headless,
+    executablePath: browserExecutable(
+      performance,
+      chromium.executablePath(),
+      path.dirname(userDataDir)
+    ),
     // Headless: the TV screen itself. In a window: the window's own size.
     viewport: options.headless ? profile.viewport : null,
     userAgent: profile.userAgent,
@@ -137,6 +144,7 @@ export async function run(options) {
       "--autoplay-policy=no-user-gesture-required",
       // A TV web app with <access origin="*"> is not held to CORS.
       "--disable-web-security",
+      ...chromiumArgs(performance),
       `--app=${origin}/__harness/blank`
     ]
   });
@@ -170,6 +178,8 @@ export async function run(options) {
   // scales into the window (server.mjs); headless, it is the page itself.
   await page.goto(options.headless ? `${origin}/${app.start}` : `${origin}/__harness/screen`);
   if (!options.headless) await keepTvShape(context, page, profile.viewport);
+  await applyToPage(context, page, performance);
+  log(`speed: ${describe(performance)}`);
 
   const session = sessionFile(options.instance);
   mkdirSync(path.dirname(session), { recursive: true });

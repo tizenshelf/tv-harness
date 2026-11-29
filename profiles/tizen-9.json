@@ -4,9 +4,20 @@
   "tizen": "9.0",
   "chromium": "120.0.6099.5",
   "userAgent": "Mozilla/5.0 (SMART-TV; LINUX; Tizen 9.0) AppleWebKit/537.36 (KHTML, like Gecko) 120.0.6099.5/9.0 TV Safari/537.36",
-  "viewport": { "width": 1920, "height": 1080 },
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
   "language": "en-US",
   "serviceNode": "18.18.2",
   "model": "QN55QN90C",
-  "firmware": "T-PTMDEUC-0000.0"
+  "firmware": "T-PTMDEUC-0000.0",
+  "performance": {
+    "cpuSlowdown": 5,
+    "browserCpuPercent": 80,
+    "chromiumArgs": ["--disable-gpu", "--num-raster-threads=1"],
+    "networkMbps": 92,
+    "jsHeapMB": 347,
+    "serviceCpuPercent": 24
+  }
 }

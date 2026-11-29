@@ -11,16 +11,43 @@ export function serviceCommand(version, { volta = hasVolta() } = {}) {
   return [process.execPath, []];
 }
 
+// A service as slow as on the TV: the whole process under a CPU quota
+// (systemd user scope, short periods so it runs evenly instead of in bursts).
+export function throttledCommand([command, prefix], percent, { systemd = hasSystemdRun() } = {}) {
+  if (!percent || !systemd) return [command, prefix];
+  return [
+    "systemd-run",
+    [
+      "--user",
+      "--scope",
+      "--quiet",
+      "-p",
+      `CPUQuota=${percent}%`,
+      "-p",
+      "CPUQuotaPeriodSec=10ms",
+      command,
+      ...prefix
+    ]
+  ];
+}
+
+export function hasSystemdRun() {
+  return spawnSync("systemd-run", ["--version"], { stdio: "ignore" }).status === 0;
+}
+
 function hasVolta() {
   return spawnSync("volta", ["--version"], { stdio: "ignore" }).status === 0;
 }
 
-export function createServices({ app, profile, log }) {
+export function createServices({ app, profile, log, fullSpeed = false }) {
   const running = new Map();
-  const [command, prefix] = serviceCommand(profile.serviceNode);
-  if (command === process.execPath && profile.serviceNode) {
+  const node = serviceCommand(profile.serviceNode);
+  if (node[0] === process.execPath && profile.serviceNode) {
     log(`services run on Node ${process.version}, not ${profile.serviceNode} (install Volta)`);
   }
+  const percent = fullSpeed ? 0 : profile.performance?.serviceCpuPercent;
+  const [command, prefix] = throttledCommand(node, percent);
+  if (percent && command !== "systemd-run") log("services run at full speed (no systemd-run)");
 
   function start(id) {
     if (running.has(id)) return true;
