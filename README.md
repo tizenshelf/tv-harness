@@ -43,7 +43,8 @@ its services, and different builds of one app cannot run at the same time.
 A profile's `performance` block makes the harness about as slow as its TV,
 so stutters and slow paths show on the laptop too:
 
-- `cpuSlowdown`: the app page's main thread, through CDP CPU throttling.
+- `cpuSlowdown`: the app page's main thread, through CDP CPU throttling;
+  `startupCpuSlowdown` instead for the first `startupMs` after the app loads.
 - `browserCpuPercent` with `chromiumArgs` `--disable-gpu`,
   `--num-raster-threads=1`: the whole browser under a CPU quota (systemd user
   scope), so painting and rasterizing cost what they cost on the TV instead of
@@ -56,7 +57,7 @@ so stutters and slow paths show on the laptop too:
 smaller window rasterizes fewer pixels than the TV does.
 
 The `tizen-9` figures were measured on a QN90C (Tizen 9, 4-core ARMv7,
-1.7 GB RAM) with `bench/` and compared with the harness at these settings:
+1.7 GB RAM) with `bench/`, first against the harness at 5x and 80 % of a core:
 
 | Benchmark                                  | TV          | Harness     |
 | ------------------------------------------ | ----------- | ----------- |
@@ -68,8 +69,27 @@ The `tizen-9` figures were measured on a QN90C (Tizen 9, 4-core ARMv7,
 | Image decode, poster and backdrop          | 15, 33 ms   | 9, 20 ms    |
 | Download                                   | 89 Mbit/s   | 79 Mbit/s   |
 
-Layout and image decode stay about twice as fast as on the TV, and frame
-pacing is a little harsher; a slow path in either is still slower on the TV.
+The figures were then tuned against Nuvio itself, the same build on the TV
+and in the harness, in its reduced-effects mode, with the same key
+presses (`perf` on the harness, the same measurement on the TV over
+DevTools):
+
+| Nuvio 1.5.108                           | TV        | Harness  |
+| --------------------------------------- | --------- | -------- |
+| Script bundle evaluated (ms after load) | 1590-1827 | 1739     |
+| First screen (profile picker)           | 2586      | 2361     |
+| Down on Home: time to screen p50        | 44 ms     | 41-50 ms |
+| Down: frames over 20 ms                 | 35 %      | 22-25 %  |
+| Down: style passes per key              | 9.0       | 6.5-7.1  |
+| Up on Home: time to screen p50          | 31 ms     | 26-33 ms |
+| Full garbage collections in 20 s        | 5         | 2-3      |
+
+A TV compiles a fresh script bundle relatively slower than it runs the
+app, hence `startupCpuSlowdown` for `startupMs` after each load of the
+app. Below about one core for the whole browser the page's main thread
+starves (key times double), so `browserCpuPercent` stays at 120. Frame
+pacing under heavy painting (the benchmark's blurred shadows) is milder
+than on the TV at these settings, and the TV collects garbage more often.
 Without systemd the quotas are skipped (the run says so).
 
 ## Measuring

@@ -223,9 +223,14 @@ export async function run(options) {
   if (storage && (fresh || options.resetStorage)) await seedStorage(page, origin, storage);
   // In a window the app runs in a TV-sized frame that the screen page
   // scales into the window (server.mjs); headless, it is the page itself.
+  await applyToPage(
+    context,
+    page,
+    performance,
+    (url) => url.startsWith(origin) && !url.includes("/__harness/")
+  );
   await page.goto(options.headless ? `${origin}/${app.start}` : `${origin}/__harness/screen`);
   if (!options.headless) await keepTvShape(context, page, profile.viewport);
-  await applyToPage(context, page, performance);
   log(`speed: ${describe(performance)}`);
 
   const session = sessionFile(options.instance);

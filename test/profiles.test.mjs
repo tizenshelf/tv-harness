@@ -82,7 +82,7 @@ test("the Tizen 9 profile carries the measured speed of its TV", async () => {
   assert.ok(performance.cpuSlowdown > 1);
   assert.ok(chromiumArgs(performance).includes("--js-flags=--max-old-space-size=347"));
   assert.ok(chromiumArgs(performance).includes("--disable-gpu"));
-  assert.match(describe(performance), /CPU 5x slower, 92 Mbit\/s/);
+  assert.match(describe(performance), /CPU 7x slower, 22x while the app starts, 92 Mbit\/s/);
   assert.match(describe(null), /full speed/);
   assert.deepEqual(chromiumArgs(null), []);
 });
@@ -192,4 +192,15 @@ test("the TV's /home/owner is a profile folder for services and the page", async
   assert.equal(readPrivateText(owner, "Example001", "wgt-private/missing"), null);
   assert.equal(privateFile(owner, "Example001", "wgt-private/../../Other001/data/x"), null);
   assert.equal(privateFile(owner, "Example001", "documents/x"), null);
+});
+
+test("an app starts under a harder CPU slowdown, then runs at the steady one", async () => {
+  const { startupPlan } = await import("../src/performance.mjs");
+  assert.deepEqual(startupPlan({ cpuSlowdown: 7, startupCpuSlowdown: 22, startupMs: 3500 }), {
+    steady: 7,
+    startup: 22,
+    startupMs: 3500
+  });
+  assert.deepEqual(startupPlan({ cpuSlowdown: 7 }), { steady: 7, startup: 7, startupMs: 0 });
+  assert.deepEqual(startupPlan(null), { steady: 1, startup: 1, startupMs: 0 });
 });

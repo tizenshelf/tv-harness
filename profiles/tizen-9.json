@@ -19,11 +19,13 @@
     "cpu": "ARMv7 (32-bit)"
   },
   "performance": {
-    "cpuSlowdown": 5,
-    "browserCpuPercent": 80,
+    "cpuSlowdown": 7,
+    "browserCpuPercent": 120,
     "chromiumArgs": ["--disable-gpu", "--num-raster-threads=1"],
     "networkMbps": 92,
     "jsHeapMB": 347,
-    "serviceCpuPercent": 24
+    "serviceCpuPercent": 24,
+    "startupCpuSlowdown": 22,
+    "startupMs": 3500
   }
 }
