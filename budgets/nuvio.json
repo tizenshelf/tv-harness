@@ -11,7 +11,7 @@
     "keys": "ArrowDown,ArrowUp,ArrowDown,ArrowUp,ArrowDown,ArrowUp,ArrowDown,ArrowUp,ArrowDown,ArrowUp",
     "interval": 600,
     "settle": 1500,
-    "rasterTilesPerKey": 25,
+    "rasterTilesPerKey": 20,
     "layerBirthsPerKey": 1.5,
     "mainThreadTransitionsPerKey": 5
   },
@@ -29,7 +29,7 @@
     "keys": "ArrowDown*4,ArrowUp*4",
     "interval": 600,
     "settle": 1500,
-    "rasterTilesPerKey": 26,
+    "rasterTilesPerKey": 18,
     "layerBirthsPerKey": 0.5,
     "mainThreadTransitionsPerKey": 0.5,
     "longTaskMs": 800,
