@@ -132,6 +132,15 @@ async function seedStorage(page, origin, file) {
   log(`storage seeded from the profile (${entries.length} entries)`);
 }
 
+// A profile may name its own browser build ("browser": "~/.cache/.../chrome"),
+// the TV's Chromium version, instead of the one Playwright bundles.
+function browserPath(profile) {
+  if (!profile.browser) return null;
+  const file = profile.browser.replace(/^~(?=\/)/, os.homedir());
+  if (!existsSync(file)) throw new Error(`The profile's browser is missing: ${file}`);
+  return file;
+}
+
 export async function run(options) {
   const profile = loadProfile(options.profile);
   const app = openApp(options.app);
@@ -173,11 +182,14 @@ export async function run(options) {
     handleSIGINT: false,
     handleSIGTERM: false,
     handleSIGHUP: false,
-    executablePath: browserExecutable(
-      performance,
-      chromium.executablePath(),
-      path.dirname(userDataDir)
-    ),
+    executablePath:
+      browserExecutable(
+        performance,
+        browserPath(profile) || chromium.executablePath(),
+        path.dirname(userDataDir)
+      ) ||
+      browserPath(profile) ||
+      undefined,
     // Headless: the TV screen itself. In a window: the window's own size.
     viewport: options.headless ? profile.viewport : null,
     userAgent: profile.userAgent,

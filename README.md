@@ -167,6 +167,21 @@ storage (`"apps": { "nuvio": { "storage": "storage.json" } }`), which is
 loaded into a fresh browser profile. Its browser data stays in the same
 folder between runs, like the app's data on a TV.
 
+A private profile can name its own browser build (`"browser":
+"~/.cache/tv-harness/chromium-120.0.6099.5/chrome-linux64/chrome"`), for
+example the TV's Chromium version from Chrome for Testing, instead of the
+one Playwright bundles. Run such a profile with `--headless` when the
+laptop's display is not 60 Hz: in a window frames follow the display's
+refresh rate (144 Hz here, 7 ms per frame), headless they come at 60 Hz as on
+the TV. Headless composites in software on the laptop, where the TV uses its
+GPU.
+
+Per-thread speed comes from three knobs, calibrated against TV traces of the
+same keys: `cpuSlowdown` (the page's main thread, DevTools CPU throttling),
+`--slow-down-raster-scale-factor=N` in `chromiumArgs` (each tile is
+rastered N times) and `browserCpuPercent` (the whole browser). The
+compositor thread has no knob of its own and runs faster than on the TV.
+
 A private profile can also keep hosts read-only (`"readOnlyHosts":
 ["api.example.com"]`): requests that would change something there (anything
 but GET, HEAD and OPTIONS) are refused and logged, so trying features with a
