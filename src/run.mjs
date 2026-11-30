@@ -1,4 +1,14 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -97,11 +107,49 @@ export function harFile(profile, name) {
 
 export const INTERNET_ONLY = /^https?:\/\/(?!(127\.0\.0\.1|localhost|\[::1\])[:/])/;
 
+// An image the recording caught while its request was cut short (a hero
+// preload the app replaced, for example) is saved as a 200 with an empty
+// body. Replayed, it fails to decode and the app shows its fallback, which
+// the TV never does. Such entries are left out of the replay, so those
+// images come from the network as they do on the TV.
+export function withoutEmptyImages(har, bodySize) {
+  const entries = har.log.entries.filter((entry) => {
+    const { status, content = {} } = entry.response;
+    const image = /^image\//i.test(content.mimeType || "");
+    return !(image && status === 200 && content._file && bodySize(content._file) === 0);
+  });
+  return {
+    har: { ...har, log: { ...har.log, entries } },
+    dropped: har.log.entries.length - entries.length
+  };
+}
+
+// The replay reads an unpacked copy of the recording (private, next to it)
+// whose HAR has the empty images left out.
+function replayCopy(file) {
+  const dir = path.join(path.dirname(file), `.${path.basename(file, ".zip")}-replay`);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  execFileSync("unzip", ["-q", "-o", file, "-d", dir]);
+  const harName = readdirSync(dir).find((name) => name.endsWith(".har"));
+  const harPath = path.join(dir, harName);
+  const { har, dropped } = withoutEmptyImages(JSON.parse(readFileSync(harPath, "utf8")), (name) =>
+    existsSync(path.join(dir, name)) ? statSync(path.join(dir, name)).size : -1
+  );
+  writeFileSync(harPath, JSON.stringify(har), { mode: 0o600 });
+  return { harPath, dropped };
+}
+
 async function routeRecording(context, profile, { record, replay }) {
   const name = record || replay;
   if (!name) return;
-  const file = harFile(profile, name);
+  let file = harFile(profile, name);
   if (replay && !existsSync(file)) throw new Error(`No recording "${name}" for this profile`);
+  if (replay) {
+    const copy = replayCopy(file);
+    file = copy.harPath;
+    if (copy.dropped) log(`replay: ${copy.dropped} empty image answers go to the network`);
+  }
   await context.routeFromHAR(file, {
     url: INTERNET_ONLY,
     update: Boolean(record),
