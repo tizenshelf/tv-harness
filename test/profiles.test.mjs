@@ -204,3 +204,32 @@ test("an app starts under a harder CPU slowdown, then runs at the steady one", a
   assert.deepEqual(startupPlan({ cpuSlowdown: 7 }), { steady: 7, startup: 7, startupMs: 0 });
   assert.deepEqual(startupPlan(null), { steady: 1, startup: 1, startupMs: 0 });
 });
+
+test("replay leaves out images recorded with an empty body", async () => {
+  const { withoutEmptyImages } = await import("../src/run.mjs");
+  const entry = (url, mimeType, file, status = 200) => ({
+    request: { url },
+    response: { status, content: { mimeType, _file: file } }
+  });
+  const har = {
+    log: {
+      entries: [
+        entry("https://img.example.invalid/cut.jpg", "image/jpeg", "empty.jpg"),
+        entry("https://img.example.invalid/ok.jpg", "image/jpeg", "full.jpg"),
+        entry("https://api.example.invalid/empty", "application/json", "empty.json"),
+        entry("https://img.example.invalid/moved.jpg", "image/jpeg", "empty.jpg", 304)
+      ]
+    }
+  };
+  const sizes = { "empty.jpg": 0, "full.jpg": 1200, "empty.json": 0 };
+  const { har: kept, dropped } = withoutEmptyImages(har, (name) => sizes[name]);
+  assert.equal(dropped, 1);
+  assert.deepEqual(
+    kept.log.entries.map((item) => item.request.url),
+    [
+      "https://img.example.invalid/ok.jpg",
+      "https://api.example.invalid/empty",
+      "https://img.example.invalid/moved.jpg"
+    ]
+  );
+});
