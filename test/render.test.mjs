@@ -60,6 +60,12 @@ test("a budget names what went over and ignores what it does not limit", () => {
     "rasterTilesPerKey 12 > 10",
     "mainThreadTransitionsPerKey 0.5 > 0"
   ]);
+  const summary = { longTasks: { totalMs: 240 } };
+  assert.deepEqual(overBudget(render, { longTaskMs: 300 }, summary), []);
+  assert.deepEqual(overBudget(render, { longTaskMs: 200 }, summary), ["longTaskMs 240 > 200"]);
+  const framed = { ...render, frames: { count: 4, completePct: 50 } };
+  assert.deepEqual(overBudget(framed, { framesCompletePct: 50 }), []);
+  assert.deepEqual(overBudget(framed, { framesCompletePct: 60 }), ["framesCompletePct 50 < 60"]);
 });
 
 test("the page reports the properties each started transition and animation moves", async () => {

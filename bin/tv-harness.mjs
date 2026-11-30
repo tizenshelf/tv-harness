@@ -120,7 +120,8 @@ try {
       },
       instance
     );
-    if (budget) report.budget = { screen: values.screen, over: overBudget(report.render, budget) };
+    if (budget)
+      report.budget = { screen: values.screen, over: overBudget(report.render, budget, report) };
     console.log(JSON.stringify(report, null, 2));
     if (report.budget?.over.length) process.exit(1);
   } else if (command === "marks") {

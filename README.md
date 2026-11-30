@@ -122,11 +122,15 @@ node bin/tv-harness.mjs perf --budget budgets/nuvio.json --screen details
 ```
 
 `--budget` checks those figures against a screen's limits in a budget file
-(`rasterTilesPerKey`, `layerBirthsPerKey`, `mainThreadTransitionsPerKey`),
+(`rasterTilesPerKey`, `layerBirthsPerKey`, `mainThreadTransitionsPerKey`,
+`longTaskMs` for the whole run, and `framesCompletePct` as a minimum),
 takes the screen's keys from it when none are given, and exits 1 when a
 limit is exceeded. Bring the app to that screen first. `budgets/nuvio.json`
 holds Nuvio's: what the screen does now, so a change that makes it worse
-fails.
+fails. Home, Streams and Player are set from Nuvio 1.5.303 with some room
+for run-to-run spread: Home after its rows have loaded, Streams on a
+movie's list, Player over a playing stream with the controls hidden (each
+key shows them, the 5 s interval lets them hide again).
 
 Runs differ when the network does: `run --record <name>` saves the app's
 internet traffic and `run --replay <name>` serves it again, so two builds

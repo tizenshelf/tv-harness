@@ -79,17 +79,25 @@ export function summarizeRender(
   };
 }
 
-// budget: { rasterTilesPerKey, layerBirthsPerKey, mainThreadTransitionsPerKey }
-// (each optional). Returns what went over, empty when within budget.
-export function overBudget(render, budget = {}) {
-  const limits = {
+// budget: { rasterTilesPerKey, layerBirthsPerKey, mainThreadTransitionsPerKey,
+// longTaskMs (all long tasks of the run), framesCompletePct (a minimum) }, each
+// optional. summary: the run's frame and long-task summary (perf.mjs).
+// Returns what went over, empty when within budget.
+export function overBudget(render, budget = {}, summary = {}) {
+  const ceilings = {
     rasterTilesPerKey: render.perKey.rasterTiles,
     layerBirthsPerKey: render.perKey.layerBirths,
-    mainThreadTransitionsPerKey: render.perKey.mainThreadTransitions
+    mainThreadTransitionsPerKey: render.perKey.mainThreadTransitions,
+    longTaskMs: summary.longTasks?.totalMs ?? 0
   };
-  return Object.entries(limits)
+  const over = Object.entries(ceilings)
     .filter(([name, value]) => budget[name] !== undefined && value > budget[name])
     .map(([name, value]) => `${name} ${value} > ${budget[name]}`);
+  const complete = render.frames?.completePct ?? 0;
+  if (budget.framesCompletePct !== undefined && complete < budget.framesCompletePct) {
+    over.push(`framesCompletePct ${complete} < ${budget.framesCompletePct}`);
+  }
+  return over;
 }
 
 // Runs in the app's frame: records the CSS transitions and animations that

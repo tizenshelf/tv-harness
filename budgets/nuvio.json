@@ -14,5 +14,35 @@
     "rasterTilesPerKey": 25,
     "layerBirthsPerKey": 1.5,
     "mainThreadTransitionsPerKey": 5
+  },
+  "home": {
+    "keys": "ArrowDown,ArrowDown,ArrowRight,ArrowRight,ArrowRight,ArrowUp,ArrowUp,ArrowLeft,ArrowLeft,ArrowLeft",
+    "interval": 700,
+    "settle": 1500,
+    "rasterTilesPerKey": 37,
+    "layerBirthsPerKey": 2.5,
+    "mainThreadTransitionsPerKey": 0.5,
+    "longTaskMs": 3000,
+    "framesCompletePct": 20
+  },
+  "streams": {
+    "keys": "ArrowDown*4,ArrowUp*4",
+    "interval": 600,
+    "settle": 1500,
+    "rasterTilesPerKey": 26,
+    "layerBirthsPerKey": 0.5,
+    "mainThreadTransitionsPerKey": 0.5,
+    "longTaskMs": 800,
+    "framesCompletePct": 20
+  },
+  "player": {
+    "keys": "ArrowUp,ArrowUp,ArrowUp",
+    "interval": 5000,
+    "settle": 1500,
+    "rasterTilesPerKey": 1100,
+    "layerBirthsPerKey": 3.5,
+    "mainThreadTransitionsPerKey": 8,
+    "longTaskMs": 3500,
+    "framesCompletePct": 40
   }
 }
