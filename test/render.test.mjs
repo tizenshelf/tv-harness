@@ -50,7 +50,49 @@ test("raster is counted per key and by the layer that owns the tiles", () => {
     "width div.ring x1",
     "transform+backgroundColor div.card x1"
   ]);
-  assert.deepEqual(render.frames, { count: 2, completePct: 50, partialPct: 0, droppedPct: 50 });
+  assert.deepEqual(render.frames, {
+    count: 2,
+    completePct: 50,
+    partialPct: 0,
+    droppedPct: 50,
+    motionDroppedPct: 50,
+    freezes: 0
+  });
+});
+
+test("frames are counted per vsync, with misses in motion and freezes", () => {
+  const frame = (frame_sequence, state, ts = frame_sequence * 16667) => ({
+    name: "PipelineReporter",
+    ph: "b",
+    ts,
+    args: { chrome_frame_reporter: { frame_sequence, state } }
+  });
+  const { frames } = summarizeRender(
+    {
+      events: [
+        // One vsync, main frame and compositor reporters: complete.
+        frame(1, "STATE_PRESENTED_PARTIAL"),
+        frame(1, "STATE_PRESENTED_ALL"),
+        // Two reporters dropped in one vsync count once, in motion.
+        frame(2, "STATE_DROPPED"),
+        frame(2, "STATE_DROPPED"),
+        frame(3, "STATE_PRESENTED_PARTIAL"),
+        frame(4, "STATE_NO_UPDATE_DESIRED"),
+        // Four in a row, more than 50 ms after the last shown vsync: a freeze at rest.
+        ...[10, 11, 12, 13].map((sequence) => frame(sequence, "STATE_DROPPED")),
+        frame(14, "STATE_PRESENTED_ALL")
+      ]
+    },
+    1
+  );
+  assert.deepEqual(frames, {
+    count: 8,
+    completePct: 25,
+    partialPct: 13,
+    droppedPct: 63,
+    motionDroppedPct: 25,
+    freezes: 1
+  });
 });
 
 test("a budget names what went over and ignores what it does not limit", () => {

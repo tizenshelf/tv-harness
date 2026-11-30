@@ -113,8 +113,10 @@ see. `perf --render` also traces the compositor while the keys are pressed
 and reports, per key: raster tiles (256x256, as on the TV) and the layers
 that own them, compositor layers created, and CSS transitions or animations
 started on properties the compositor cannot run alone (anything but
-`transform` and `opacity`); plus Chromium's own account of the frames
-(complete, partial, dropped). Tracing and following the layer tree cost the
+`transform` and `opacity`); plus Chromium's own account of the frames per
+vsync (complete, partial, dropped; frames dropped at most 50 ms after a
+shown one, as a share of shown plus those; freezes of 4 or more dropped
+vsyncs in a row). Tracing and following the layer tree cost the
 main thread time, so take frame timing from a run without `--render`.
 
 ```sh

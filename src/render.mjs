@@ -9,6 +9,9 @@ const COMPOSITOR = new Set(["transform", "opacity", "translate", "scale", "rotat
 
 const round = (value) => Math.round(value * 10) / 10;
 
+// Frame reporter states that count, worst first.
+const RANK = { STATE_DROPPED: 0, STATE_PRESENTED_PARTIAL: 1, STATE_PRESENTED_ALL: 2 };
+
 function counted(names, limit) {
   const counts = new Map();
   for (const name of names) counts.set(name, (counts.get(name) || 0) + 1);
@@ -30,7 +33,10 @@ export function summarizeRender(
   const tiles = new Map();
   let rasterMs = 0;
   let rasterTiles = 0;
-  const frames = { complete: 0, partial: 0, dropped: 0 };
+  // Chromium opens up to two reporters per vsync (main frame and compositor)
+  // plus backfills, so reporters are grouped by frame_sequence: a vsync is
+  // complete if any reporter presented it all, else partial, else dropped.
+  const vsyncs = new Map();
   for (const event of events) {
     if (event.name === "RasterTask" && event.ph === "X") {
       rasterTiles += 1;
@@ -41,16 +47,42 @@ export function summarizeRender(
       // Chromium's own accounting of each frame the page wanted to show
       // (named chrome_frame_reporter in traces converted from Perfetto).
       const reporter = event.args?.frame_reporter || event.args?.chrome_frame_reporter;
-      const state = reporter?.state;
-      if (state === "STATE_PRESENTED_ALL") frames.complete += 1;
-      else if (state === "STATE_PRESENTED_PARTIAL") frames.partial += 1;
-      else if (state === "STATE_DROPPED") frames.dropped += 1;
+      const rank = RANK[reporter?.state];
+      if (rank === undefined) continue;
+      const key = reporter.frame_sequence ?? `reporter ${vsyncs.size}`;
+      const seen = vsyncs.get(key);
+      if (!seen) vsyncs.set(key, { seq: reporter.frame_sequence, ts: event.ts ?? 0, rank });
+      else {
+        seen.rank = Math.max(seen.rank, rank);
+        seen.ts = Math.min(seen.ts, event.ts ?? 0);
+      }
     }
+  }
+  const frames = { complete: 0, partial: 0, dropped: 0, motionDropped: 0, freezes: 0 };
+  let lastShown = -Infinity;
+  let run = 0;
+  let previous = null;
+  const ordered = [...vsyncs.values()].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || a.ts - b.ts);
+  for (const vsync of ordered) {
+    const dropped = vsync.rank === RANK.STATE_DROPPED;
+    if (dropped) {
+      frames.dropped += 1;
+      // Missed in motion: a shown frame at most 50 ms earlier.
+      if (vsync.ts - lastShown <= 50000) frames.motionDropped += 1;
+      run = previous?.dropped && vsync.seq === previous.seq + 1 ? run + 1 : 1;
+      // A freeze: 4 dropped vsyncs in a row (67 ms).
+      if (run === 4) frames.freezes += 1;
+    } else {
+      frames[vsync.rank === RANK.STATE_PRESENTED_ALL ? "complete" : "partial"] += 1;
+      lastShown = vsync.ts;
+    }
+    previous = { seq: vsync.seq, dropped };
   }
   const mainThread = animations.filter((animation) =>
     animation.properties.some((property) => !COMPOSITOR.has(property))
   );
-  const frameCount = frames.complete + frames.partial + frames.dropped;
+  const shown = frames.complete + frames.partial;
+  const frameCount = shown + frames.dropped;
   return {
     perKey: {
       rasterTiles: per(rasterTiles),
@@ -64,7 +96,11 @@ export function summarizeRender(
           count: frameCount,
           completePct: Math.round((100 * frames.complete) / frameCount),
           partialPct: Math.round((100 * frames.partial) / frameCount),
-          droppedPct: Math.round((100 * frames.dropped) / frameCount)
+          droppedPct: Math.round((100 * frames.dropped) / frameCount),
+          motionDroppedPct: round(
+            (100 * frames.motionDropped) / (shown + frames.motionDropped || 1)
+          ),
+          freezes: frames.freezes
         }
       : null,
     rasterByLayer: [...tiles.entries()]

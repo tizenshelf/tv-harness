@@ -123,7 +123,7 @@ async function watchRender(session, frame) {
   await frame.evaluate(watchAnimations);
   births = [];
   await session.send("Tracing.start", {
-    categories: "cc,benchmark,disabled-by-default-devtools.timeline",
+    categories: "cc,benchmark,gpu,viz,disabled-by-default-devtools.timeline",
     transferMode: "ReportEvents"
   });
   return async (keys) => {
