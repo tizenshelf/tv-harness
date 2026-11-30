@@ -108,6 +108,26 @@ script time). `--profile` also records a CPU profile (open it in DevTools)
 and lists the functions that kept the main thread busiest. `marks` lists
 the performance marks the app set (startup stages, for example).
 
+A TV that rasterizes in software stutters on work those frame figures cannot
+see. `perf --render` also traces the compositor while the keys are pressed
+and reports, per key: raster tiles (256x256, as on the TV) and the layers
+that own them, compositor layers created, and CSS transitions or animations
+started on properties the compositor cannot run alone (anything but
+`transform` and `opacity`); plus Chromium's own account of the frames
+(complete, partial, dropped). Tracing and following the layer tree cost the
+main thread time, so take frame timing from a run without `--render`.
+
+```sh
+node bin/tv-harness.mjs perf --budget budgets/nuvio.json --screen details
+```
+
+`--budget` checks those figures against a screen's limits in a budget file
+(`rasterTilesPerKey`, `layerBirthsPerKey`, `mainThreadTransitionsPerKey`),
+takes the screen's keys from it when none are given, and exits 1 when a
+limit is exceeded. Bring the app to that screen first. `budgets/nuvio.json`
+holds Nuvio's: what the screen does now, so a change that makes it worse
+fails.
+
 Runs differ when the network does: `run --record <name>` saves the app's
 internet traffic and `run --replay <name>` serves it again, so two builds
 can be compared on the same answers (missing requests go to the network).

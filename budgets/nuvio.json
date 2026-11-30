@@ -1,0 +1,18 @@
+{
+  "picker": {
+    "keys": "ArrowRight,ArrowLeft,ArrowRight,ArrowLeft,ArrowRight,ArrowLeft",
+    "interval": 700,
+    "settle": 1500,
+    "rasterTilesPerKey": 80,
+    "layerBirthsPerKey": 15,
+    "mainThreadTransitionsPerKey": 2
+  },
+  "details": {
+    "keys": "ArrowDown,ArrowUp,ArrowDown,ArrowUp,ArrowDown,ArrowUp,ArrowDown,ArrowUp,ArrowDown,ArrowUp",
+    "interval": 600,
+    "settle": 1500,
+    "rasterTilesPerKey": 25,
+    "layerBirthsPerKey": 1.5,
+    "mainThreadTransitionsPerKey": 5
+  }
+}

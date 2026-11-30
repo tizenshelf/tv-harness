@@ -1,0 +1,139 @@
+// What a key press costs after the main thread: tiles the rasterizer redraws
+// (by the layer that owns them), compositor layers created, and CSS
+// animations the compositor cannot run alone. On a TV that rasterizes in
+// software these decide whether motion is smooth; frame timing measured
+// with requestAnimationFrame cannot see them.
+
+// Properties the compositor animates without the main thread.
+const COMPOSITOR = new Set(["transform", "opacity", "translate", "scale", "rotate"]);
+
+const round = (value) => Math.round(value * 10) / 10;
+
+function counted(names, limit) {
+  const counts = new Map();
+  for (const name of names) counts.set(name, (counts.get(name) || 0) + 1);
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([name, count]) => `${name} x${count}`);
+}
+
+// events: trace events of the run (Tracing, JSON format). layers: every
+// layer seen during the run, id -> name ("div.backdrop 1920x1080").
+// births: names of layers that appeared while the keys were pressed.
+// animations: [{ properties: [...], target: "div.ring" }] started then.
+export function summarizeRender(
+  { events = [], layers = new Map(), births = [], animations = [] },
+  keys
+) {
+  const per = (value) => round(value / Math.max(1, keys));
+  const tiles = new Map();
+  let rasterMs = 0;
+  let rasterTiles = 0;
+  const frames = { complete: 0, partial: 0, dropped: 0 };
+  for (const event of events) {
+    if (event.name === "RasterTask" && event.ph === "X") {
+      rasterTiles += 1;
+      rasterMs += (event.dur || 0) / 1000;
+      const id = String(event.args?.tileData?.layerId ?? "?");
+      tiles.set(id, (tiles.get(id) || 0) + 1);
+    } else if (event.name === "PipelineReporter" && event.ph === "b") {
+      // Chromium's own accounting of each frame the page wanted to show
+      // (named chrome_frame_reporter in traces converted from Perfetto).
+      const reporter = event.args?.frame_reporter || event.args?.chrome_frame_reporter;
+      const state = reporter?.state;
+      if (state === "STATE_PRESENTED_ALL") frames.complete += 1;
+      else if (state === "STATE_PRESENTED_PARTIAL") frames.partial += 1;
+      else if (state === "STATE_DROPPED") frames.dropped += 1;
+    }
+  }
+  const mainThread = animations.filter((animation) =>
+    animation.properties.some((property) => !COMPOSITOR.has(property))
+  );
+  const frameCount = frames.complete + frames.partial + frames.dropped;
+  return {
+    perKey: {
+      rasterTiles: per(rasterTiles),
+      rasterMs: per(rasterMs),
+      layerBirths: per(births.length),
+      mainThreadTransitions: per(mainThread.length),
+      compositorTransitions: per(animations.length - mainThread.length)
+    },
+    frames: frameCount
+      ? {
+          count: frameCount,
+          completePct: Math.round((100 * frames.complete) / frameCount),
+          partialPct: Math.round((100 * frames.partial) / frameCount),
+          droppedPct: Math.round((100 * frames.dropped) / frameCount)
+        }
+      : null,
+    rasterByLayer: [...tiles.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([id, count]) => `${layers.get(id) || `layer ${id}`}: ${count} tiles`),
+    births: counted(births, 10),
+    mainThreadTransitions: counted(
+      mainThread.map((animation) => `${animation.properties.join("+")} ${animation.target}`),
+      10
+    )
+  };
+}
+
+// budget: { rasterTilesPerKey, layerBirthsPerKey, mainThreadTransitionsPerKey }
+// (each optional). Returns what went over, empty when within budget.
+export function overBudget(render, budget = {}) {
+  const limits = {
+    rasterTilesPerKey: render.perKey.rasterTiles,
+    layerBirthsPerKey: render.perKey.layerBirths,
+    mainThreadTransitionsPerKey: render.perKey.mainThreadTransitions
+  };
+  return Object.entries(limits)
+    .filter(([name, value]) => budget[name] !== undefined && value > budget[name])
+    .map(([name, value]) => `${name} ${value} > ${budget[name]}`);
+}
+
+// Runs in the app's frame: records the CSS transitions and animations that
+// start until the returned function is called, which hands them back.
+/* global document */
+export function watchAnimations() {
+  const started = [];
+  const name = (element) => {
+    const classes = String(element.className?.baseVal ?? element.className ?? "")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2);
+    return [element.localName, ...classes].join(".");
+  };
+  const onTransition = (event) =>
+    started.push({
+      properties: [event.propertyName],
+      target: name(event.target) + (event.pseudoElement || "")
+    });
+  const onAnimation = (event) => {
+    const animation = event.target
+      .getAnimations()
+      .find((candidate) => candidate.animationName === event.animationName);
+    const keyframes = animation?.effect?.getKeyframes?.() || [];
+    const properties = [
+      ...new Set(
+        keyframes.flatMap((frame) =>
+          Object.keys(frame).filter(
+            (key) => !["offset", "computedOffset", "easing", "composite"].includes(key)
+          )
+        )
+      )
+    ];
+    started.push({
+      properties: properties.length ? properties : [`@${event.animationName}`],
+      target: name(event.target) + (event.pseudoElement || "")
+    });
+  };
+  document.addEventListener("transitionrun", onTransition, true);
+  document.addEventListener("animationstart", onAnimation, true);
+  globalThis.__tvAnimationsDone = () => {
+    document.removeEventListener("transitionrun", onTransition, true);
+    document.removeEventListener("animationstart", onAnimation, true);
+    return started;
+  };
+}

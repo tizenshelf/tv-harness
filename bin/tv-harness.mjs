@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { listProfiles } from "../src/profiles.mjs";
+import { readFileSync } from "node:fs";
 import { evaluate, key, shot, marks, perf } from "../src/remote.mjs";
+import { overBudget } from "../src/render.mjs";
 import { run } from "../src/run.mjs";
 
 const USAGE = `tv-harness <command>
@@ -16,9 +18,13 @@ const USAGE = `tv-harness <command>
   shot <file.png> [--instance name]       Screenshot at TV resolution.
   key <name> [times] [--instance name]    Remote key: ArrowUp, Enter, Back, ...
   eval <expression> [--instance name]     JavaScript in the running app.
-  perf <keys> [--interval 300] [--settle 1000] [--profile out.cpuprofile] [--instance name]
+  perf <keys> [--interval 300] [--settle 1000] [--profile out.cpuprofile] [--render]
+       [--budget file.json --screen name] [--instance name]
       Presses keys ("ArrowRight*5,ArrowDown") and reports each key's time
-      to screen, frame pacing and long main-thread tasks.
+      to screen, frame pacing and long main-thread tasks. --render adds
+      raster tiles by layer, layer births and main-thread animations per
+      key; --budget checks them against a screen's budget (exit 1 if over),
+      taking its keys from there when none are given.
   marks [--instance name]                 The app's performance marks.
   profiles                                Lists the TV profiles.
 
@@ -93,19 +99,30 @@ try {
       options: {
         interval: { type: "string", default: "300" },
         settle: { type: "string", default: "1000" },
-        profile: { type: "string" }
+        profile: { type: "string" },
+        render: { type: "boolean", default: false },
+        budget: { type: "string" },
+        screen: { type: "string" }
       }
     });
+    let budget = null;
+    if (values.budget) {
+      budget = JSON.parse(readFileSync(values.budget, "utf8"))[values.screen];
+      if (!budget) throw new Error(`No budget for screen "${values.screen}" in ${values.budget}`);
+    }
     const report = await perf(
-      positionals.join(","),
+      positionals.join(",") || budget?.keys,
       {
-        interval: Number(values.interval),
-        settleMs: Number(values.settle),
-        profile: values.profile
+        interval: Number(budget?.interval || values.interval),
+        settleMs: Number(budget?.settle || values.settle),
+        profile: values.profile,
+        render: values.render || Boolean(budget)
       },
       instance
     );
+    if (budget) report.budget = { screen: values.screen, over: overBudget(report.render, budget) };
     console.log(JSON.stringify(report, null, 2));
+    if (report.budget?.over.length) process.exit(1);
   } else if (command === "marks") {
     const { instance } = instanceOf(args);
     console.log(JSON.stringify(await marks(instance), null, 2));

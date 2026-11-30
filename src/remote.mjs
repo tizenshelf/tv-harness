@@ -1,6 +1,8 @@
+/* global document, requestAnimationFrame */
 import { readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { parseKeys, pressAndMeasure, readMarks, summarize, topFunctions } from "./perf.mjs";
+import { summarizeRender, watchAnimations } from "./render.mjs";
 import { sessionFile } from "./run.mjs";
 
 // Drives a running harness from another process (CLI, agents): the app is
@@ -83,13 +85,86 @@ function perKeyWork(before, after, keys) {
   };
 }
 
+// Follows the compositor's layers and traces raster and frames while keys
+// are pressed (render.mjs). The page is repainted once first so the layer
+// tree is known before the first key: layers that exist then are no births.
+async function watchRender(session, frame) {
+  const layers = new Map();
+  let current = null;
+  let births = null;
+  const nodes = new Map();
+  session.on("LayerTree.layerTreeDidChange", ({ layers: list }) => {
+    if (!list) return;
+    const now = new Set();
+    for (const layer of list) {
+      if (!layer.drawsContent) continue;
+      now.add(layer.layerId);
+      nodes.set(layer.layerId, layer);
+      if (births && current && !current.has(layer.layerId)) births.push(layer.layerId);
+    }
+    current = now;
+  });
+  await session.send("DOM.getDocument", { depth: 0 });
+  await session.send("LayerTree.enable");
+  for (let attempt = 0; attempt < 10 && !current; attempt += 1) {
+    await frame.evaluate(() => {
+      const probe = document.createElement("div");
+      probe.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;background:#010101";
+      document.body.appendChild(probe);
+      requestAnimationFrame(() => requestAnimationFrame(() => probe.remove()));
+    });
+    await frame.waitForTimeout(300);
+  }
+  const events = [];
+  let traced;
+  const complete = new Promise((resolve) => (traced = resolve));
+  session.on("Tracing.dataCollected", ({ value }) => events.push(...value));
+  session.on("Tracing.tracingComplete", () => traced());
+  await frame.evaluate(watchAnimations);
+  births = [];
+  await session.send("Tracing.start", {
+    categories: "cc,benchmark,disabled-by-default-devtools.timeline",
+    transferMode: "ReportEvents"
+  });
+  return async (keys) => {
+    await session.send("Tracing.end");
+    await complete;
+    const animations = await frame.evaluate(() => globalThis.__tvAnimationsDone());
+    const name = async (id) => {
+      const layer = nodes.get(id);
+      let owner = "?";
+      try {
+        const { node } = await session.send("DOM.describeNode", {
+          backendNodeId: layer.backendNodeId
+        });
+        const at = (node.attributes || []).indexOf("class");
+        const classes = at >= 0 ? node.attributes[at + 1].trim().split(/\s+/).slice(0, 2) : [];
+        owner = [node.nodeName.toLowerCase(), ...classes].join(".");
+      } catch {
+        // A layer without a DOM node (scrollbars, the root of the frame).
+      }
+      return `${owner} ${Math.round(layer.width)}x${Math.round(layer.height)}`;
+    };
+    for (const id of nodes.keys()) layers.set(String(id), await name(id));
+    const born = births.map((id) => layers.get(String(id)));
+    await session.send("LayerTree.disable");
+    return summarizeRender({ events, layers, births: born, animations }, keys);
+  };
+}
+
 // With `profile` (a file name) it also records a CPU profile of the run,
-// saved there for DevTools, and lists the busiest functions.
-export function perf(spec, { interval = 300, settleMs = 1000, profile = null } = {}, instance) {
+// saved there for DevTools, and lists the busiest functions. With `render`
+// it also reports raster, layer births and main-thread animations per key.
+export function perf(
+  spec,
+  { interval = 300, settleMs = 1000, profile = null, render = false } = {},
+  instance
+) {
   const keys = parseKeys(spec);
   return withApp(async ({ page, frame }) => {
     const session = await page.context().newCDPSession(page);
     await session.send("Performance.enable");
+    const finishRender = render ? await watchRender(session, frame) : null;
     const before = metricMap(await session.send("Performance.getMetrics"));
     if (profile) {
       await session.send("Profiler.enable");
@@ -108,6 +183,7 @@ export function perf(spec, { interval = 300, settleMs = 1000, profile = null } =
       writeFileSync(profile, JSON.stringify(cpuProfile));
       report.busiest = topFunctions(cpuProfile);
     }
+    if (finishRender) report.render = await finishRender(keys.length);
     return report;
   }, instance);
 }
