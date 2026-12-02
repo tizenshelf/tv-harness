@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { EventEmitter } from "node:events";
+import { spawn, spawnSync } from "node:child_process";
+import { EventEmitter, once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -116,4 +116,30 @@ test("a service is started once, only if the app has it, and stopped even when i
   services.stopAll();
   t.mock.restoreAll();
   assert.equal(await stopped, "[Sleeper] stopped (0)");
+});
+
+test("a service stopped while it is still starting is stopped with its onStop", async () => {
+  const service = path.join(dir, "slow-start.js");
+  // It serves (a timer here), says so, then is still busy starting.
+  writeFileSync(
+    service,
+    `module.exports.onStart = function () {
+      setInterval(function () {}, 1000);
+      console.log("up");
+      var until = Date.now() + 300;
+      while (Date.now() < until);
+    };
+    module.exports.onStop = function () { console.log("down"); };`
+  );
+  const child = spawn(process.execPath, [runner, service], {
+    stdio: ["ignore", "pipe", "inherit"]
+  });
+  let output = "";
+  child.stdout.on("data", (chunk) => {
+    output += chunk;
+    if (output === "up\n") child.kill("SIGTERM");
+  });
+  const [code] = await once(child, "close");
+  assert.equal(code, 0);
+  assert.equal(output, "up\ndown\n");
 });
