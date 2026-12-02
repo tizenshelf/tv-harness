@@ -3,8 +3,8 @@
   "include": ["bin/**", "src/**"],
   "reporter": ["text-summary", "lcov"],
   "check-coverage": true,
-  "lines": 44,
-  "statements": 44,
-  "functions": 62,
-  "branches": 85
+  "lines": 99.6,
+  "statements": 99.6,
+  "functions": 98,
+  "branches": 99.4
 }
