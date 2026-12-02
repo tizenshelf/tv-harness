@@ -41,7 +41,11 @@ export function loadProfile(id) {
     throw new Error(`Unknown profile "${id}". Known: ${listProfiles().join(", ")}`);
   }
   const profile = { ...base, ...own, id };
-  profile.dir = existsSync(privateDir) ? privateDir : null;
+  // Where the harness keeps what the TV would: browser data, /home/owner,
+  // recordings. A built-in profile keeps it in the cache.
+  profile.dir = existsSync(privateDir)
+    ? privateDir
+    : path.join(os.homedir(), ".cache", "tv-harness", "profiles", id);
   profile.storage = {};
   const appStorage = own?.apps || {};
   Object.entries(appStorage).forEach(([name, app]) => {

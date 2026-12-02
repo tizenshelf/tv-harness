@@ -16,7 +16,8 @@ test("built-in profiles describe a TV", () => {
   assert.equal(profile.tizen, "9.0");
   assert.match(profile.userAgent, /Tizen 9\.0/);
   assert.deepEqual(profile.viewport, { width: 1920, height: 1080 });
-  assert.equal(profile.dir, null);
+  // What the TV would keep goes to the cache.
+  assert.equal(profile.dir, path.join(os.homedir(), ".cache", "tv-harness", "profiles", "tizen-9"));
 });
 
 test("a private profile extends a built-in one and points at its storage", () => {
