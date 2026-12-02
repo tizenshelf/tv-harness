@@ -21,15 +21,20 @@ const env = {
   PLAYWRIGHT_BROWSERS_PATH:
     process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(os.homedir(), ".cache", "ms-playwright")
 };
-test.after(() => rmSync(home, { recursive: true, force: true }));
+const running = new Set();
+test.after(() => {
+  for (const child of running) child.kill("SIGKILL");
+  rmSync(home, { recursive: true, force: true });
+});
 
 function profile(id, settings) {
   mkdirSync(path.join(profiles, id), { recursive: true });
   writeFileSync(path.join(profiles, id, "profile.json"), JSON.stringify(settings));
 }
 
-// A profile without the TV's speed, so the tests run at the laptop's.
-profile("test-tv", { extends: "tizen-9", performance: null, serviceNode: null });
+// Profiles without the TV's speed, so the tests run at the laptop's.
+const AT_LAPTOP_SPEED = { extends: "tizen-9", performance: null, serviceNode: null };
+profile("test-tv", AT_LAPTOP_SPEED);
 
 function tvHarness(...args) {
   return new Promise((resolve) =>
@@ -59,7 +64,9 @@ function start(...args) {
   };
   child.stdout.on("data", read);
   child.stderr.on("data", read);
+  running.add(child);
   const exited = new Promise((resolve) => child.on("exit", resolve));
+  exited.then(() => running.delete(child));
   const line = (pattern) =>
     new Promise((resolve, reject) => {
       const check = () => {
@@ -104,3 +111,52 @@ test("a harness on free ports says where it runs and is driven there", async () 
     assert.equal(await harness.stop(), 0);
   }
 });
+
+// A storage seeded on the blank page waited 30 s headless for a window
+// that never opens; well within that, the app is up.
+test(
+  "a fresh browser profile gets the app's saved storage, kept until reset",
+  { timeout: 20000 },
+  async () => {
+    profile("stored-tv", {
+      ...AT_LAPTOP_SPEED,
+      apps: { example: { storage: "example.json" }, plain: { storage: "plain.json" } }
+    });
+    writeFileSync(
+      path.join(profiles, "stored-tv", "example.json"),
+      JSON.stringify({ localStorage: { seeded: "from the profile" } })
+    );
+    writeFileSync(
+      path.join(profiles, "stored-tv", "plain.json"),
+      JSON.stringify({ seeded: "plain" })
+    );
+    const run = async (args, script) => {
+      const harness = start("--profile", "stored-tv", "--instance", "stored", ...args);
+      try {
+        const port = new URL(/at (http:\S+)$/.exec(await harness.ready)[1]).port;
+        const result = await tvHarness("eval", script, "--instance", "stored");
+        assert.equal(result.code, 0, result.stderr);
+        return { port, result: JSON.parse(result.stdout), lines: harness.lines };
+      } finally {
+        assert.equal(await harness.stop(), 0);
+      }
+    };
+    const first = await run(
+      ["--storage-app", "example"],
+      "[window.startedWith, localStorage.setItem('seeded', 'changed by the app')][0]"
+    );
+    assert.equal(first.result, "from the profile");
+    assert.ok(
+      first.lines.some((line) => /storage seeded from the profile \(1 entries\)/.test(line))
+    );
+    // Storage belongs to the origin: the next run takes the port the first
+    // one was given.
+    const second = await run(
+      ["--storage-app", "example", "--port", first.port],
+      "window.startedWith"
+    );
+    assert.equal(second.result, "changed by the app");
+    const reset = await run(["--storage-app", "plain", "--reset-storage"], "window.startedWith");
+    assert.equal(reset.result, "plain");
+  }
+);

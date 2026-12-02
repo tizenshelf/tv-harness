@@ -179,14 +179,15 @@ async function routeRecording(context, profile, { record, replay }) {
 
 // The app's own storage, as a TV that has used it would have it. Only the
 // key count is ever printed.
-async function seedStorage(page, origin, file) {
+async function seedStorage(page, origin, file, headless) {
   const saved = JSON.parse(readFileSync(file, "utf8"));
   const entries = Object.entries(saved.localStorage || saved);
-  // The window opens on the blank page itself; wait for that navigation
-  // before writing, or it would discard the context.
-  await page
-    .waitForURL(`${origin}/__harness/blank`)
-    .catch(() => page.goto(`${origin}/__harness/blank`));
+  const blank = `${origin}/__harness/blank`;
+  // A window opens on the blank page itself; wait for that navigation
+  // before writing, or it would discard the context. Headless, no window
+  // opens it.
+  if (headless) await page.goto(blank);
+  else await page.waitForURL(blank).catch(() => page.goto(blank));
   await page.waitForLoadState("load");
   await page.evaluate((list) => {
     localStorage.clear();
@@ -290,7 +291,8 @@ export async function run(options) {
   page.on("pageerror", (error) => log(`[page] ${error.message}`));
 
   const storage = profile.storage[options.storageApp];
-  if (storage && (fresh || options.resetStorage)) await seedStorage(page, origin, storage);
+  if (storage && (fresh || options.resetStorage))
+    await seedStorage(page, origin, storage, options.headless);
   // In a window the app runs in a TV-sized frame that the screen page
   // scales into the window (server.mjs); headless, it is the page itself.
   await applyToPage(
