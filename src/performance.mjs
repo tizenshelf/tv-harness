@@ -33,8 +33,10 @@ export function browserExecutable(
   return wrapper;
 }
 
+const FULL_SPEED = "full speed (the profile has no performance figures)";
+
 export function describe(performance) {
-  if (!performance) return "full speed (the profile has no performance figures)";
+  if (!performance) return FULL_SPEED;
   const parts = [];
   if (performance.cpuSlowdown > 1) parts.push(`CPU ${performance.cpuSlowdown}x slower`);
   if (performance.startupCpuSlowdown > performance.cpuSlowdown)
@@ -45,7 +47,8 @@ export function describe(performance) {
     parts.push(`browser at ${performance.browserCpuPercent}% of a core`);
   if (performance.serviceCpuPercent)
     parts.push(`services at ${performance.serviceCpuPercent}% of a core`);
-  return parts.join(", ");
+  // Only browser arguments, for example: nothing slowed down.
+  return parts.join(", ") || FULL_SPEED;
 }
 
 // The CPU slowdown while an app starts: `startupCpuSlowdown` for the first
