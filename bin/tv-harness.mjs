@@ -92,7 +92,9 @@ try {
     console.log(await shot(rest[0] || "tv.png", instance));
   } else if (command === "key") {
     const { instance, rest } = instanceOf(args);
-    await key(rest[0], Number(rest[1] || 1), instance);
+    const times = Number(rest[1] || 1);
+    if (!Number.isInteger(times) || times < 1) throw new Error(`key: "${rest[1]}" is no count`);
+    await key(rest[0], times, instance);
   } else if (command === "eval") {
     const { instance, rest } = instanceOf(args);
     // undefined, which JSON has not, prints as null.

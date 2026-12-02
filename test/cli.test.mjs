@@ -654,6 +654,11 @@ test("the command line explains itself and refuses what it cannot run", async ()
   const badInstance = await tvHarness("run", "--app", fixture, "--instance", "../x");
   assert.equal(badInstance.code, 1);
   assert.equal(badInstance.stderr, "--instance: letters, digits, - and _\n");
+  for (const count of ["0", "two", "1.5"]) {
+    const refused = await tvHarness("key", "Enter", count);
+    assert.equal(refused.code, 1);
+    assert.equal(refused.stderr, `key: "${count}" is no count\n`);
+  }
   // The commands that drive a harness check it too, and want one.
   for (const args of [["--instance", "../x"], ["--instance"]]) {
     const refused = await tvHarness("eval", "1", ...args);
