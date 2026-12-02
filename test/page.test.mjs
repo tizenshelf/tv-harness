@@ -164,6 +164,14 @@ test("a key goes to the focused element", async () => {
   assert.equal(target, "field");
 });
 
+test("an unknown key name is refused", async () => {
+  const tab = await tv();
+  await assert.rejects(
+    tab.evaluate(() => globalThis.__tvKey("Down")),
+    /Unknown remote key "Down"/
+  );
+});
+
 test("the TV's input device lists the remote's keys", async () => {
   const tab = await tv();
   const seen = await tab.evaluate(
