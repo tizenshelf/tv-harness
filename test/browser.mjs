@@ -1,7 +1,7 @@
 // Headless browsers for the tests. Under c8 (NODE_V8_COVERAGE set) each
 // page's JavaScript coverage is saved next to Node's, mapped back to the
 // harness files whose code ran in the page: the page script, and the
-// functions perf.mjs, remote.mjs and render.mjs hand to page.evaluate.
+// functions the modules hand to page.evaluate.
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -9,7 +9,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const FILES = ["src/page/tv.js", "src/perf.mjs", "src/remote.mjs", "src/render.mjs"].map((name) => {
+const FILES = [
+  "src/page/tv.js",
+  "src/perf.mjs",
+  "src/remote.mjs",
+  "src/render.mjs",
+  "src/run.mjs"
+].map((name) => {
   const file = path.join(root, name);
   return { url: pathToFileURL(file).href, text: readFileSync(file, "utf8") };
 });
