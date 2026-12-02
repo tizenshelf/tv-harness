@@ -72,8 +72,24 @@ function badRequest(response) {
   response.end();
 }
 
+// The harness listens on 127.0.0.1 only, but a website whose name resolves there (DNS rebinding)
+// can still reach it: such a request names the website's host, and its page sends its own Origin.
+const LOCAL = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
+
+function foreign(request) {
+  const host = request.headers.host || "";
+  if (!LOCAL.test(host)) return true;
+  const origin = request.headers.origin;
+  return origin !== undefined && origin !== `http://${host}`;
+}
+
 export function createServer({ app, screen, onControl }) {
   return http.createServer((request, response) => {
+    if (foreign(request)) {
+      response.writeHead(403);
+      response.end();
+      return;
+    }
     const url = new URL(request.url, "http://localhost");
     if (url.pathname.startsWith("/__harness/") && request.method === "POST") {
       let body = "";
