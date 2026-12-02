@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://voidnpe.github.io/assets/mark.svg" width="96" height="96" alt="" />
+</p>
+
 <h1 align="center">tv-harness</h1>
 
 <p align="center">
@@ -5,41 +9,42 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/voidnpe/tv-harness/actions/workflows/ci.yml"><img src="https://github.com/voidnpe/tv-harness/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/voidnpe/tv-harness/actions/workflows/codeql.yml"><img src="https://github.com/voidnpe/tv-harness/actions/workflows/codeql.yml/badge.svg" alt="CodeQL" /></a>
-  <a href="https://securityscorecards.dev/viewer/?uri=github.com/voidnpe/tv-harness"><img src="https://api.securityscorecards.dev/projects/github.com/voidnpe/tv-harness/badge" alt="OpenSSF Scorecard" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue.svg" alt="Licence: MIT" /></a>
+  <a href="https://github.com/voidnpe/tv-harness/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/voidnpe/tv-harness/ci.yml?branch=main&label=CI" alt="CI status" /></a>
+  <a href="https://github.com/voidnpe/tv-harness/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/voidnpe/tv-harness/codeql.yml?branch=main&label=CodeQL" alt="CodeQL status" /></a>
+  <a href="https://securityscorecards.dev/viewer/?uri=github.com/voidnpe/tv-harness"><img src="https://img.shields.io/ossf-scorecard/github.com/voidnpe/tv-harness?label=OpenSSF%20Scorecard" alt="OpenSSF Scorecard" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/voidnpe/tv-harness?label=licence" alt="Licence: MIT" /></a>
 </p>
 
 <p align="center">
   <a href="docs/profiles.md">Profiles</a> ·
   <a href="docs/measuring.md">Measuring</a> ·
-  <a href="SECURITY.md">Security</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="SECURITY.md#what-the-harness-trusts">How it stays safe</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="SECURITY.md">Security</a>
 </p>
 
 <p align="center">
   <img src="docs/assets/hero.webp" width="800" alt="tv-harness: run a TV web app on a laptop the way a given TV runs it. Beside the name, a TV shows the TizenShelf store's Settings screen as the harness captured it." />
 </p>
 
-Build and check a Tizen TV app without walking to the TV. The harness opens
+Build and check a Tizen TV app without a walk to the TV. The harness opens
 your `.wgt` at the TV's resolution, with the TV's APIs, remote keys and Web
-Services, and slows the laptop down to the TV's speed.
+Services. It slows the laptop down to the TV's speed.
 
 - **The TV's browser and APIs.** Its user agent, a 1920x1080 viewport,
   `tizen.*` and `webapis.*`, the remote's key codes, and the app's Web
   Services on the TV's Node.js version.
 - **As slow as the TV.** A profile throttles the page, the browser and the
-  network to figures measured on a real TV, so stutters show on the laptop.
+  network to figures from a real TV. So stutters show on the laptop.
 - **Numbers for what a viewer feels.** Time from key press to screen,
   dropped frames, long tasks and raster per key. Budgets fail a build that
   makes a screen slower.
 - **Driven from a script.** `shot`, `key`, `eval` and `perf` work on a
   running app from another terminal, or from a coding agent.
 
-## Start
+## Get started
 
-Needs Node.js 20 or newer. Developed on Linux.
+You need Node.js 20 or newer. The harness is developed on Linux.
 
 ```sh
 npm ci
@@ -48,7 +53,7 @@ node bin/tv-harness.mjs run --app path/to/App.wgt --profile tizen-9
 ```
 
 `--app` takes a `.wgt` or an unpacked app folder. The app opens in a window.
-Use the laptop's keys as the remote:
+The laptop's keys are the remote:
 
 | Laptop              | Remote                   |
 | ------------------- | ------------------------ |
@@ -102,10 +107,10 @@ With `--port 0` the app's origin changes every run, and its storage with it.
 ## The window
 
 The app runs in a frame of the TV's screen size, scaled to fit the window
-and centered, so the app always sees exactly the TV's 1920x1080 viewport.
-Resize the window freely: a normal window keeps the TV's 16:9 shape, and a
-maximized or fullscreen one on a screen of another shape shows thin black
-bars, as a TV picture would.
+and centered. So the app always sees exactly the TV's 1920x1080 viewport.
+You can resize the window. A normal window keeps the TV's 16:9 shape. A
+maximized or fullscreen window on a screen of another shape shows thin black
+bars, as a TV picture does.
 
 ## Several at once
 
@@ -117,19 +122,40 @@ node bin/tv-harness.mjs shot two.png --instance two
 ```
 
 An app's own Web Service ports are fixed in the app. Instances of the same
-app share its services, so two builds of one app cannot run at the same
+app share its services. So two builds of one app cannot run at the same
 time.
 
 ## Profiles
 
-`tizen-9` (Samsung 2025 TV, Chromium 120) and `tizen-5.5` (2020, Chromium 69) are built in. A private profile outside the repository can extend one
-with an app's saved storage, its own browser build and read-only account
-hosts. How each part is emulated, the speed knobs and how `tizen-9` was
-measured against a real TV: [docs/profiles.md](docs/profiles.md).
+Two profiles are built in: `tizen-9` (Samsung 2025 TV, Chromium 120) and
+`tizen-5.5` (2020, Chromium 69). A private profile outside the repository can
+extend one. It can add an app's saved storage, its own browser build and
+read-only account hosts. [docs/profiles.md](docs/profiles.md) explains how
+the harness emulates each part, and the speed knobs. It also shows how
+`tizen-9` was measured against a real TV.
 
-Not emulated yet: sdbd and the package manager, `/home/owner/share` for
-Web Services, and AVPlay tracks, DRM and streaming properties.
+Not emulated yet: sdbd and the package manager, and AVPlay tracks, DRM and
+streaming properties.
 
-## Licence
+## How it stays safe
 
-MIT ([LICENSE](LICENSE)). Not affiliated with Samsung.
+tv-harness is a development tool. It gives the app a TV's freedoms, not a
+browser's. There is no CORS. Web Services run as your user. A DevTools port
+listens on `127.0.0.1`. So run only apps that you trust. Private profiles and
+recordings stay in your home folder, readable by you only.
+[What the harness trusts](SECURITY.md#what-the-harness-trusts) has the
+details.
+
+## Help and contributing
+
+- Questions: [SUPPORT.md](SUPPORT.md).
+- Bugs and ideas: the [issues](https://github.com/voidnpe/tv-harness/issues).
+- Code, profiles and measurements: [CONTRIBUTING.md](CONTRIBUTING.md).
+- Vulnerabilities: report them privately, as [SECURITY.md](SECURITY.md) says.
+
+## Licence and credits
+
+MIT ([LICENSE](LICENSE)). Not affiliated with Samsung. tv-harness builds on
+[Playwright](https://playwright.dev) and Chromium. The
+[TizenShelf](https://github.com/voidnpe/tizenshelf) store and the Nuvio fork
+are built and measured with it.
