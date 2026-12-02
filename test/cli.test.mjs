@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { chromium } from "playwright-core";
 
 // The command line as a developer runs it, in a home of its own: its
 // caches, sessions and private profiles stay out of the real ones, so
@@ -168,3 +179,385 @@ test(
     assert.equal(reset.result, "plain");
   }
 );
+
+// For what happens after the harness answered: a file a service writes
+// when it stops.
+async function until(check, what) {
+  for (let tries = 0; tries < 400; tries += 1) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`Gave up waiting for ${what}`);
+}
+
+const pngSize = (file) => {
+  const png = readFileSync(file);
+  return [png.readUInt32BE(16), png.readUInt32BE(20)];
+};
+
+// "The internet" for the app: a server outside the hosts the harness
+// treats as its own, which counts the answers it gives.
+async function internet() {
+  let count = 0;
+  const server = http.createServer((request, response) => {
+    count += 1;
+    if (request.url === "/empty.png") {
+      response.writeHead(200, { "Content-Type": "image/png" });
+      response.end();
+      return;
+    }
+    response.writeHead(200, { "Content-Type": "text/plain", "Access-Control-Allow-Origin": "*" });
+    response.end(`${request.method} ${request.url} ${count}`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.2", resolve));
+  return { url: `http://127.0.0.2:${server.address().port}`, server };
+}
+
+// The profile names its browser build under ~, as a private profile does.
+symlinkSync(chromium.executablePath(), path.join(home, "chrome"));
+profile("main-tv", {
+  ...AT_LAPTOP_SPEED,
+  browser: "~/chrome",
+  readOnlyHosts: ["127.0.0.2"],
+  readOnlyReadPaths: ["/pull"]
+});
+
+test("a running harness is driven from the command line", async (t) => {
+  const net = await internet();
+  const harness = start("--profile", "main-tv", "--instance", "main");
+  const run = (...args) => tvHarness(...args, "--instance", "main");
+  const evaluate = async (expression) => {
+    const result = await run("eval", expression);
+    assert.equal(result.code, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  try {
+    await harness.ready;
+    assert.ok(harness.lines.some((line) => /speed: full speed/.test(line)));
+
+    await t.test("eval answers with the expression's value as JSON", async () => {
+      assert.deepEqual(await evaluate("({ width: innerWidth, ua: navigator.userAgent })"), {
+        width: 1920,
+        ua: "Mozilla/5.0 (SMART-TV; LINUX; Tizen 9.0) AppleWebKit/537.36 (KHTML, like Gecko) 120.0.6099.5/9.0 TV Safari/537.36"
+      });
+      const failed = await run("eval", "missing.value");
+      assert.equal(failed.code, 1);
+      assert.match(failed.stderr, /missing is not defined/);
+    });
+
+    await t.test("key presses remote keys in the app", async () => {
+      await evaluate("window.codes.length = 0");
+      const pressed = await run("key", "ArrowDown", "3");
+      assert.equal(pressed.code, 0, pressed.stderr);
+      assert.equal((await run("key", "Back")).code, 0);
+      assert.deepEqual(await evaluate("window.codes"), [40, 40, 40, 10009]);
+      const typo = await run("key", "Down");
+      assert.equal(typo.code, 1);
+      assert.match(typo.stderr, /Unknown remote key "Down"/);
+    });
+
+    await t.test("shot saves the screen at the TV's resolution", async () => {
+      const named = await run("shot", path.join(home, "named.png"));
+      assert.equal(named.stdout, `${path.join(home, "named.png")}\n`);
+      assert.deepEqual(pngSize(path.join(home, "named.png")), [1920, 1080]);
+      assert.equal((await run("shot")).stdout, "tv.png\n");
+      assert.deepEqual(pngSize(path.join(home, "tv.png")), [1920, 1080]);
+    });
+
+    await t.test("marks lists the app's performance marks", async () => {
+      const result = await run("marks");
+      const [mark] = JSON.parse(result.stdout);
+      assert.equal(mark.name, "app-ready");
+      assert.ok(Number.isInteger(mark.at));
+    });
+
+    await t.test("perf reports each key, the frames and the busiest functions", async () => {
+      const cpuProfile = path.join(home, "keys.cpuprofile");
+      const result = await run(
+        "perf",
+        "ArrowRight*2,Enter",
+        "--interval",
+        "50",
+        "--settle",
+        "100",
+        "--profile",
+        cpuProfile
+      );
+      assert.equal(result.code, 0, result.stderr);
+      const report = JSON.parse(result.stdout);
+      assert.equal(report.keys, 3);
+      assert.equal(report.response.slowest.length, 3);
+      assert.ok(report.frames.count > 0);
+      assert.ok(report.perKey.domNodes > 0);
+      assert.ok(Array.isArray(report.busiest));
+      assert.ok(JSON.parse(readFileSync(cpuProfile, "utf8")).nodes.length > 0);
+      assert.equal(report.render, undefined);
+      assert.deepEqual((await evaluate("window.codes")).slice(-3), [39, 39, 13]);
+    });
+
+    await t.test("perf --render adds raster, layers and animations per key", async () => {
+      await evaluate(`(() => {
+        const box = document.createElement("div");
+        box.style.cssText = "width:400px;height:300px;background:#123;transition:width 0.2s";
+        document.body.appendChild(box);
+        document.addEventListener("keydown", () => {
+          box.style.width = box.style.width === "500px" ? "400px" : "500px";
+          const layer = document.createElement("div");
+          layer.style.cssText = "will-change:transform;width:200px;height:200px;background:#321";
+          document.body.appendChild(layer);
+        });
+      })()`);
+      const result = await run(
+        "perf",
+        "ArrowUp*2",
+        "--interval",
+        "250",
+        "--settle",
+        "300",
+        "--render"
+      );
+      assert.equal(result.code, 0, result.stderr);
+      const { render } = JSON.parse(result.stdout);
+      assert.ok(render.perKey.rasterTiles > 0);
+      assert.ok(render.perKey.layerBirths > 0);
+      assert.ok(render.perKey.mainThreadTransitions > 0);
+      assert.ok(render.births.some((name) => /^div 200x200 x\d+$/.test(name)));
+      assert.ok(render.frames.count > 0);
+    });
+
+    await t.test("perf --budget checks a screen's budget and fails over it", async () => {
+      const budgets = path.join(home, "budgets.json");
+      writeFileSync(
+        budgets,
+        JSON.stringify({
+          roomy: {
+            keys: "ArrowDown*2",
+            interval: 50,
+            settle: 100,
+            rasterTilesPerKey: 1e6,
+            longTaskMs: 1e6,
+            framesCompletePct: 0
+          },
+          tight: { keys: "ArrowDown", interval: 50, settle: 100, layerBirthsPerKey: -1 }
+        })
+      );
+      const roomy = await run("perf", "--budget", budgets, "--screen", "roomy");
+      assert.equal(roomy.code, 0, roomy.stderr);
+      const report = JSON.parse(roomy.stdout);
+      assert.equal(report.keys, 2);
+      assert.deepEqual(report.budget, { screen: "roomy", over: [] });
+      // Keys given on the command line replace the screen's.
+      const tight = await run("perf", "Enter*3", "--budget", budgets, "--screen", "tight");
+      assert.equal(tight.code, 1);
+      const over = JSON.parse(tight.stdout);
+      assert.equal(over.keys, 3);
+      assert.match(over.budget.over[0], /^layerBirthsPerKey \S+ > -1$/);
+      const missing = await run("perf", "--budget", budgets, "--screen", "nope");
+      assert.equal(missing.code, 1);
+      assert.match(missing.stderr, /No budget for screen "nope"/);
+    });
+
+    await t.test("the app's Web Service runs with the TV's /home/owner", async () => {
+      const launched = await evaluate(`new Promise((resolve, reject) =>
+        tizen.application.launch("Example001.Worker", () => resolve("launched"), reject))`);
+      assert.equal(launched, "launched");
+      const port = /listening on (\d+)$/.exec(await harness.line(/\[Worker\] listening on/))[1];
+      assert.ok(harness.lines.some((line) => /\[Worker\] started$/.test(line)));
+      const share = path.join(profiles, "main-tv", "owner", "share");
+      assert.equal(readFileSync(path.join(share, "worker-port"), "utf8"), port);
+      assert.equal(await (await fetch(`http://127.0.0.1:${port}/ping`)).text(), "service /ping");
+      // Launched again, it is the same service.
+      assert.equal(
+        await evaluate(`new Promise((resolve) =>
+          tizen.application.launch("Example001.Worker", () => resolve("launched")))`),
+        "launched"
+      );
+      assert.equal(harness.lines.filter((line) => /\[Worker\] started$/.test(line)).length, 1);
+      // The page reads what the service keeps in the app's private folder.
+      assert.equal(
+        await evaluate(`tizen.filesystem.openFile("wgt-private/token", "r").readString()`),
+        "from the service"
+      );
+    });
+
+    await t.test("the profile's read-only hosts refuse writes, unless they are reads", async () => {
+      const call = (method, route) =>
+        evaluate(`fetch("${net.url}${route}", { method: "${method}" }).then(
+          (response) => response.text(),
+          () => "refused"
+        )`);
+      assert.match(await call("GET", "/data"), /^GET \/data \d+$/);
+      assert.equal(await call("POST", "/data"), "refused");
+      assert.match(await call("POST", "/pull/list"), /^POST \/pull\/list \d+$/);
+      await harness.line(/\[read-only\] POST 127\.0\.0\.2\/data refused/);
+    });
+
+    await t.test("the page's errors show in the harness's output", async () => {
+      await evaluate(
+        `console.error("broken"); setTimeout(() => { throw new Error("thrown later"); })`
+      );
+      await harness.line(/\[page\] broken$/);
+      await harness.line(/\[page\] thrown later$/);
+    });
+
+    await t.test("in a window the commands reach the app in the TV's frame", async () => {
+      // As a window shows it: the screen page, smaller than the TV, with the
+      // app in its frame.
+      const session = JSON.parse(
+        readFileSync(path.join(home, ".cache", "tv-harness", "session-main.json"), "utf8")
+      );
+      const browser = await chromium.connectOverCDP(session.cdp);
+      try {
+        const [page] = browser.contexts()[0].pages();
+        await page.setViewportSize({ width: 960, height: 540 });
+        await page.goto(`${session.origin}/__harness/screen`);
+        await page.frameLocator("#tv").locator("#field").waitFor();
+        const file = path.join(home, "frame.png");
+        assert.equal((await run("shot", file)).code, 0);
+        assert.deepEqual(pngSize(file), [1920, 1080]);
+        // The window is scaled again afterwards.
+        assert.match(await page.$eval("#tv", (frame) => frame.style.transform), /scale\(0\.5\)/);
+        assert.equal(await evaluate("innerWidth"), 1920);
+        await evaluate("window.codes.length = 0");
+        assert.equal((await run("key", "Enter")).code, 0);
+        assert.deepEqual(await evaluate("window.codes"), [13]);
+      } finally {
+        await browser.close();
+      }
+    });
+
+    await t.test("hiding and exiting the app show in the output", async () => {
+      await evaluate("tizen.application.getCurrentApplication().hide()");
+      await harness.line(/ app hidden$/);
+      await evaluate("tizen.application.getCurrentApplication().exit()");
+      await harness.line(/ app exited$/);
+    });
+  } finally {
+    assert.equal(await harness.stop(), 0);
+    net.server.close();
+  }
+  // Stopping the harness stops the services it started.
+  const stopped = path.join(profiles, "main-tv", "owner", "share", "worker-stopped");
+  await until(() => existsSync(stopped), "the service to stop");
+});
+
+test("a recording replays the internet's answers, the rest goes to the network", async () => {
+  const net = await internet();
+  const fetchText = (route, method = "GET") =>
+    `fetch("${net.url}${route}", { method: "${method}" }).then((response) => response.text(), () => "refused")`;
+  const recording = start(
+    "--profile",
+    "main-tv",
+    "--instance",
+    "rec",
+    "--record",
+    "home",
+    "--verbose"
+  );
+  try {
+    await recording.ready;
+    await recording.line(/recording the network as "home"/);
+    const answer = await tvHarness("eval", fetchText("/data"), "--instance", "rec");
+    assert.match(JSON.parse(answer.stdout), /^GET \/data \d+$/);
+    await tvHarness(
+      "eval",
+      `fetch("${net.url}/empty.png").then((r) => r.status)`,
+      "--instance",
+      "rec"
+    );
+    // --verbose logs every console line, not just errors.
+    await tvHarness("eval", `console.log("said")`, "--instance", "rec");
+    await recording.line(/\[page\] said$/);
+    var recorded = JSON.parse(answer.stdout);
+  } finally {
+    assert.equal(await recording.stop(), 0);
+  }
+  const file = path.join(profiles, "main-tv", "recordings", "home.zip");
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+
+  const replay = start("--profile", "main-tv", "--instance", "rec", "--replay", "home", "--writes");
+  try {
+    await replay.ready;
+    await replay.line(/replaying the network from "home"/);
+    const evaluate = async (expression) =>
+      JSON.parse((await tvHarness("eval", expression, "--instance", "rec")).stdout);
+    // The server would count on; the recording answers as it did.
+    assert.equal(await evaluate(fetchText("/data")), recorded);
+    assert.match(await evaluate(fetchText("/fresh")), /^GET \/fresh \d+$/);
+    // --writes lets writes through to the read-only hosts.
+    assert.match(await evaluate(fetchText("/data", "POST")), /^POST \/data \d+$/);
+  } finally {
+    assert.equal(await replay.stop(), 0);
+    net.server.close();
+  }
+
+  const missing = await tvHarness(
+    "run",
+    "--app",
+    fixture,
+    "--profile",
+    "main-tv",
+    "--replay",
+    "nope",
+    "--headless",
+    "--port",
+    "0",
+    "--cdp-port",
+    "0",
+    "--instance",
+    "nope"
+  );
+  assert.equal(missing.code, 1);
+  assert.match(missing.stderr, /No recording "nope" for this profile/);
+});
+
+test("the command line explains itself and refuses what it cannot run", async () => {
+  const usage = await tvHarness();
+  assert.equal(usage.code, 0);
+  assert.match(usage.stdout, /^tv-harness <command>/);
+  const unknown = await tvHarness("dance");
+  assert.equal(unknown.code, 2);
+  assert.match(unknown.stdout, /^tv-harness <command>/);
+  const listed = await tvHarness("profiles");
+  // Built-in and private ones, sorted.
+  const names = listed.stdout.trim().split("\n");
+  assert.deepEqual(names, [...names].sort());
+  for (const name of ["test-tv", "tizen-5.5", "tizen-9"]) assert.ok(names.includes(name), name);
+  const noApp = await tvHarness("run");
+  assert.equal(noApp.code, 1);
+  assert.equal(noApp.stderr, "run needs --app <wgt|dir>\n");
+  const badInstance = await tvHarness("run", "--app", fixture, "--instance", "../x");
+  assert.equal(badInstance.code, 1);
+  assert.equal(badInstance.stderr, "--instance: letters, digits, - and _\n");
+  profile("lost-browser-tv", { ...AT_LAPTOP_SPEED, browser: "~/missing/chrome" });
+  const lost = await tvHarness(
+    "run",
+    "--app",
+    fixture,
+    "--profile",
+    "lost-browser-tv",
+    "--headless",
+    "--port",
+    "0"
+  );
+  assert.equal(lost.code, 1);
+  assert.equal(lost.stderr, `The profile's browser is missing: ${home}/missing/chrome\n`);
+  const badName = await tvHarness(
+    "run",
+    "--app",
+    fixture,
+    "--profile",
+    "test-tv",
+    "--record",
+    "../x",
+    "--headless",
+    "--port",
+    "0",
+    "--cdp-port",
+    "0",
+    "--instance",
+    "badname"
+  );
+  assert.equal(badName.code, 1);
+  assert.match(badName.stderr, /recording names: letters, digits, - and _/);
+});
