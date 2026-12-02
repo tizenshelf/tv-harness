@@ -287,6 +287,11 @@ test("a running harness is driven from the command line", async (t) => {
         width: 1920,
         ua: "Mozilla/5.0 (SMART-TV; LINUX; Tizen 9.0) AppleWebKit/537.36 (KHTML, like Gecko) 120.0.6099.5/9.0 TV Safari/537.36"
       });
+      // A frame inside the app is not the app.
+      await evaluate(
+        "(function () { var f = document.createElement('iframe'); f.src = 'about:blank'; document.body.appendChild(f); return true; })()"
+      );
+      assert.equal(await evaluate("window.codes !== undefined"), true);
       const failed = await run("eval", "missing.value");
       assert.equal(failed.code, 1);
       assert.match(failed.stderr, /missing is not defined/);

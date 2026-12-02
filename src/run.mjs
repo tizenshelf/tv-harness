@@ -275,7 +275,9 @@ export async function run(options) {
       `--app=${origin}/__harness/blank`
     ]
   });
-  const cdpPort = Number(readFileSync(portFile, "utf8").split("\n")[0]);
+  // A fixed port is the port; Chromium may not write the file at all, for example
+  // under a wrapper that starts it in another scope. Only port 0 needs the file.
+  const cdpPort = options.cdpPort || Number(readFileSync(portFile, "utf8").split("\n")[0]);
   await context.addInitScript({ content: tvScript(profile, app, `${origin}/__harness`) });
   const recording = await routeRecording(context, profile, options);
   await keepHostsReadOnly(
