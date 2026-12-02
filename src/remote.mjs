@@ -1,5 +1,5 @@
 /* global document, requestAnimationFrame */
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { parseKeys, pressAndMeasure, readMarks, summarize, topFunctions } from "./perf.mjs";
 import { summarizeRender, watchAnimations } from "./render.mjs";
@@ -8,7 +8,9 @@ import { sessionFile } from "./run.mjs";
 // Drives a running harness from another process (CLI, agents): the app is
 // the screen page's frame in a window, or the page itself when headless.
 async function withApp(callback, instance = "default") {
-  const session = JSON.parse(readFileSync(sessionFile(instance), "utf8"));
+  const file = sessionFile(instance);
+  if (!existsSync(file)) throw new Error(`No harness is running as instance "${instance}"`);
+  const session = JSON.parse(readFileSync(file, "utf8"));
   const browser = await chromium.connectOverCDP(session.cdp);
   try {
     const page = browser

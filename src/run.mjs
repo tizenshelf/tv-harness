@@ -325,6 +325,8 @@ export async function run(options) {
     stopping ||= (async () => {
       services.stopAll();
       server.close();
+      // Commands then say no harness runs, instead of reaching for its ports.
+      rmSync(session, { force: true });
       await context.close().catch(() => {});
       // Account data: readable by its owner only.
       if (recording && existsSync(recording)) chmodSync(recording, 0o600);
