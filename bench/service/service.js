@@ -3,7 +3,8 @@
 // Plugin Service's scrapers, network like their fetches) and answers JSON.
 var http = require("http"),
   https = require("https"),
-  os = require("os");
+  os = require("os"),
+  urlLib = require("url");
 var Compute = require(__dirname + "/../compute.js");
 var BASE = "";
 function now() {
@@ -14,9 +15,13 @@ function get(url, redirects, cb) {
     mod = url.indexOf("https:") === 0 ? https : http;
   var req = mod.get(url, { headers: { "User-Agent": "bench" } }, function (res) {
     var ttfb = now() - t0;
-    if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) {
+    // Redirects are followed only on the same host (http to https, a moved path), so a
+    // download can't be bounced to another machine on the TV's network.
+    var next = res.headers.location && urlLib.resolve(url, res.headers.location);
+    var sameHost = next && urlLib.parse(next).host === urlLib.parse(url).host;
+    if (res.statusCode >= 300 && res.statusCode < 400 && sameHost && redirects > 0) {
       res.resume();
-      return get(res.headers.location, redirects - 1, function (e, r) {
+      return get(next, redirects - 1, function (e, r) {
         if (r) r.redirectMs = ttfb;
         cb(e, r);
       });
@@ -103,7 +108,21 @@ var server = null;
 function handle(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   var base = /[?&]base=([^&]+)/.exec(req.url);
-  if (base) BASE = decodeURIComponent(base[1]);
+  if (base) {
+    // The service runs on the TV's network, so it only downloads from the machine that asked:
+    // an http(s) base whose host is the caller's own address (or loopback for a local run).
+    var u = urlLib.parse(decodeURIComponent(base[1]));
+    var peer = String(req.socket.remoteAddress).replace(/^::ffff:/, "");
+    var local = peer === "127.0.0.1" || peer === "::1";
+    var host = (u.hostname || "").replace(/^\[|\]$/g, "");
+    var mine =
+      host === peer || (local && (host === "localhost" || host === "127.0.0.1" || host === "::1"));
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || !mine) {
+      res.writeHead(400, { "Content-Type": "text/plain" });
+      return res.end("base must be an http(s) address of the machine asking");
+    }
+    BASE = u.protocol + "//" + u.host + (u.pathname || "").replace(/\/+$/, "");
+  }
   if (req.url.indexOf("/run") === 0)
     return run(function (r) {
       res.writeHead(200, { "Content-Type": "application/json" });
