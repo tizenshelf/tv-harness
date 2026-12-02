@@ -65,6 +65,13 @@ iframe{position:absolute;left:50%;top:50%;width:${width}px;height:${height}px;bo
 </script></body></html>`;
 }
 
+// A request the harness cannot read (a malformed path, a control body
+// that is not JSON) is refused; thrown, it would stop the harness.
+function badRequest(response) {
+  response.writeHead(400);
+  response.end();
+}
+
 export function createServer({ app, screen, onControl }) {
   return http.createServer((request, response) => {
     const url = new URL(request.url, "http://localhost");
@@ -72,10 +79,13 @@ export function createServer({ app, screen, onControl }) {
       let body = "";
       request.on("data", (chunk) => (body += chunk));
       request.on("end", () => {
-        const answer = onControl(
-          url.pathname.slice("/__harness/".length),
-          JSON.parse(body || "{}")
-        );
+        let parsed;
+        try {
+          parsed = JSON.parse(body || "{}");
+        } catch {
+          return badRequest(response);
+        }
+        const answer = onControl(url.pathname.slice("/__harness/".length), parsed);
         response.writeHead(200, { "Content-Type": "application/json" });
         response.end(JSON.stringify(answer ?? {}));
       });
@@ -98,7 +108,13 @@ export function createServer({ app, screen, onControl }) {
       response.end("/* webapis comes from the TV harness */\n");
       return;
     }
-    const file = path.join(app.dir, path.normalize(decodeURIComponent(url.pathname)));
+    let name;
+    try {
+      name = decodeURIComponent(url.pathname);
+    } catch {
+      return badRequest(response);
+    }
+    const file = path.join(app.dir, path.normalize(name));
     if (!file.startsWith(app.dir) || !existsSync(file) || !statSync(file).isFile()) {
       response.writeHead(404);
       response.end();

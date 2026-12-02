@@ -54,6 +54,13 @@ test("missing files, folders and paths out of the app are not found", async () =
   }
 });
 
+test("a malformed path is a bad request, and the harness keeps serving", async () => {
+  const response = await fetch(`${origin}/%E0%A4%A`);
+  assert.equal(response.status, 400);
+  await response.arrayBuffer();
+  assert.equal((await fetch(`${origin}/index.html`)).status, 200);
+});
+
 test("the window's screen page frames the app at the TV's size", async () => {
   const response = await fetch(`${origin}/__harness/screen`);
   assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");
@@ -82,4 +89,13 @@ test("control requests reach the harness and get its answer", async () => {
     { action: "answer", body: { id: "x" } },
     { action: "app-exit", body: {} }
   ]);
+});
+
+test("a control request that is not JSON is a bad request, and the harness keeps serving", async () => {
+  calls.length = 0;
+  const response = await fetch(`${origin}/__harness/app-exit`, { method: "POST", body: "{" });
+  assert.equal(response.status, 400);
+  await response.arrayBuffer();
+  assert.deepEqual(calls, []);
+  assert.equal((await fetch(`${origin}/index.html`)).status, 200);
 });
