@@ -1,7 +1,6 @@
 {
   "all": true,
   "include": ["bin/**", "src/**"],
-  "exclude": ["src/page/**"],
   "reporter": ["text-summary", "lcov"],
   "check-coverage": true,
   "lines": 44,
