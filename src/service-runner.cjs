@@ -36,6 +36,14 @@ if (home) {
     };
   });
 }
+// The TV runs a service's .js files as CommonJS, whatever a package.json
+// around the app says (an app kept in an ES module project would
+// otherwise fail to start).
+var Module = require("module");
+var readFileSync = require("fs").readFileSync;
+Module._extensions[".js"] = function (module, filename) {
+  module._compile(readFileSync(filename, "utf8").replace(/^\uFEFF/, ""), filename);
+};
 var service = require(process.argv[2]);
 if (typeof service.onStart === "function") service.onStart();
 process.on("SIGTERM", function () {
