@@ -16,6 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { chromium } from "playwright-core";
+import { measure } from "./browser.mjs";
 
 // The command line as a developer runs it, in a home of its own: its
 // caches, sessions and private profiles stay out of the real ones, so
@@ -59,7 +60,7 @@ function tvHarness(...args) {
 function start(...args) {
   const child = spawn(
     process.execPath,
-    [cli, "run", "--app", fixture, "--headless", "--port", "0", "--cdp-port", "0", ...args],
+    [cli, "run", "--app", fixture, "--port", "0", "--cdp-port", "0", ...args],
     { env, cwd: home, stdio: ["ignore", "pipe", "pipe"] }
   );
   const lines = [];
@@ -105,7 +106,7 @@ function start(...args) {
 }
 
 test("a harness on free ports says where it runs and is driven there", async () => {
-  const harness = start("--profile", "test-tv", "--instance", "free");
+  const harness = start("--headless", "--profile", "test-tv", "--instance", "free");
   try {
     const ready = await harness.ready;
     const origin = /at (http:\S+)$/.exec(ready)[1];
@@ -150,7 +151,14 @@ test(
       JSON.stringify({ seeded: "plain" })
     );
     const run = async (args, script) => {
-      const harness = start("--profile", "stored-tv", "--instance", "stored", ...args);
+      const harness = start(
+        "--headless",
+        "--profile",
+        "stored-tv",
+        "--instance",
+        "stored",
+        ...args
+      );
       try {
         const port = new URL(/at (http:\S+)$/.exec(await harness.ready)[1]).port;
         const result = await tvHarness("eval", script, "--instance", "stored");
@@ -180,11 +188,30 @@ test(
   }
 );
 
+// The harness's own browser, reached as the commands reach it, with its
+// page measured for coverage while the commands run.
+async function attach(instance) {
+  const session = JSON.parse(
+    readFileSync(path.join(home, ".cache", "tv-harness", `session-${instance}.json`), "utf8")
+  );
+  const browser = await chromium.connectOverCDP(session.cdp);
+  const [page] = browser.contexts()[0].pages();
+  const saved = await measure(page);
+  return {
+    page,
+    session,
+    async detach() {
+      await saved();
+      await browser.close();
+    }
+  };
+}
+
 // For what happens after the harness answered: a file a service writes
-// when it stops.
+// when it stops, a window the harness resizes.
 async function until(check, what) {
   for (let tries = 0; tries < 400; tries += 1) {
-    if (check()) return;
+    if (await check()) return;
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   throw new Error(`Gave up waiting for ${what}`);
@@ -224,7 +251,8 @@ profile("main-tv", {
 
 test("a running harness is driven from the command line", async (t) => {
   const net = await internet();
-  const harness = start("--profile", "main-tv", "--instance", "main");
+  let watched;
+  const harness = start("--headless", "--profile", "main-tv", "--instance", "main");
   const run = (...args) => tvHarness(...args, "--instance", "main");
   const evaluate = async (expression) => {
     const result = await run("eval", expression);
@@ -234,6 +262,7 @@ test("a running harness is driven from the command line", async (t) => {
   try {
     await harness.ready;
     assert.ok(harness.lines.some((line) => /speed: full speed/.test(line)));
+    watched = await attach("main");
 
     await t.test("eval answers with the expression's value as JSON", async () => {
       assert.deepEqual(await evaluate("({ width: innerWidth, ua: navigator.userAgent })"), {
@@ -357,6 +386,15 @@ test("a running harness is driven from the command line", async (t) => {
       assert.match(missing.stderr, /No budget for screen "nope"/);
     });
 
+    await t.test("perf still measures keys on an engine without long task timing", async () => {
+      await evaluate("window.PerformanceObserver = function () { throw new TypeError(); }");
+      const result = await run("perf", "ArrowLeft", "--interval", "50", "--settle", "100");
+      assert.equal(result.code, 0, result.stderr);
+      const report = JSON.parse(result.stdout);
+      assert.equal(report.keys, 1);
+      assert.deepEqual(report.longTasks, { count: 0, totalMs: 0, max: 0 });
+    });
+
     await t.test("the app's Web Service runs with the TV's /home/owner", async () => {
       const launched = await evaluate(`new Promise((resolve, reject) =>
         tizen.application.launch("Example001.Worker", () => resolve("launched"), reject))`);
@@ -400,32 +438,6 @@ test("a running harness is driven from the command line", async (t) => {
       await harness.line(/\[page\] thrown later$/);
     });
 
-    await t.test("in a window the commands reach the app in the TV's frame", async () => {
-      // As a window shows it: the screen page, smaller than the TV, with the
-      // app in its frame.
-      const session = JSON.parse(
-        readFileSync(path.join(home, ".cache", "tv-harness", "session-main.json"), "utf8")
-      );
-      const browser = await chromium.connectOverCDP(session.cdp);
-      try {
-        const [page] = browser.contexts()[0].pages();
-        await page.setViewportSize({ width: 960, height: 540 });
-        await page.goto(`${session.origin}/__harness/screen`);
-        await page.frameLocator("#tv").locator("#field").waitFor();
-        const file = path.join(home, "frame.png");
-        assert.equal((await run("shot", file)).code, 0);
-        assert.deepEqual(pngSize(file), [1920, 1080]);
-        // The window is scaled again afterwards.
-        assert.match(await page.$eval("#tv", (frame) => frame.style.transform), /scale\(0\.5\)/);
-        assert.equal(await evaluate("innerWidth"), 1920);
-        await evaluate("window.codes.length = 0");
-        assert.equal((await run("key", "Enter")).code, 0);
-        assert.deepEqual(await evaluate("window.codes"), [13]);
-      } finally {
-        await browser.close();
-      }
-    });
-
     await t.test("hiding and exiting the app show in the output", async () => {
       await evaluate("tizen.application.getCurrentApplication().hide()");
       await harness.line(/ app hidden$/);
@@ -433,6 +445,7 @@ test("a running harness is driven from the command line", async (t) => {
       await harness.line(/ app exited$/);
     });
   } finally {
+    await watched?.detach();
     assert.equal(await harness.stop(), 0);
     net.server.close();
   }
@@ -441,11 +454,76 @@ test("a running harness is driven from the command line", async (t) => {
   await until(() => existsSync(stopped), "the service to stop");
 });
 
+test("in a window the app runs in a TV-sized frame that keeps the TV's shape", async () => {
+  // A window without a display: new headless Chromium keeps real windows.
+  profile("window-tv", {
+    ...AT_LAPTOP_SPEED,
+    performance: { chromiumArgs: ["--headless=new"] },
+    apps: { example: { storage: "example.json" } }
+  });
+  writeFileSync(
+    path.join(profiles, "window-tv", "example.json"),
+    JSON.stringify({ seeded: "in a window" })
+  );
+  const harness = start(
+    "--profile",
+    "window-tv",
+    "--instance",
+    "window",
+    "--storage-app",
+    "example"
+  );
+  const run = (...args) => tvHarness(...args, "--instance", "window");
+  const evaluate = async (expression) => JSON.parse((await run("eval", expression)).stdout);
+  let watched;
+  try {
+    await harness.ready;
+    watched = await attach("window");
+    const { page } = watched;
+    const cdp = await page.context().newCDPSession(page);
+    const { windowId } = await cdp.send("Browser.getWindowForTarget");
+    const inner = () => page.evaluate(() => [globalThis.innerWidth, globalThis.innerHeight]);
+    // The window opens at half the TV's size (--scale 0.5) on the screen
+    // page, which shows the app's title; the app sees the whole TV.
+    assert.deepEqual(await inner(), [960, 540]);
+    assert.match(page.url(), /\/__harness\/screen$/);
+    await page.frameLocator("#tv").locator("#field").waitFor();
+    assert.equal(await page.title(), "Example TV");
+    assert.deepEqual(await evaluate("[innerWidth, innerHeight, window.startedWith]"), [
+      1920,
+      1080,
+      "in a window"
+    ]);
+    // Keys typed in the window go to the app.
+    await page.keyboard.press("Escape");
+    await run("key", "Enter");
+    assert.deepEqual(await evaluate("window.codes"), [10009, 13]);
+    // A screenshot is at the TV's resolution, and the window is scaled
+    // back afterwards.
+    const file = path.join(home, "window.png");
+    assert.equal((await run("shot", file)).code, 0);
+    assert.deepEqual(pngSize(file), [1920, 1080]);
+    assert.match(await page.$eval("#tv", (frame) => frame.style.transform), /scale\(0\.5\)/);
+    // Resized, the window settles back at the TV's 16:9.
+    await cdp.send("Browser.setWindowBounds", { windowId, bounds: { width: 1000, height: 700 } });
+    await until(async () => {
+      const [width, height] = await inner();
+      return width === 1000 && height === 563;
+    }, "the window to take the TV's shape");
+  } finally {
+    await watched?.detach();
+    assert.equal(await harness.stop(), 0);
+  }
+  assert.ok(harness.lines.some((line) => /storage seeded from the profile/.test(line)));
+  assert.ok(harness.lines.some((line) => /speed: full speed/.test(line)));
+});
+
 test("a recording replays the internet's answers, the rest goes to the network", async () => {
   const net = await internet();
   const fetchText = (route, method = "GET") =>
     `fetch("${net.url}${route}", { method: "${method}" }).then((response) => response.text(), () => "refused")`;
   const recording = start(
+    "--headless",
     "--profile",
     "main-tv",
     "--instance",
@@ -475,7 +553,16 @@ test("a recording replays the internet's answers, the rest goes to the network",
   const file = path.join(profiles, "main-tv", "recordings", "home.zip");
   assert.equal(statSync(file).mode & 0o777, 0o600);
 
-  const replay = start("--profile", "main-tv", "--instance", "rec", "--replay", "home", "--writes");
+  const replay = start(
+    "--headless",
+    "--profile",
+    "main-tv",
+    "--instance",
+    "rec",
+    "--replay",
+    "home",
+    "--writes"
+  );
   try {
     await replay.ready;
     await replay.line(/replaying the network from "home"/);
