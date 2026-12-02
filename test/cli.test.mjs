@@ -596,6 +596,8 @@ test("a recording replays the internet's answers, the rest goes to the network",
   try {
     await replay.ready;
     await replay.line(/replaying the network from "home"/);
+    // The image recorded without a body comes from the network again.
+    await replay.line(/replay: 1 empty image answers go to the network/);
     const evaluate = async (expression) =>
       JSON.parse((await tvHarness("eval", expression, "--instance", "rec")).stdout);
     // The server would count on; the recording answers as it did.

@@ -122,14 +122,16 @@ export const INTERNET_ONLY = /^https?:\/\/(?!(127\.0\.0\.1|localhost|\[::1\])[:/
 
 // An image the recording caught while its request was cut short (a hero
 // preload the app replaced, for example) is saved as a 200 with an empty
-// body. Replayed, it fails to decode and the app shows its fallback, which
-// the TV never does. Such entries are left out of the replay, so those
-// images come from the network as they do on the TV.
+// body: an empty attached file, or no body at all. Replayed, it fails to
+// decode and the app shows its fallback, which the TV never does. Such
+// entries are left out of the replay, so those images come from the
+// network as they do on the TV.
 export function withoutEmptyImages(har, bodySize) {
   const entries = har.log.entries.filter((entry) => {
     const { status, content = {} } = entry.response;
     const image = /^image\//i.test(content.mimeType || "");
-    return !(image && status === 200 && content._file && bodySize(content._file) === 0);
+    const empty = content._file ? bodySize(content._file) === 0 : !content.text;
+    return !(image && status === 200 && empty);
   });
   return {
     har: { ...har, log: { ...har.log, entries } },
