@@ -14,6 +14,11 @@ updates:
       npm:
         patterns: ["*"]
         update-types: ["major", "minor", "patch"]
+    ignore:
+      # c8 12 pulls test-exclude 8 with glob 13 and minimatch 10, which carry open advisories
+      # (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4). Lift this once test-exclude moves past them.
+      - dependency-name: c8
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
