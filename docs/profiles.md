@@ -22,13 +22,14 @@ figures; `tizen-5.5` runs at full speed.
   played by a video element under the page as the TV plays it under the web
   layer.
 - Remote control key codes.
-- Web Services from `config.xml`, started when the app launches them, on the
-  Node.js version of the TV (through Volta when it is installed).
+- Web Services from `config.xml`. They start when the app launches them, on
+  the Node.js version of the TV (through Volta, when it is installed).
 - No CORS, as for a TV app allowed to reach any origin.
-- The TV's `/home/owner`, kept with the profile: Web Services read and write
-  `/home/owner/...` (and `/opt/usr/home/owner/...`) there, including the
-  shared folder apps hand files through and the app's private data folder,
-  which the page reads as `tizen.filesystem`'s `wgt-private` (read-only).
+- The TV's `/home/owner`, kept with the profile. Web Services read and write
+  `/home/owner/...` (and `/opt/usr/home/owner/...`) there. This includes the
+  shared folder that apps use to pass files, and the app's private data
+  folder. The page reads that folder as `tizen.filesystem`'s `wgt-private`
+  (read-only).
 
 Not emulated yet:
 
@@ -56,17 +57,16 @@ on a TV. `--reset-storage` loads the saved storage again, and
 
 ### Its own browser build
 
-A private profile can name its own browser build instead of the one
-Playwright bundles, for example the TV's Chromium version from Chrome for
-Testing:
+A private profile can name its own browser build instead of Playwright's.
+An example is the TV's Chromium version from Chrome for Testing:
 
 ```json
 { "browser": "~/.cache/tv-harness/chromium-120.0.6099.5/chrome-linux64/chrome" }
 ```
 
 Run such a profile with `--headless` when the laptop's display is not
-60 Hz. In a window, frames follow the display's refresh rate (7 ms per frame
-on a 144 Hz display); headless they come at 60 Hz, as on the TV. Headless
+60 Hz. In a window, frames follow the display's refresh rate: 7 ms per frame
+on a 144 Hz display. Headless, they come at 60 Hz, as on the TV. Headless
 composites in software on the laptop, where the TV uses its GPU.
 
 ### Read-only hosts
@@ -88,8 +88,8 @@ app never takes an invented answer for data. POSTs that only read, listed in
 
 ## Performance
 
-A profile's `performance` block makes the harness about as slow as its TV,
-so stutters and slow paths show on the laptop too:
+A profile's `performance` block makes the harness about as slow as its TV.
+So stutters and slow paths show on the laptop too:
 
 | Key                               | What it slows                                                                                                                                                        |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -112,9 +112,9 @@ has no knob of its own and runs faster than on the TV.
 
 ### How `tizen-9` was calibrated
 
-The figures were measured on a QN90C (Tizen 9, 4-core ARMv7, 1.7 GB RAM)
-with [`bench/`](../bench), first against the harness at 5x and 80 % of a
-core:
+The figures come from a QN90C (Tizen 9, 4-core ARMv7, 1.7 GB RAM) and
+[`bench/`](../bench). The first round compared the TV with the harness at 5x
+and 80 % of a core:
 
 | Benchmark                                  | TV          | Harness     |
 | ------------------------------------------ | ----------- | ----------- |
@@ -126,9 +126,10 @@ core:
 | Image decode, poster and backdrop          | 15, 33 ms   | 9, 20 ms    |
 | Download                                   | 89 Mbit/s   | 79 Mbit/s   |
 
-They were then tuned against Nuvio itself: the same build on the TV and in
-the harness, in its reduced-effects mode, with the same key presses (`perf`
-on the harness, the same measurement on the TV over DevTools):
+The second round tuned them against Nuvio itself. The same build ran on the
+TV and in the harness, in its reduced-effects mode, with the same key
+presses. The harness measured with `perf`, the TV with the same measurement
+over DevTools:
 
 | Nuvio 1.5.108                           | TV        | Harness  |
 | --------------------------------------- | --------- | -------- |
@@ -141,8 +142,8 @@ on the harness, the same measurement on the TV over DevTools):
 | Full garbage collections in 20 s        | 5         | 2-3      |
 
 A TV compiles a fresh script bundle relatively slower than it runs the app,
-hence `startupCpuSlowdown`. Below about one core for the whole browser the
-page's main thread starves (key times double), so `browserCpuPercent` stays
-at 120. Frame pacing under heavy painting (the benchmark's blurred shadows)
-is milder than on the TV at these settings, and the TV collects garbage more
+hence `startupCpuSlowdown`. Below about one core for the whole browser, the
+page's main thread starves and key times double. So `browserCpuPercent`
+stays at 120. At these settings, frame pacing under heavy painting (the benchmark's
+blurred shadows) is milder than on the TV. The TV also collects garbage more
 often.

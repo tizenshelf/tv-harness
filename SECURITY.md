@@ -1,13 +1,14 @@
 # Security
 
-## Reporting a vulnerability
+## Report a vulnerability
 
-Report vulnerabilities privately through a GitHub security advisory:
-<https://github.com/voidnpe/tv-harness/security/advisories/new>. Please do
-not open public issues for vulnerabilities.
+Report a vulnerability privately, in a GitHub security advisory:
+<https://github.com/voidnpe/tv-harness/security/advisories/new>. Never open a
+public issue for a vulnerability.
 
-You get an answer within 7 days. We publish the advisory with the fix and
-credit you unless you ask us not to.
+- We answer within 7 days.
+- We publish the advisory with the fix.
+- We credit you, unless you ask us not to.
 
 ## What the harness trusts
 
@@ -21,15 +22,15 @@ freedoms, not a browser's:
   Protocol on `127.0.0.1`. Anything on this computer that reaches that port
   can run JavaScript in the app.
 
-So run only apps you trust, as you would install them on your own TV. A
-way for an app or a web page to escape these limits, or to reach the
-harness's ports from another computer, is worth reporting.
+So run only apps that you trust, as you would on your own TV. Report a way
+for an app or a web page to escape these limits. Also report a way to reach
+the harness's ports from another computer.
 
 ## Private profiles
 
-A private profile can hold an app's saved storage, sign-ins included, and
+A private profile can hold an app's saved storage, sign-ins included.
 `run --record` saves the app's internet traffic next to it. Both live in
 `~/.local/share/tv-harness/profiles/`, readable by their owner only, and
-never belong in this repository. `readOnlyHosts` keeps a real account from
-being changed while you try features; it is a guard against mistakes, not a
+never belong in this repository. `readOnlyHosts` keeps a real account
+unchanged while you try features. It is a guard against mistakes, not a
 security boundary.
