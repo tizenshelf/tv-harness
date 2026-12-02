@@ -90,7 +90,8 @@ try {
     await key(rest[0], Number(rest[1] || 1), instance);
   } else if (command === "eval") {
     const { instance, rest } = instanceOf(args);
-    console.log(JSON.stringify(await evaluate(rest.join(" "), instance), null, 2));
+    // undefined, which JSON has not, prints as null.
+    console.log(JSON.stringify((await evaluate(rest.join(" "), instance)) ?? null, null, 2));
   } else if (command === "perf") {
     const { instance, rest } = instanceOf(args);
     const { values, positionals } = parseArgs({

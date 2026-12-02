@@ -107,6 +107,9 @@ test("a harness on free ports says where it runs and is driven there", async () 
     const result = await tvHarness("eval", "location.href", "--instance", "free");
     assert.equal(result.code, 0, result.stderr);
     assert.equal(JSON.parse(result.stdout), `${origin}/index.html`);
+    // An expression without a value still answers JSON.
+    const nothing = await tvHarness("eval", "void 0", "--instance", "free");
+    assert.equal(nothing.stdout, "null\n");
   } finally {
     assert.equal(await harness.stop(), 0);
   }
