@@ -1,7 +1,7 @@
 # Calibration benchmark
 
-Measures a TV against the harness with the same code, so a profile's
-`performance` figures can be set from numbers instead of guesses.
+Measures a TV against the harness with the same code. So a profile's
+`performance` figures come from numbers, not guesses.
 
 - Page (`index.html`, `runBench()`): JavaScript work like catalog and stream
   handling, building and restyling 400 cards, forced reflows, image decode and
@@ -14,9 +14,9 @@ Measures a TV against the harness with the same code, so a profile's
 Serve this folder with a `big.bin` of about 30 MB (`head -c 31457280
 /dev/urandom > big.bin`, not committed) and CORS allowed, then:
 
-- TV: zip and sign the folder as the test package, install it, start it with
-  DevTools and run `runBench()` with `localStorage.benchBase` set to the
-  server's address; read the service with `curl TV:2795/run?base=...`.
+- TV: zip and sign the folder as the test package, and install it. Start it
+  with DevTools. Set `localStorage.benchBase` to the server's address, and
+  run `runBench()`. Read the service with `curl TV:2795/run?base=...`.
   Uninstall it afterwards. The service only downloads from the machine that
   asks: `base` must be an http(s) address of that machine, and redirects stay
   on the same host.

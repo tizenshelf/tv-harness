@@ -35,9 +35,11 @@ and reports, per key:
 - compositor layers created,
 - CSS transitions or animations started on properties the compositor cannot
   run alone (anything but `transform` and `opacity`),
-- Chromium's own account of the frames per vsync: complete, partial and
-  dropped; frames dropped at most 50 ms after a shown one, as a share of
-  shown plus those; freezes of 4 or more dropped vsyncs in a row.
+- Chromium's own count of the frames per vsync: complete, partial and
+  dropped;
+- the frames dropped at most 50 ms after a shown frame, as a share of the
+  shown frames plus those;
+- freezes of 4 or more dropped vsyncs in a row.
 
 Tracing and following the layer tree cost the main thread time, so take
 frame timing from a run without `--render`.
@@ -49,8 +51,8 @@ node bin/tv-harness.mjs perf --budget budgets/nuvio.json --screen details
 ```
 
 `--budget` checks the `--render` figures against a screen's limits in a
-budget file, takes the screen's keys from it when none are given, and exits
-1 when a limit is exceeded, so it can fail a build. Bring the app to that
+budget file. It takes the screen's keys from the file when you give none. It
+exits 1 when a figure is over a limit, so it can fail a build. Bring the app to that
 screen first.
 
 | Key                           | Limit                                   |
@@ -67,15 +69,15 @@ A screen can also set its `keys`, `interval` and `settle`.
 screen does now, so a change that makes it worse fails. Home, Streams and
 Player are set from Nuvio 1.5.303 with some room for run-to-run spread;
 Details and Streams are tightened to 1.5.309's raster tiles (15 and 12 per
-key). Measure Home after its rows have loaded, Streams on a movie's list,
-and Player over a playing stream with the controls hidden (each key shows
-them, and the 5 s interval lets them hide again).
+key). Measure Home after its rows have loaded, and Streams on a movie's list.
+Measure Player over a playing stream with the controls hidden. Each key
+shows the controls, and the 5 s interval lets them hide again.
 
 ## Record and replay the network
 
 Runs differ when the network does. `run --record <name>` saves the app's
-internet traffic and `run --replay <name>` serves it again, so two builds
-can be compared on the same answers. Missing requests go to the network.
+internet traffic. `run --replay <name>` serves it again. So you can compare
+two builds on the same answers. Missing requests go to the network.
 
 Only the internet is recorded, not the app's own files or Web Services. A
 recording holds account data: it is kept with the private profile, readable
@@ -85,5 +87,5 @@ between runs; the style and layout passes per key are steadier.
 ## Calibration benchmark
 
 [`bench/`](../bench) runs the same JavaScript, DOM, image and network work on
-a TV and in the harness, so a profile's figures come from numbers instead of
+a TV and in the harness. So a profile's figures come from numbers, not
 guesses. Its [README](../bench/README.md) has the steps.
