@@ -7,7 +7,7 @@ Measures a TV against the harness with the same code, so a profile's
   handling, building and restyling 400 cards, forced reflows, image decode and
   canvas readback, frame pacing while a row scrolls with focus moving, the same
   with a busy main thread, and network throughput.
-- Service (`service/service.js`, `GET :2790/run?base=...`): the same
+- Service (`service/service.js`, `GET :2795/run?base=...`): the same
   JavaScript work on the Web Service's Node.js (where Nuvio's scrapers run),
   plus throughput and first-byte times to a few public hosts.
 
@@ -16,12 +16,12 @@ Serve this folder with a `big.bin` of about 30 MB (`head -c 31457280
 
 - TV: zip and sign the folder as the test package, install it, start it with
   DevTools and run `runBench()` with `localStorage.benchBase` set to the
-  server's address; read the service with `curl TV:2790/run?base=...`.
+  server's address; read the service with `curl TV:2795/run?base=...`.
   Uninstall it afterwards. The service only downloads from the machine that
   asks: `base` must be an http(s) address of that machine, and redirects stay
   on the same host.
 - Harness: `node bin/tv-harness.mjs run --app bench --profile tizen-9`, then
-  `eval 'runBench()'` and `curl localhost:2790/run?base=...`.
+  `eval 'runBench()'` and `curl localhost:2795/run?base=...`.
 
 Frame results: `p50`/`p95` frame interval in ms and the share of frames over
 20 ms (`over20`, one missed vsync) and 34 ms (`over34`, two).
