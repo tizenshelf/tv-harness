@@ -137,6 +137,13 @@ test("trace events without ids or times still count, and no frames give no frame
     freezes: 0
   });
   assert.equal(summarizeRender({}, 1).frames, null);
+  // Only dropped frames, none in motion.
+  const dropped = {
+    name: "PipelineReporter",
+    ph: "b",
+    args: { frame_reporter: { state: "STATE_DROPPED" } }
+  };
+  assert.equal(summarizeRender({ events: [dropped] }, 1).frames.motionDroppedPct, 0);
 });
 
 test("a budget names what went over and ignores what it does not limit", () => {

@@ -219,7 +219,9 @@ test("replay leaves out images recorded with an empty body", async () => {
         entry("https://img.example.invalid/cut.jpg", "image/jpeg", "empty.jpg"),
         entry("https://img.example.invalid/ok.jpg", "image/jpeg", "full.jpg"),
         entry("https://api.example.invalid/empty", "application/json", "empty.json"),
-        entry("https://img.example.invalid/moved.jpg", "image/jpeg", "empty.jpg", 304)
+        entry("https://img.example.invalid/moved.jpg", "image/jpeg", "empty.jpg", 304),
+        // No type at all: not an image.
+        { request: { url: "https://api.example.invalid/blank" }, response: { status: 200 } }
       ]
     }
   };
@@ -231,7 +233,37 @@ test("replay leaves out images recorded with an empty body", async () => {
     [
       "https://img.example.invalid/ok.jpg",
       "https://api.example.invalid/empty",
-      "https://img.example.invalid/moved.jpg"
+      "https://img.example.invalid/moved.jpg",
+      "https://api.example.invalid/blank"
     ]
   );
+});
+
+test("perf without keys, frames or long tasks reports zeros", async () => {
+  const { parseKeys, summarize, topFunctions } = await import("../src/perf.mjs");
+  assert.deepEqual(parseKeys(undefined), []);
+  assert.deepEqual(summarize({}), {
+    keys: 0,
+    response: { p50: 0, p95: 0, max: 0, slowest: [] },
+    frames: { count: 0, p50: 0, p95: 0, max: 0, over20: 0, over34: 0 },
+    longTasks: { count: 0, totalMs: 0, max: 0 }
+  });
+  // A profile without samples has no busiest function; the last sample
+  // has no time after it.
+  assert.deepEqual(topFunctions({ nodes: [] }), []);
+  const frame = { functionName: "", url: "http://x/app.js", lineNumber: 0 };
+  assert.deepEqual(
+    topFunctions({ nodes: [{ id: 1, callFrame: frame }], samples: [1, 1], timeDeltas: [0, 3000] }),
+    [{ place: "(anonymous) app.js:1", ms: 3 }]
+  );
+});
+
+test("speed figures stand alone: a heap without arguments, a start-up without its length", async () => {
+  const { chromiumArgs, startupPlan } = await import("../src/performance.mjs");
+  assert.deepEqual(chromiumArgs({ jsHeapMB: 256 }), ["--js-flags=--max-old-space-size=256"]);
+  assert.deepEqual(startupPlan({ cpuSlowdown: 2, startupCpuSlowdown: 4 }), {
+    steady: 2,
+    startup: 4,
+    startupMs: 2500
+  });
 });
