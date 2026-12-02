@@ -3,3 +3,4 @@ node_modules/
 *.wgt
 *.png
 coverage/
+*.sarif
