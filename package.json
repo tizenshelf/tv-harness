@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Run a Smart TV web app on a laptop the way a given TV runs it.",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "tv-harness": "bin/tv-harness.mjs"
