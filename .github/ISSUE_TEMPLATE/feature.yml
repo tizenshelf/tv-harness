@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest something the harness should emulate or measure.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you cannot check on the laptop today, and why it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idea
+      description: How it could work, and how the TV does it.
