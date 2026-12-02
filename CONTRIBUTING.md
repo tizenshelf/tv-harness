@@ -14,6 +14,13 @@ npm run check
 `npm run check` runs Prettier, ESLint and the tests under the coverage gate.
 It needs Node 20 or newer; CI runs 22 and 24.
 
+The tests run the harness itself: headless browsers, a fixture app and its
+Web Service on free ports, in a home folder of their own, so they can run
+beside a harness in use. They need `zip` and `unzip`, and stand in for the
+internet with a server on 127.0.0.2, which Linux routes to the machine.
+Page code (`src/page/tv.js` and the functions handed to `page.evaluate`)
+is measured in the browser and counts toward the coverage gate.
+
 ## Commits
 
 - Conventional Commits with a scope: `feat(run): ...`, `fix(render): ...`,
