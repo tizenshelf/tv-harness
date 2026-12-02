@@ -164,6 +164,18 @@ test("a key goes to the focused element", async () => {
   assert.equal(target, "field");
 });
 
+test("before the page has a body, a key goes to the document", async () => {
+  const tab = await tv();
+  const seen = await tab.evaluate(() => {
+    document.body.remove();
+    const codes = [];
+    document.addEventListener("keydown", (event) => codes.push(event.keyCode));
+    globalThis.__tvKey("Back");
+    return codes;
+  });
+  assert.deepEqual(seen, [10009]);
+});
+
 test("an unknown key name is refused", async () => {
   const tab = await tv();
   await assert.rejects(

@@ -139,7 +139,7 @@
   window.__tvKey = function (name) {
     if (!Object.prototype.hasOwnProperty.call(KEYS, name))
       throw new Error('Unknown remote key "' + name + '"');
-    var target = document.activeElement || document.body;
+    var target = document.activeElement || document;
     target.dispatchEvent(tvKeyEvent("keydown", name));
     target.dispatchEvent(tvKeyEvent("keyup", name));
   };
