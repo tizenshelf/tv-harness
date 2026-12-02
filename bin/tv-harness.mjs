@@ -31,12 +31,18 @@ const USAGE = `tv-harness <command>
 Laptop keys in the window: arrows, Enter, Escape/Backspace = Back, Space =
 Play/Pause, r g y b = color keys, i = Info, PageUp/PageDown = Channel.`;
 
+// An instance names a session file: nothing that could leave its folder.
+function checkInstance(name) {
+  if (!/^[A-Za-z0-9_-]+$/.test(name || "")) throw new Error("--instance: letters, digits, - and _");
+  return name;
+}
+
 // --instance for the commands that drive a running harness.
 function instanceOf(args) {
   const index = args.indexOf("--instance");
   if (index < 0) return { instance: "default", rest: args };
   return {
-    instance: args[index + 1],
+    instance: checkInstance(args[index + 1]),
     rest: args.filter((_, at) => at !== index && at !== index + 1)
   };
 }
@@ -64,8 +70,7 @@ try {
       }
     });
     if (!values.app) throw new Error("run needs --app <wgt|dir>");
-    if (!/^[A-Za-z0-9_-]+$/.test(values.instance))
-      throw new Error("--instance: letters, digits, - and _");
+    checkInstance(values.instance);
     await run({
       app: values.app,
       profile: values.profile,

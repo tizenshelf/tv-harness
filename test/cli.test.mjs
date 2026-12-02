@@ -654,6 +654,12 @@ test("the command line explains itself and refuses what it cannot run", async ()
   const badInstance = await tvHarness("run", "--app", fixture, "--instance", "../x");
   assert.equal(badInstance.code, 1);
   assert.equal(badInstance.stderr, "--instance: letters, digits, - and _\n");
+  // The commands that drive a harness check it too, and want one.
+  for (const args of [["--instance", "../x"], ["--instance"]]) {
+    const refused = await tvHarness("eval", "1", ...args);
+    assert.equal(refused.code, 1);
+    assert.equal(refused.stderr, "--instance: letters, digits, - and _\n");
+  }
   profile("lost-browser-tv", { ...AT_LAPTOP_SPEED, browser: "~/missing/chrome" });
   const lost = await tvHarness(
     "run",
