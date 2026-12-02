@@ -110,6 +110,11 @@ test("a harness on free ports says where it runs and is driven there", async () 
   } finally {
     assert.equal(await harness.stop(), 0);
   }
+  const after = await tvHarness("eval", "1", "--instance", "free");
+  assert.equal(after.code, 1);
+  assert.equal(after.stderr, 'No harness is running as instance "free"\n');
+  const none = await tvHarness("shot", "tv.png");
+  assert.equal(none.stderr, 'No harness is running as instance "default"\n');
 });
 
 // A storage seeded on the blank page waited 30 s headless for a window
