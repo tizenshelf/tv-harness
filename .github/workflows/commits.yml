@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   commitlint:
+    name: commitlint
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -26,7 +27,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
