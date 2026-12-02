@@ -18,8 +18,10 @@ async function withApp(callback, instance = "default") {
       .flatMap((context) => context.pages())
       .find((candidate) => candidate.url().startsWith(session.origin));
     if (!page) throw new Error("No app page in the running harness");
-    const frame =
-      page.frames().find((candidate) => candidate !== page.mainFrame()) || page.mainFrame();
+    // In a window the app is the screen page's own frame; headless, the page is the app,
+    // and frames inside the app (an embedded player, for example) are never the app.
+    const windowed = await page.evaluate(() => Boolean(globalThis.__tvScreen));
+    const frame = windowed ? page.mainFrame().childFrames()[0] : page.mainFrame();
     return await callback({ page, frame });
   } finally {
     await browser.close();
