@@ -79,19 +79,24 @@ function start(...args) {
   running.add(child);
   const exited = new Promise((resolve) => child.on("exit", resolve));
   exited.then(() => running.delete(child));
+  // A line that never comes fails after 20 s instead of hanging the run.
   const line = (pattern) =>
     new Promise((resolve, reject) => {
+      const fail = (why) => {
+        waiting.delete(check);
+        clearTimeout(timer);
+        reject(new Error(`No line ${pattern} ${why}:\n${lines.join("\n")}`));
+      };
       const check = () => {
         const found = lines.find((entry) => pattern.test(entry));
         if (found === undefined) return;
         waiting.delete(check);
+        clearTimeout(timer);
         resolve(found);
       };
+      const timer = setTimeout(() => fail("within 20 s"), 20000);
       waiting.add(check);
-      exited.then(() => {
-        waiting.delete(check);
-        reject(new Error(`No line ${pattern} before the harness stopped:\n${lines.join("\n")}`));
-      });
+      exited.then(() => fail("before the harness stopped"));
       check();
     });
   return {
@@ -106,9 +111,12 @@ function start(...args) {
 }
 
 test("a harness on free ports says where it runs and is driven there", async () => {
-  const harness = start("--headless", "--profile", "test-tv", "--instance", "free");
+  // The TV's own figures, turned off by --full-speed.
+  profile("fast-tv", { extends: "tizen-9", serviceNode: null });
+  const harness = start("--headless", "--profile", "fast-tv", "--instance", "free", "--full-speed");
   try {
     const ready = await harness.ready;
+    assert.ok(harness.lines.some((line) => / speed: full speed/.test(line)));
     const origin = /at (http:\S+)$/.exec(ready)[1];
     assert.notEqual(new URL(origin).port, "0");
     const session = JSON.parse(
@@ -122,6 +130,11 @@ test("a harness on free ports says where it runs and is driven there", async () 
     // An expression without a value still answers JSON.
     const nothing = await tvHarness("eval", "void 0", "--instance", "free");
     assert.equal(nothing.stdout, "null\n");
+    // An app that navigated away from the harness can no longer be driven.
+    await tvHarness("eval", "location.href = 'about:blank'", "--instance", "free");
+    const away = await tvHarness("eval", "1", "--instance", "free");
+    assert.equal(away.code, 1);
+    assert.equal(away.stderr, "No app page in the running harness\n");
   } finally {
     assert.equal(await harness.stop(), 0);
   }
@@ -168,8 +181,10 @@ test(
         assert.equal(await harness.stop(), 0);
       }
     };
+    // The first run also records the network and the second replays it:
+    // the app reached nothing outside, so nothing is left out.
     const first = await run(
-      ["--storage-app", "example"],
+      ["--storage-app", "example", "--record", "stored"],
       "[window.startedWith, localStorage.setItem('seeded', 'changed by the app')][0]"
     );
     assert.equal(first.result, "from the profile");
@@ -179,10 +194,12 @@ test(
     // Storage belongs to the origin: the next run takes the port the first
     // one was given.
     const second = await run(
-      ["--storage-app", "example", "--port", first.port],
+      ["--storage-app", "example", "--port", first.port, "--replay", "stored"],
       "window.startedWith"
     );
     assert.equal(second.result, "changed by the app");
+    assert.ok(second.lines.some((line) => /replaying the network from "stored"/.test(line)));
+    assert.ok(!second.lines.some((line) => /empty image answers/.test(line)));
     const reset = await run(["--storage-app", "plain", "--reset-storage"], "window.startedWith");
     assert.equal(reset.result, "plain");
   }
@@ -300,28 +317,39 @@ test("a running harness is driven from the command line", async (t) => {
       assert.ok(Number.isInteger(mark.at));
     });
 
-    await t.test("perf reports each key, the frames and the busiest functions", async () => {
-      const cpuProfile = path.join(home, "keys.cpuprofile");
-      const result = await run(
-        "perf",
-        "ArrowRight*2,Enter",
-        "--interval",
-        "50",
-        "--settle",
-        "100",
-        "--profile",
-        cpuProfile
-      );
+    await t.test("perf reports each key, the frames and long tasks", async () => {
+      // Enter keeps the main thread busy, as a slow screen would.
+      await evaluate(`document.addEventListener("keydown", function busyEnter(event) {
+        const until = Date.now() + 120;
+        if (event.keyCode === 13) while (Date.now() < until);
+      })`);
+      const result = await run("perf", "ArrowRight*2,Enter", "--interval", "50", "--settle", "500");
       assert.equal(result.code, 0, result.stderr);
       const report = JSON.parse(result.stdout);
       assert.equal(report.keys, 3);
       assert.equal(report.response.slowest.length, 3);
+      assert.match(report.response.slowest[0], /^Enter#2 /);
       assert.ok(report.frames.count > 0);
+      assert.ok(report.longTasks.count >= 1 && report.longTasks.max >= 100, report.longTasks);
       assert.ok(report.perKey.domNodes > 0);
-      assert.ok(Array.isArray(report.busiest));
-      assert.ok(JSON.parse(readFileSync(cpuProfile, "utf8")).nodes.length > 0);
+      assert.equal(report.busiest, undefined);
       assert.equal(report.render, undefined);
       assert.deepEqual((await evaluate("window.codes")).slice(-3), [39, 39, 13]);
+    });
+
+    await t.test("perf --profile saves a CPU profile and lists the busiest functions", async () => {
+      // Its profiler ends the browser's precise coverage as it leaves, so
+      // the measurement is restarted after it.
+      await watched.detach();
+      const cpuProfile = path.join(home, "keys.cpuprofile");
+      const result = await run("perf", "Enter", "--settle", "100", "--profile", cpuProfile);
+      watched = await attach("main");
+      assert.equal(result.code, 0, result.stderr);
+      const report = JSON.parse(result.stdout);
+      // The busy handler's 120 ms are at the top (its own frame or the
+      // dispatch that ran it, as the sampler sees it).
+      assert.ok(report.busiest[0].ms >= 50, JSON.stringify(report.busiest));
+      assert.ok(JSON.parse(readFileSync(cpuProfile, "utf8")).nodes.length > 0);
     });
 
     await t.test("perf --render adds raster, layers and animations per key", async () => {
@@ -332,6 +360,7 @@ test("a running harness is driven from the command line", async (t) => {
         document.addEventListener("keydown", () => {
           box.style.width = box.style.width === "500px" ? "400px" : "500px";
           const layer = document.createElement("div");
+          layer.className = " card  focused extra";
           layer.style.cssText = "will-change:transform;width:200px;height:200px;background:#321";
           document.body.appendChild(layer);
         });
@@ -350,7 +379,8 @@ test("a running harness is driven from the command line", async (t) => {
       assert.ok(render.perKey.rasterTiles > 0);
       assert.ok(render.perKey.layerBirths > 0);
       assert.ok(render.perKey.mainThreadTransitions > 0);
-      assert.ok(render.births.some((name) => /^div 200x200 x\d+$/.test(name)));
+      // A layer is named by its element and first two classes.
+      assert.ok(render.births.some((name) => /^div\.card\.focused 200x200 x\d+$/.test(name)));
       assert.ok(render.frames.count > 0);
     });
 
