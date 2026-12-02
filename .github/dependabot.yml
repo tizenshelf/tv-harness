@@ -7,18 +7,21 @@ updates:
     # A release gets a week in the wild before it is proposed here.
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 3
+    # Every update in one pull request, majors included: one CI run a week instead of one per
+    # package. The commitlint cli and its config only work as a pair, and land together here.
     groups:
-      npm-patch:
-        update-types: ["patch"]
-      npm-minor:
-        update-types: ["minor"]
-    # Majors get no group, so each one arrives as its own pull request.
+      npm:
+        patterns: ["*"]
+        update-types: ["major", "minor", "patch"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 3
     groups:
-      actions-minor-patch:
-        update-types: ["minor", "patch"]
+      actions:
+        patterns: ["*"]
+        update-types: ["major", "minor", "patch"]
