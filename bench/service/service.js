@@ -1,5 +1,5 @@
 "use strict";
-// Benchmark service: GET /run on :2790 runs the Node side (CPU like the
+// Benchmark service: GET /run on :2795 runs the Node side (CPU like the
 // Plugin Service's scrapers, network like their fetches) and answers JSON.
 var http = require("http"),
   https = require("https"),
@@ -134,7 +134,7 @@ function handle(req, res) {
 module.exports.onStart = function () {
   if (server) return;
   server = http.createServer(handle);
-  server.listen(2790);
+  server.listen(2795);
 };
 if (require.main === module) {
   module.exports.onStart();
