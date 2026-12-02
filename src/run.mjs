@@ -282,7 +282,8 @@ export async function run(options) {
     profile.readOnlyReadPaths,
     options.writes
   );
-  const page = context.pages()[0] || (await context.newPage());
+  // A persistent context opens with its page.
+  const [page] = context.pages();
   page.on("console", (message) => {
     if (message.type() === "error" || options.verbose) log(`[page] ${message.text()}`);
   });
