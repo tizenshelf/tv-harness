@@ -23,7 +23,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      pull-requests: read # gitleaks lists the pull request's commits
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,10 +37,31 @@ jobs:
         run: |
           if [ "$EVENT" != pull_request ] || git diff --name-only HEAD^1 HEAD | grep -Evq '\.md$|^docs/'; then echo "code=true" >> "$GITHUB_OUTPUT"; fi
           cat "$GITHUB_OUTPUT"
+      # The gitleaks CLI, not gitleaks-action (which needs a paid licence on organisation repos):
+      # a pinned release checked by sha256. It scans a pull request's or a push's own commits,
+      # and the whole history on any other event, like the action did.
       - name: gitleaks
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          version=8.30.1
+          tarball="gitleaks_${version}_linux_x64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$tarball" "https://github.com/gitleaks/gitleaks/releases/download/v$version/$tarball"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
+          range=""
+          if [ "$EVENT" = pull_request ]; then range="$PR_BASE..$PR_HEAD";
+          elif [ "$EVENT" = push ] && [ -n "$PUSH_BEFORE" ] && ! [[ "$PUSH_BEFORE" =~ ^0+$ ]]; then range="$PUSH_BEFORE..$SHA"; fi
+          if [ -n "$range" ]; then
+            "$RUNNER_TEMP/gitleaks" git --redact --exit-code 1 --log-opts="--no-merges --first-parent $range" .
+          else
+            "$RUNNER_TEMP/gitleaks" git --redact --exit-code 1 .
+          fi
       # Go checks the module against its checksum database, so the version pins the binary.
       - name: actionlint
         run: |
