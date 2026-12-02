@@ -99,3 +99,32 @@ test("a control request that is not JSON is a bad request, and the harness keeps
   assert.deepEqual(calls, []);
   assert.equal((await fetch(`${origin}/index.html`)).status, 200);
 });
+
+// DNS rebinding: a website whose name points at 127.0.0.1 reaches the port, but its requests name
+// its own host, and a page of another origin says so in Origin.
+test("a request for another host name, or a control call from another origin, is refused", async () => {
+  const port = server.address().port;
+  const http = await import("node:http");
+  const status = (method, path, headers) =>
+    new Promise((resolve, reject) => {
+      const request = http.request(
+        { host: "127.0.0.1", port, method, path, headers },
+        (response) => {
+          response.resume();
+          resolve(response.statusCode);
+        }
+      );
+      request.on("error", reject);
+      request.end(method === "POST" ? "{}" : undefined);
+    });
+  assert.equal(await status("GET", "/index.html", { Host: "evil.example:" + port }), 403);
+  assert.equal(await status("GET", "/index.html", { Host: "localhost:" + port }), 200);
+  assert.equal(
+    await status("POST", "/__harness/answer", { Origin: "http://evil.example:" + port }),
+    403
+  );
+  assert.equal(
+    await status("POST", "/__harness/answer", { Origin: "http://127.0.0.1:" + port }),
+    200
+  );
+});
