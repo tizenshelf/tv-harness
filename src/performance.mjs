@@ -63,7 +63,7 @@ export function startupPlan(performance) {
 // The CDP session stays open: the emulation lasts as long as it does. The
 // app's frame shares the page's renderer, so it is slowed down with it.
 // Applied before the app first loads, so its start is slowed down too.
-export async function applyToPage(context, page, performance, isApp = () => true) {
+export async function applyToPage(context, page, performance, isApp) {
   if (!performance) return null;
   const session = await context.newCDPSession(page);
   const plan = startupPlan(performance);
