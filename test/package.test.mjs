@@ -59,3 +59,13 @@ test("a .wgt is unpacked once into the cache, by its content", () => {
 test("a folder without config.xml is no app", () => {
   assert.throws(() => openApp(path.join(fixture, "service")), /No config.xml in .*service/);
 });
+
+test("a config.xml missing parts gives empty values, not an error", () => {
+  assert.deepEqual(readConfig(`<tizen:service id="Example001.Worker"></tizen:service>`), {
+    version: "",
+    appId: "",
+    packageId: "",
+    start: "index.html",
+    services: [{ id: "Example001.Worker", src: "" }]
+  });
+});
