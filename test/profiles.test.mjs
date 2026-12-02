@@ -220,6 +220,16 @@ test("replay leaves out images recorded with an empty body", async () => {
         entry("https://img.example.invalid/ok.jpg", "image/jpeg", "full.jpg"),
         entry("https://api.example.invalid/empty", "application/json", "empty.json"),
         entry("https://img.example.invalid/moved.jpg", "image/jpeg", "empty.jpg", 304),
+        // Cut short before any body came: no file at all.
+        {
+          request: { url: "https://img.example.invalid/cut.png" },
+          response: { status: 200, content: { mimeType: "image/png" } }
+        },
+        // Small enough to be kept in the recording itself.
+        {
+          request: { url: "https://img.example.invalid/inline.gif" },
+          response: { status: 200, content: { mimeType: "image/gif", text: "R0lGOD" } }
+        },
         // No type at all: not an image.
         { request: { url: "https://api.example.invalid/blank" }, response: { status: 200 } }
       ]
@@ -227,13 +237,14 @@ test("replay leaves out images recorded with an empty body", async () => {
   };
   const sizes = { "empty.jpg": 0, "full.jpg": 1200, "empty.json": 0 };
   const { har: kept, dropped } = withoutEmptyImages(har, (name) => sizes[name]);
-  assert.equal(dropped, 1);
+  assert.equal(dropped, 2);
   assert.deepEqual(
     kept.log.entries.map((item) => item.request.url),
     [
       "https://img.example.invalid/ok.jpg",
       "https://api.example.invalid/empty",
       "https://img.example.invalid/moved.jpg",
+      "https://img.example.invalid/inline.gif",
       "https://api.example.invalid/blank"
     ]
   );
