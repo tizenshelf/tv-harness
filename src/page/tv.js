@@ -348,7 +348,14 @@
       },
       prepareAsync: function (success, failure) {
         var media = ensureVideo();
+        // One answer only: a stream that fails after it was prepared
+        // reaches the listener's onerror, not this failure callback.
+        var failed = function () {
+          media.removeEventListener("loadedmetadata", done);
+          later(failure, webApiError("PLAYER_ERROR_CONNECTION_FAILED", "Cannot open the stream"));
+        };
         var done = function () {
+          media.removeEventListener("error", failed);
           state = "READY";
           later(success);
         };
@@ -357,13 +364,7 @@
           return;
         }
         media.addEventListener("loadedmetadata", done, { once: true });
-        media.addEventListener(
-          "error",
-          function () {
-            later(failure, webApiError("PLAYER_ERROR_CONNECTION_FAILED", "Cannot open the stream"));
-          },
-          { once: true }
-        );
+        media.addEventListener("error", failed, { once: true });
       },
       play: function () {
         ensureVideo().play();

@@ -594,6 +594,25 @@ test("AVPlay reports a stream it cannot open", async () => {
   });
 });
 
+test("a stream that fails after it was prepared reaches the listener only", async () => {
+  const tab = await player();
+  const seen = await tab.evaluate(async () => {
+    const avplay = webapis.avplay;
+    const seen = [];
+    avplay.open("/media/500ms.wav");
+    await new Promise((resolve) => avplay.prepareAsync(resolve, () => seen.push("prepare failed")));
+    await new Promise((resolve) => {
+      avplay.setListener({ onerror: () => resolve(seen.push("listener")) });
+      avplay.open("/media/missing");
+    });
+    // Callbacks answer on a later turn: give them two.
+    for (const turn of [1, 2]) await new Promise((resolve) => setTimeout(resolve, 0, turn));
+    avplay.close();
+    return seen;
+  });
+  assert.deepEqual(seen, ["listener"]);
+});
+
 test("AVPlay takes the set-up calls an app makes, prepared or not", async () => {
   const tab = await player();
   const seen = await tab.evaluate(() => {
