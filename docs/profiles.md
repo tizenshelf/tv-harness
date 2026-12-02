@@ -33,7 +33,6 @@ figures; `tizen-5.5` runs at full speed.
 Not emulated yet:
 
 - sdbd and the package manager (installing, updating, launching apps).
-- `/home/owner/share` for Web Services.
 - AVPlay tracks, DRM and streaming properties.
 
 ## Private profiles
