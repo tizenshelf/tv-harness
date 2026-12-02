@@ -1,8 +1,8 @@
-/* global document */
+/* global document, requestAnimationFrame */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chromium } from "playwright-core";
 import { overBudget, summarizeRender, watchAnimations } from "../src/render.mjs";
+import { launch } from "./browser.mjs";
 
 test("raster is counted per key and by the layer that owns the tiles", () => {
   const tile = (layerId) => ({
@@ -95,6 +95,50 @@ test("frames are counted per vsync, with misses in motion and freezes", () => {
   });
 });
 
+test("trace events without ids or times still count, and no frames give no frame figures", () => {
+  const render = summarizeRender(
+    {
+      events: [
+        { name: "RasterTask", ph: "X" },
+        // Reporters without a sequence are vsyncs of their own.
+        { name: "PipelineReporter", ph: "b", args: { frame_reporter: { state: "STATE_DROPPED" } } },
+        { name: "PipelineReporter", ph: "b", args: { frame_reporter: { state: "STATE_DROPPED" } } },
+        // Two reporters of one vsync, without times.
+        {
+          name: "PipelineReporter",
+          ph: "b",
+          args: { frame_reporter: { frame_sequence: 5, state: "STATE_PRESENTED_ALL" } }
+        },
+        {
+          name: "PipelineReporter",
+          ph: "b",
+          args: { frame_reporter: { frame_sequence: 5, state: "STATE_PRESENTED_ALL" } }
+        },
+        { name: "PipelineReporter", ph: "e", args: {} },
+        { name: "PipelineReporter", ph: "b" }
+      ]
+    },
+    0
+  );
+  assert.deepEqual(render.perKey, {
+    rasterTiles: 1,
+    rasterMs: 0,
+    layerBirths: 0,
+    mainThreadTransitions: 0,
+    compositorTransitions: 0
+  });
+  assert.deepEqual(render.rasterByLayer, ["layer ?: 1 tiles"]);
+  assert.deepEqual(render.frames, {
+    count: 3,
+    completePct: 33,
+    partialPct: 0,
+    droppedPct: 67,
+    motionDroppedPct: 0,
+    freezes: 0
+  });
+  assert.equal(summarizeRender({}, 1).frames, null);
+});
+
 test("a budget names what went over and ignores what it does not limit", () => {
   const render = { perKey: { rasterTiles: 12, layerBirths: 0, mainThreadTransitions: 0.5 } };
   assert.deepEqual(overBudget(render, { rasterTilesPerKey: 20, layerBirthsPerKey: 0 }), []);
@@ -111,7 +155,7 @@ test("a budget names what went over and ignores what it does not limit", () => {
 });
 
 test("the page reports the properties each started transition and animation moves", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launch();
   try {
     const tab = await browser.newPage();
     await tab.setContent(`<style>
@@ -119,17 +163,36 @@ test("the page reports the properties each started transition and animation move
       #a.on { width: 20px; opacity: 0.5; }
       @keyframes spin { to { transform: rotate(1turn); } }
       #b.on { animation: spin 1s; }
-    </style><div id="a" class="box"></div><div id="b"></div>`);
+      @keyframes blink { from { visibility: hidden; } to { visibility: visible; } }
+      @keyframes nothing { }
+      .icon.on { animation: blink 1s; }
+      #c.on { animation: nothing 1s; }
+      #c::after { content: ""; transition: opacity 1s; }
+      #c.on::after { opacity: 0.5; }
+    </style><div id="a" class="box"></div><div id="b"></div><div id="c"></div>
+    <svg><rect class="icon" width="1" height="1"></rect></svg>`);
     await tab.evaluate(watchAnimations);
     await tab.evaluate(() => {
       document.getElementById("a").classList.add("on");
       document.getElementById("b").classList.add("on");
+      document.getElementById("c").classList.add("on");
+      document.querySelector(".icon").classList.add("on");
     });
-    await tab.waitForTimeout(200);
+    // Started animations are announced with the next frame.
+    await tab.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    );
     const started = await tab.evaluate(() => globalThis.__tvAnimationsDone());
     assert.deepEqual(
       started.map((entry) => `${entry.properties.join("+")} ${entry.target}`).sort(),
-      ["opacity div.box.on", "transform div.on", "width div.box.on"]
+      [
+        "@nothing div.on",
+        "opacity div.box.on",
+        "opacity div.on::after",
+        "transform div.on",
+        "visibility rect.icon.on",
+        "width div.box.on"
+      ]
     );
   } finally {
     await browser.close();
