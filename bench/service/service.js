@@ -106,7 +106,11 @@ function run(cb) {
 }
 var server = null;
 function handle(req, res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
+  // Read with curl on the network. A web page (any Origin) must not start runs or read results.
+  if (req.headers.origin !== undefined) {
+    res.writeHead(403);
+    return res.end();
+  }
   var base = /[?&]base=([^&]+)/.exec(req.url);
   if (base) {
     // The service runs on the TV's network, so it only downloads from the machine that asked:
@@ -131,6 +135,7 @@ function handle(req, res) {
   res.writeHead(200);
   res.end("ok");
 }
+module.exports.handle = handle;
 module.exports.onStart = function () {
   if (server) return;
   server = http.createServer(handle);

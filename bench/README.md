@@ -19,7 +19,8 @@ Serve this folder with a `big.bin` of about 30 MB (`head -c 31457280
   run `runBench()`. Read the service with `curl TV:2795/run?base=...`.
   Uninstall it afterwards. The service only downloads from the machine that
   asks: `base` must be an http(s) address of that machine, and redirects stay
-  on the same host.
+  on the same host. It answers curl only: a request from a web page (one with
+  an `Origin` header) is refused.
 - Harness: `node bin/tv-harness.mjs run --app bench --profile tizen-9`, then
   `eval 'runBench()'` and `curl localhost:2795/run?base=...`.
 
