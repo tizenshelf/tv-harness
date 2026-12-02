@@ -8,6 +8,7 @@ var server;
 module.exports.onStart = function () {
   fs.writeFileSync("/home/owner/apps_rw/Example001/data/token", "from the service");
   server = http.createServer(function (request, response) {
+    response.writeHead(200, { "Content-Type": "text/plain" });
     response.end("service " + request.url);
   });
   server.listen(0, "127.0.0.1", function () {
