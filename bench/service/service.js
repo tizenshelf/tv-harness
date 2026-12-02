@@ -89,7 +89,7 @@ function run(cb) {
   });
   tasks.push(
     measure(
-      "https://github.com/voidnpe/NuvioTVSmart/releases/download/1.5.108/NuvioTV-Tizen-1.5.108.wgt"
+      "https://github.com/NuvioMedia/NuvioTVSmart/releases/download/1.5.3/NuvioTV-Tizen-1.5.3.wgt"
     )
   );
   seq(tasks, function (out) {

@@ -14,7 +14,7 @@ Measures a TV against the harness with the same code. So a profile's
 Serve this folder with a `big.bin` of about 30 MB (`head -c 31457280
 /dev/urandom > big.bin`, not committed) and CORS allowed, then:
 
-- TV: zip and sign the folder as the test package, and install it. Start it
+- TV: zip and sign the folder (package `TvHarness1`), and install it. Start it
   with DevTools. Set `localStorage.benchBase` to the server's address, and
   run `runBench()`. Read the service with `curl TV:2795/run?base=...`.
   Uninstall it afterwards. The service only downloads from the machine that
