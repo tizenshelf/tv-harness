@@ -167,15 +167,17 @@ test("the page reports the properties each started transition and animation move
       @keyframes nothing { }
       .icon.on { animation: blink 1s; }
       #c.on { animation: nothing 1s; }
+      #d.on { animation: blink 0s; }
       #c::after { content: ""; transition: opacity 1s; }
       #c.on::after { opacity: 0.5; }
-    </style><div id="a" class="box"></div><div id="b"></div><div id="c"></div>
+    </style><div id="a" class="box"></div><div id="b"></div><div id="c"></div><div id="d"></div>
     <svg><rect class="icon" width="1" height="1"></rect></svg>`);
     await tab.evaluate(watchAnimations);
     await tab.evaluate(() => {
       document.getElementById("a").classList.add("on");
       document.getElementById("b").classList.add("on");
       document.getElementById("c").classList.add("on");
+      document.getElementById("d").classList.add("on");
       document.querySelector(".icon").classList.add("on");
     });
     // Started animations are announced with the next frame.
@@ -186,6 +188,7 @@ test("the page reports the properties each started transition and animation move
     assert.deepEqual(
       started.map((entry) => `${entry.properties.join("+")} ${entry.target}`).sort(),
       [
+        "@blink div.on",
         "@nothing div.on",
         "opacity div.box.on",
         "opacity div.on::after",
