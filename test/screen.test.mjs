@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chromium } from "playwright-core";
 import { screenPage } from "../src/server.mjs";
+import { launch } from "./browser.mjs";
 
 const APP = `<title>Example TV</title><body style="margin:0"><div id="probe"></div>
 <script>document.getElementById("probe").textContent = innerWidth + "x" + innerHeight;</script>`;
 
 async function screen(width, height) {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launch();
   const page = await browser.newPage({ viewport: { width, height } });
   await page.route("http://tv.test/screen", (route) =>
     route.fulfill({

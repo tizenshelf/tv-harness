@@ -21,6 +21,15 @@ export default [
     rules: { "no-unused-vars": ["error", { caughtErrorsIgnorePattern: "^_" }] }
   },
   {
+    // The test app's page, and its Web Service as the TV runs it.
+    files: ["test/fixtures/app/*.js"],
+    languageOptions: { sourceType: "script", globals: { ...globals.browser } }
+  },
+  {
+    files: ["test/fixtures/app/service/*.js"],
+    languageOptions: { sourceType: "commonjs" }
+  },
+  {
     // page.evaluate callbacks run in the TV page.
     files: ["test/page.test.mjs"],
     languageOptions: { globals: { ...globals.browser, tizen: "readonly", webapis: "readonly" } }

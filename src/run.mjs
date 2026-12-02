@@ -28,6 +28,21 @@ export function sessionFile(instance = "default") {
   return path.join(os.homedir(), ".cache", "tv-harness", name);
 }
 
+// What every page runs before the app: the harness's settings and the TV
+// side of the page (page/tv.js).
+export function tvScript(profile, app, control) {
+  return `window.__TV_HARNESS__ = ${JSON.stringify({
+    profile,
+    app: {
+      appId: app.appId,
+      packageId: app.packageId,
+      version: app.version,
+      services: app.services.map((service) => service.id)
+    },
+    control
+  })};\n${readFileSync(pageScript, "utf8")}`;
+}
+
 function log(line) {
   console.log(`${new Date().toISOString().slice(11, 19)} ${line}`);
 }
@@ -254,18 +269,7 @@ export async function run(options) {
       `--app=${origin}/__harness/blank`
     ]
   });
-  await context.addInitScript({
-    content: `window.__TV_HARNESS__ = ${JSON.stringify({
-      profile,
-      app: {
-        appId: app.appId,
-        packageId: app.packageId,
-        version: app.version,
-        services: app.services.map((service) => service.id)
-      },
-      control: `${origin}/__harness`
-    })};\n${readFileSync(pageScript, "utf8")}`
-  });
+  await context.addInitScript({ content: tvScript(profile, app, `${origin}/__harness`) });
   const recording = await routeRecording(context, profile, options);
   await keepHostsReadOnly(
     context,

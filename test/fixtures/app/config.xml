@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://example.invalid/app" version="1.0.0">
+  <tizen:application id="Example001.App" package="Example001" required_version="2.3"/>
+  <content src="index.html"/>
+  <tizen:service id="Example001.Worker" type="ui">
+    <tizen:content src="service/service.js"/>
+  </tizen:service>
+</widget>
