@@ -4,7 +4,7 @@ Thank you for helping. Each TV that people measure makes tv-harness better.
 So does each app that people run in it. By taking part, you agree to the
 [code of conduct](CODE_OF_CONDUCT.md).
 
-[TizenShelf's CONTRIBUTING.md](https://github.com/voidnpe/tizenshelf/blob/main/CONTRIBUTING.md)
+[TizenShelf's CONTRIBUTING.md](https://github.com/tizenshelf/tizenshelf/blob/main/CONTRIBUTING.md)
 is the main guide for all voidnpe projects. This page covers what is special
 to tv-harness.
 
@@ -17,8 +17,8 @@ to tv-harness.
   in the harness. Open a bug with both results.
 - **Fill a gap.** sdbd, the package manager and AVPlay tracks are not
   emulated yet. Issues labelled
-  [`good first issue`](https://github.com/voidnpe/tv-harness/labels/good%20first%20issue)
-  and [`help wanted`](https://github.com/voidnpe/tv-harness/labels/help%20wanted)
+  [`good first issue`](https://github.com/tizenshelf/tv-harness/labels/good%20first%20issue)
+  and [`help wanted`](https://github.com/tizenshelf/tv-harness/labels/help%20wanted)
   are a good start.
 
 ## Set up for development
@@ -63,7 +63,7 @@ into the repository: no storage, recordings or account hosts.
 
 ## Where to ask
 
-Ask in an [issue](https://github.com/voidnpe/tv-harness/issues). See
+Ask in an [issue](https://github.com/tizenshelf/tv-harness/issues). See
 [SUPPORT.md](SUPPORT.md).
 
 ## Report a vulnerability

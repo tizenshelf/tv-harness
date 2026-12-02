@@ -3,7 +3,7 @@
 ## Report a vulnerability
 
 Report a vulnerability privately, in a GitHub security advisory:
-<https://github.com/voidnpe/tv-harness/security/advisories/new>. Never open a
+<https://github.com/tizenshelf/tv-harness/security/advisories/new>. Never open a
 public issue for a vulnerability.
 
 - We answer within 7 days.

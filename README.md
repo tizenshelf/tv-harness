@@ -9,10 +9,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/voidnpe/tv-harness/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/voidnpe/tv-harness/ci.yml?branch=main&label=CI" alt="CI status" /></a>
-  <a href="https://github.com/voidnpe/tv-harness/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/voidnpe/tv-harness/codeql.yml?branch=main&label=CodeQL" alt="CodeQL status" /></a>
-  <a href="https://securityscorecards.dev/viewer/?uri=github.com/voidnpe/tv-harness"><img src="https://img.shields.io/ossf-scorecard/github.com/voidnpe/tv-harness?label=OpenSSF%20Scorecard" alt="OpenSSF Scorecard" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/voidnpe/tv-harness?label=licence" alt="Licence: MIT" /></a>
+  <a href="https://github.com/tizenshelf/tv-harness/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/ci.yml?branch=main&label=CI" alt="CI status" /></a>
+  <a href="https://github.com/tizenshelf/tv-harness/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/codeql.yml?branch=main&label=CodeQL" alt="CodeQL status" /></a>
+  <a href="https://securityscorecards.dev/viewer/?uri=github.com/tizenshelf/tv-harness"><img src="https://img.shields.io/ossf-scorecard/github.com/tizenshelf/tv-harness?label=OpenSSF%20Scorecard" alt="OpenSSF Scorecard" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/tizenshelf/tv-harness?label=licence" alt="Licence: MIT" /></a>
 </p>
 
 <p align="center">
@@ -149,7 +149,7 @@ details.
 ## Help and contributing
 
 - Questions: [SUPPORT.md](SUPPORT.md).
-- Bugs and ideas: the [issues](https://github.com/voidnpe/tv-harness/issues).
+- Bugs and ideas: the [issues](https://github.com/tizenshelf/tv-harness/issues).
 - Code, profiles and measurements: [CONTRIBUTING.md](CONTRIBUTING.md).
 - Vulnerabilities: report them privately, as [SECURITY.md](SECURITY.md) says.
 
@@ -157,5 +157,5 @@ details.
 
 MIT ([LICENSE](LICENSE)). Not affiliated with Samsung. tv-harness builds on
 [Playwright](https://playwright.dev) and Chromium. The
-[TizenShelf](https://github.com/voidnpe/tizenshelf) store and the Nuvio fork
+[TizenShelf](https://github.com/tizenshelf/tizenshelf) store and the Nuvio fork
 are built and measured with it.
