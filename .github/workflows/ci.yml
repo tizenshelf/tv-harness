@@ -28,6 +28,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # A pull request that changed only text (Markdown, docs/) skips the browser, lint and the
+      # tests (its merge commit against its base); every other run does everything.
+      - id: paths
+        name: paths
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != pull_request ] || git diff --name-only HEAD^1 HEAD | grep -Evq '\.md$|^docs/'; then echo "code=true" >> "$GITHUB_OUTPUT"; fi
+          cat "$GITHUB_OUTPUT"
       - name: gitleaks
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
@@ -48,22 +57,29 @@ jobs:
           cache: npm
       - run: npm ci
       # The browser download is cached per playwright-core version, which pins the browser build.
-      - id: playwright
+      - if: steps.paths.outputs.code == 'true'
+        id: playwright
         run: echo "version=$(jq -r '.packages["node_modules/playwright-core"].version' package-lock.json)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: steps.paths.outputs.code == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - run: npx playwright-core install --with-deps chromium
+      - if: steps.paths.outputs.code == 'true'
+        run: npx playwright-core install --with-deps chromium
       - run: npm run format:check
-      - run: npm run lint
-      - name: coverage on Node 24
+      - if: steps.paths.outputs.code == 'true'
+        run: npm run lint
+      - if: steps.paths.outputs.code == 'true'
+        name: coverage on Node 24
         run: npm run coverage
       - run: npm audit --omit=dev --audit-level=moderate
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - if: steps.paths.outputs.code == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - name: coverage on Node 22
+      - if: steps.paths.outputs.code == 'true'
+        name: coverage on Node 22
         run: npm run coverage
 
   # The one check the main ruleset requires from this workflow: it fails when any job above failed
