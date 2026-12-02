@@ -44,8 +44,9 @@ var readFileSync = require("fs").readFileSync;
 Module._extensions[".js"] = function (module, filename) {
   module._compile(readFileSync(filename, "utf8").replace(/^\uFEFF/, ""), filename);
 };
-var service = require(process.argv[2]);
-if (typeof service.onStart === "function") service.onStart();
+// Listening before the service starts: a stop that comes while it is
+// still starting runs its onStop once it has.
+var service = {};
 process.on("SIGTERM", function () {
   try {
     if (typeof service.onStop === "function") service.onStop();
@@ -53,3 +54,5 @@ process.on("SIGTERM", function () {
     process.exit(0);
   }
 });
+service = require(process.argv[2]);
+if (typeof service.onStart === "function") service.onStart();
