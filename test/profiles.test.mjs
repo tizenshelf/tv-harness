@@ -84,6 +84,7 @@ test("the Tizen 9 profile carries the measured speed of its TV", async () => {
   assert.ok(chromiumArgs(performance).includes("--disable-gpu"));
   assert.match(describe(performance), /CPU 7x slower, 22x while the app starts, 92 Mbit\/s/);
   assert.match(describe(null), /full speed/);
+  assert.match(describe({ chromiumArgs: ["--disable-gpu"] }), /full speed/);
   assert.deepEqual(chromiumArgs(null), []);
 });
 
