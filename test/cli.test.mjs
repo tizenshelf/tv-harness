@@ -136,7 +136,7 @@ test("a harness on free ports says where it runs and is driven there", async () 
     assert.equal(away.code, 1);
     assert.equal(away.stderr, "No app page in the running harness\n");
   } finally {
-    assert.equal(await harness.stop(), 0);
+    assert.equal(await harness.stop(), 0, harness.lines.join("\n"));
   }
   const after = await tvHarness("eval", "1", "--instance", "free");
   assert.equal(after.code, 1);
@@ -179,7 +179,7 @@ test(
         assert.equal(result.code, 0, result.stderr);
         return { port, result: JSON.parse(result.stdout), lines: harness.lines };
       } finally {
-        assert.equal(await harness.stop(), 0);
+        assert.equal(await harness.stop(), 0, harness.lines.join("\n"));
       }
     };
     // The first run also records the network and the second replays it:
@@ -487,7 +487,7 @@ test("a running harness is driven from the command line", async (t) => {
     });
   } finally {
     await watched?.detach();
-    assert.equal(await harness.stop(), 0);
+    assert.equal(await harness.stop(), 0, harness.lines.join("\n"));
     net.server.close();
   }
   // Stopping the harness stops the services it started.
@@ -553,7 +553,7 @@ test("in a window the app runs in a TV-sized frame that keeps the TV's shape", a
     }, "the window to take the TV's shape");
   } finally {
     await watched?.detach();
-    assert.equal(await harness.stop(), 0);
+    assert.equal(await harness.stop(), 0, harness.lines.join("\n"));
   }
   assert.ok(harness.lines.some((line) => /storage seeded from the profile/.test(line)));
   assert.ok(harness.lines.some((line) => /speed: full speed/.test(line)));
