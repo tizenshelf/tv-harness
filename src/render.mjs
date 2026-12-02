@@ -142,7 +142,8 @@ export function overBudget(render, budget = {}, summary = {}) {
 export function watchAnimations() {
   const started = [];
   const name = (element) => {
-    const classes = String(element.className?.baseVal ?? element.className ?? "")
+    // SVG elements keep their class in className.baseVal.
+    const classes = String(element.className.baseVal ?? element.className)
       .trim()
       .split(/\s+/)
       .filter(Boolean)
@@ -158,7 +159,8 @@ export function watchAnimations() {
     const animation = event.target
       .getAnimations()
       .find((candidate) => candidate.animationName === event.animationName);
-    const keyframes = animation?.effect?.getKeyframes?.() || [];
+    // An animation already over (0s long) is gone by its start event.
+    const keyframes = animation ? animation.effect.getKeyframes() : [];
     const properties = [
       ...new Set(
         keyframes.flatMap((frame) =>
