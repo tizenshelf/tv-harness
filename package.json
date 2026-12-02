@@ -24,7 +24,7 @@
   },
   "devDependencies": {
     "@commitlint/cli": "19.8.1",
-    "@commitlint/config-conventional": "19.8.1",
+    "@commitlint/config-conventional": "21.2.4",
     "@eslint/js": "^10.0.1",
     "c8": "9.1.0",
     "eslint": "^10.15.0",
