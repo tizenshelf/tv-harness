@@ -20,7 +20,7 @@
     "check": "npm run format:check && npm run lint && npm run coverage"
   },
   "dependencies": {
-    "playwright-core": "1.63.0"
+    "playwright-core": "1.65.1"
   },
   "devDependencies": {
     "@commitlint/cli": "19.8.1",
