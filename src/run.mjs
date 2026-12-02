@@ -114,10 +114,8 @@ async function keepHostsReadOnly(context, hosts = [], readPaths = [], allowWrite
 // before the read-only guard, which therefore still sees every request first.
 export function harFile(profile, name) {
   if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new Error("recording names: letters, digits, - and _");
-  const dir =
-    profile.dir || path.join(os.homedir(), ".cache", "tv-harness", "profiles", profile.id);
-  mkdirSync(path.join(dir, "recordings"), { recursive: true, mode: 0o700 });
-  return path.join(dir, "recordings", `${name}.zip`);
+  mkdirSync(path.join(profile.dir, "recordings"), { recursive: true, mode: 0o700 });
+  return path.join(profile.dir, "recordings", `${name}.zip`);
 }
 
 export const INTERNET_ONLY = /^https?:\/\/(?!(127\.0\.0\.1|localhost|\[::1\])[:/])/;
@@ -236,7 +234,7 @@ export async function run(options) {
   // One browser profile per TV profile, kept between runs like the TV keeps
   // the app's data.
   const userDataDir = path.join(
-    profile.dir || path.join(os.homedir(), ".cache", "tv-harness", "profiles", profile.id),
+    profile.dir,
     options.instance === "default" ? "browser" : `browser-${options.instance}`
   );
   const fresh = !existsSync(userDataDir);

@@ -1,5 +1,4 @@
 import { mkdirSync, readFileSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 // The TV's /home/owner as a folder of the profile: the shared folder apps
@@ -8,10 +7,7 @@ import path from "node:path";
 // Web Services see it at the TV's paths (service-runner.cjs), the page reads
 // its app's private folder as tizen.filesystem's "wgt-private".
 export function ownerHome(profile) {
-  const dir = path.join(
-    profile.dir || path.join(os.homedir(), ".cache", "tv-harness", "profiles", profile.id),
-    "owner"
-  );
+  const dir = path.join(profile.dir, "owner");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }
