@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   analysis:
+    name: analysis
     # Scorecard publishes results for public repositories only.
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
