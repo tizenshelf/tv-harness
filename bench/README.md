@@ -17,7 +17,9 @@ Serve this folder with a `big.bin` of about 30 MB (`head -c 31457280
 - TV: zip and sign the folder as the test package, install it, start it with
   DevTools and run `runBench()` with `localStorage.benchBase` set to the
   server's address; read the service with `curl TV:2790/run?base=...`.
-  Uninstall it afterwards.
+  Uninstall it afterwards. The service only downloads from the machine that
+  asks: `base` must be an http(s) address of that machine, and redirects stay
+  on the same host.
 - Harness: `node bin/tv-harness.mjs run --app bench --profile tizen-9`, then
   `eval 'runBench()'` and `curl localhost:2790/run?base=...`.
 
