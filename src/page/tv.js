@@ -5,7 +5,7 @@
   "use strict";
   var harness = window.__TV_HARNESS__;
   // The harness's own pages (the window's screen) are not the TV app.
-  if (!harness || window.tizen || location.pathname.indexOf("/__harness/") === 0) return;
+  if (location.pathname.indexOf("/__harness/") === 0) return;
   var profile = harness.profile;
   var app = harness.app;
 
@@ -106,8 +106,8 @@
   };
 
   function editing(target) {
-    var tag = target && target.tagName;
-    return tag === "INPUT" || tag === "TEXTAREA" || (target && target.isContentEditable);
+    var tag = target.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable;
   }
 
   // A key event as the TV sends it: the TV's key code on keydown/keyup.
@@ -131,7 +131,7 @@
     if (!name || editing(event.target)) return;
     event.stopImmediatePropagation();
     event.preventDefault();
-    (event.target || document).dispatchEvent(tvKeyEvent(event.type, name, event));
+    event.target.dispatchEvent(tvKeyEvent(event.type, name, event));
   }
   window.addEventListener("keydown", translate, true);
   window.addEventListener("keyup", translate, true);
@@ -286,7 +286,6 @@
 
   // AVPlay: the TV plays media on a layer under the page; here a video
   // element under the page stands in for it.
-  var STATES = ["NONE", "IDLE", "READY", "PLAYING", "PAUSED"];
   function createAvPlay() {
     var video = null;
     var state = "NONE";
@@ -404,7 +403,7 @@
         return video && isFinite(video.duration) ? Math.round(video.duration * 1000) : 0;
       },
       getState: function () {
-        return STATES.indexOf(state) >= 0 ? state : "NONE";
+        return state;
       },
       setListener: function (value) {
         listener = value || {};
