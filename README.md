@@ -94,8 +94,10 @@ node bin/tv-harness.mjs perf "ArrowDown*10"   # what each key press costs
 | `--writes`                           | off        | Lets requests through to the profile's read-only hosts.      |
 | `--record <name>`, `--replay <name>` |            | Saves the app's internet traffic, or serves it again.        |
 | `--instance <name>`                  | `default`  | Runs beside other harnesses, with `--port` and `--cdp-port`. |
-| `--port <n>`, `--cdp-port <n>`       | 4180, 9333 | The page's port and the DevTools port.                       |
+| `--port <n>`, `--cdp-port <n>`       | 4180, 9333 | The page's port and the DevTools port; 0 picks a free one.   |
 | `--verbose`                          | off        | Logs every console line of the page.                         |
+
+With `--port 0` the app's origin changes every run, and its storage with it.
 
 ## The window
 

@@ -229,7 +229,8 @@ export async function run(options) {
     }
   });
   await new Promise((resolve) => server.listen(options.port, "127.0.0.1", resolve));
-  const origin = `http://127.0.0.1:${options.port}`;
+  // Port 0 leaves the choice to the system.
+  const origin = `http://127.0.0.1:${server.address().port}`;
 
   // One browser profile per TV profile, kept between runs like the TV keeps
   // the app's data.
@@ -239,6 +240,10 @@ export async function run(options) {
   );
   const fresh = !existsSync(userDataDir);
   mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
+  // Chromium writes the DevTools port it listens on here, the one it
+  // picked when asked for port 0; a stale copy is removed first.
+  const portFile = path.join(userDataDir, "DevToolsActivePort");
+  rmSync(portFile, { force: true });
   const context = await chromium.launchPersistentContext(userDataDir, {
     headless: options.headless,
     // The harness stops the browser itself (stop below), after saving.
@@ -269,6 +274,7 @@ export async function run(options) {
       `--app=${origin}/__harness/blank`
     ]
   });
+  const cdpPort = Number(readFileSync(portFile, "utf8").split("\n")[0]);
   await context.addInitScript({ content: tvScript(profile, app, `${origin}/__harness`) });
   const recording = await routeRecording(context, profile, options);
   await keepHostsReadOnly(
@@ -302,7 +308,7 @@ export async function run(options) {
   writeFileSync(
     session,
     JSON.stringify({
-      cdp: `http://127.0.0.1:${options.cdpPort}`,
+      cdp: `http://127.0.0.1:${cdpPort}`,
       origin,
       profile: profile.id,
       pid: process.pid
