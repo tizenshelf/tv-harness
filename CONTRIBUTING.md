@@ -5,7 +5,7 @@ So does each app that people run in it. By taking part, you agree to the
 [code of conduct](CODE_OF_CONDUCT.md).
 
 [TizenShelf's CONTRIBUTING.md](https://github.com/tizenshelf/tizenshelf/blob/main/CONTRIBUTING.md)
-is the main guide for all voidnpe projects. This page covers what is special
+is the main guide for all TizenShelf projects. This page covers what is special
 to tv-harness.
 
 ## Ways to help

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://voidnpe.github.io/assets/mark.svg" width="96" height="96" alt="" />
+  <img src="https://tizenshelf.github.io/tizenshelf/assets/mark.svg" width="96" height="96" alt="" />
 </p>
 
 <h1 align="center">tv-harness</h1>
