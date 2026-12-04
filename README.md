@@ -1,31 +1,13 @@
-<p align="center">
-  <img src="https://tizenshelf.github.io/tizenshelf/assets/mark.svg" width="96" height="96" alt="" />
-</p>
+<img src="https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/mark.png" width="96" height="96" alt="TizenShelf logo" />
 
-<h1 align="center">tv-harness</h1>
+# tv-harness
 
-<p align="center">
-  <b>Run a Samsung TV web app on a laptop the way a given TV runs it.</b>
-</p>
+Run a Samsung TV web app on a laptop the way a given TV runs it.
 
-<p align="center">
-  <a href="https://github.com/tizenshelf/tv-harness/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/ci.yml?branch=main&label=CI" alt="CI status" /></a>
-  <a href="https://github.com/tizenshelf/tv-harness/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/codeql.yml?branch=main&label=CodeQL" alt="CodeQL status" /></a>
-  <a href="https://securityscorecards.dev/viewer/?uri=github.com/tizenshelf/tv-harness"><img src="https://img.shields.io/ossf-scorecard/github.com/tizenshelf/tv-harness?label=OpenSSF%20Scorecard" alt="OpenSSF Scorecard" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/tizenshelf/tv-harness?label=licence" alt="Licence: MIT" /></a>
-</p>
+[![CI status](https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/ci.yml?branch=main&label=CI)](https://github.com/tizenshelf/tv-harness/actions/workflows/ci.yml)
+[![Licence: MIT](https://img.shields.io/github/license/tizenshelf/tv-harness?label=licence)](LICENSE)
 
-<p align="center">
-  <a href="docs/profiles.md">Profiles</a> ·
-  <a href="docs/measuring.md">Measuring</a> ·
-  <a href="SECURITY.md#what-the-harness-trusts">How it stays safe</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="SECURITY.md">Security</a>
-</p>
-
-<p align="center">
-  <img src="docs/assets/hero.webp" width="800" alt="tv-harness: run a TV web app on a laptop the way a given TV runs it. Beside the name, a TV shows the TizenShelf store's Settings screen as the harness captured it." />
-</p>
+![tv-harness: run a TV web app on a laptop the way a given TV runs it. Beside the name, a TV shows the TizenShelf store's Settings screen as the harness captured it.](https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/hero.jpg)
 
 tv-harness opens a Tizen TV web app (a `.wgt` file or an unpacked folder) in
 Chromium on a laptop, the way a given TV runs it. It gives the app the TV's
@@ -74,34 +56,38 @@ node bin/tv-harness.mjs eval "location.href"  # JavaScript in the app
 node bin/tv-harness.mjs perf "ArrowDown*10"   # what each key press costs
 ```
 
-| Command                | What it does                                                    |
-| ---------------------- | --------------------------------------------------------------- |
-| `run --app <wgt\|dir>` | Opens the app the way the profile's TV runs it.                 |
-| `shot <file.png>`      | Screenshot at TV resolution.                                    |
-| `key <name> [times]`   | Remote key: `ArrowUp`, `Enter`, `Back`, ...                     |
-| `eval <expression>`    | JavaScript in the running app, result as JSON.                  |
-| `perf <keys>`          | Presses keys and reports time to screen, frames and long tasks. |
-| `marks`                | The app's performance marks.                                    |
-| `profiles`             | Lists the TV profiles.                                          |
+- `run --app <wgt|dir>`: opens the app the way the profile's TV runs it.
+- `shot <file.png>`: a screenshot at TV resolution.
+- `key <name> [times]`: a remote key, such as `ArrowUp`, `Enter` or `Back`.
+- `eval <expression>`: JavaScript in the running app, with the result as
+  JSON.
+- `perf <keys>`: presses keys and reports time to screen, frames and long
+  tasks.
+- `marks`: the app's performance marks.
+- `profiles`: lists the TV profiles.
 
 `perf`, its `--render` and `--budget` options and network replay are in
 [docs/measuring.md](docs/measuring.md).
 
 ### Options of `run`
 
-| Option                               | Default    | What it does                                                 |
-| ------------------------------------ | ---------- | ------------------------------------------------------------ |
-| `--profile <id>`                     | `tizen-9`  | The TV to run as. See [docs/profiles.md](docs/profiles.md).  |
-| `--headless`                         | off        | No window.                                                   |
-| `--scale <n>`                        | `0.5`      | The window's first size, as a share of the TV screen.        |
-| `--full-speed`                       | off        | Turns off the profile's slowdown.                            |
-| `--reset-storage`                    | off        | Loads the profile's saved app storage again.                 |
-| `--storage-app <name>`               | `nuvio`    | Which app's saved storage to load.                           |
-| `--writes`                           | off        | Lets requests through to the profile's read-only hosts.      |
-| `--record <name>`, `--replay <name>` |            | Saves the app's internet traffic, or serves it again.        |
-| `--instance <name>`                  | `default`  | Runs beside other harnesses, with `--port` and `--cdp-port`. |
-| `--port <n>`, `--cdp-port <n>`       | 4180, 9333 | The page's port and the DevTools port; 0 picks a free one.   |
-| `--verbose`                          | off        | Logs every console line of the page.                         |
+- `--profile <id>`: the TV to run as, `tizen-9` by default. See
+  [docs/profiles.md](docs/profiles.md).
+- `--headless`: no window.
+- `--scale <n>`: the window's first size, as a share of the TV screen
+  (default `0.5`).
+- `--full-speed`: turns off the profile's slowdown.
+- `--reset-storage`: loads the profile's saved app storage again.
+- `--storage-app <name>`: which app's saved storage to load (default
+  `nuvio`).
+- `--writes`: lets requests through to the profile's read-only hosts.
+- `--record <name>`, `--replay <name>`: saves the app's internet traffic, or
+  serves it again.
+- `--instance <name>`: runs beside other harnesses, with `--port` and
+  `--cdp-port` (default `default`).
+- `--port <n>`, `--cdp-port <n>`: the page's port and the DevTools port,
+  4180 and 9333 by default; 0 picks a free one.
+- `--verbose`: logs every console line of the page.
 
 With `--port 0` the app's origin changes every run, and its storage with it.
 
@@ -149,6 +135,7 @@ details.
 
 ## Where to go next
 
+- [Profiles](docs/profiles.md) and [measuring](docs/measuring.md).
 - Questions: [SUPPORT.md](SUPPORT.md).
 - Bugs and ideas: the [issues](https://github.com/tizenshelf/tv-harness/issues).
 - Code, profiles and measurements: [CONTRIBUTING.md](CONTRIBUTING.md).
