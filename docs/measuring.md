@@ -65,13 +65,13 @@ screen first.
 
 A screen can also set its `keys`, `interval` and `settle`.
 
-[`budgets/nuvio.json`](../budgets/nuvio.json) holds Nuvio's: what each
-screen does now, so a change that makes it worse fails. Home, Streams and
-Player are set from Nuvio 1.5.303 with some room for run-to-run spread;
-Details and Streams are tightened to 1.5.309's raster tiles (15 and 12 per
-key). Measure Home after its rows have loaded, and Streams on a movie's list.
-Measure Player over a playing stream with the controls hidden. Each key
-shows the controls, and the 5 s interval lets them hide again.
+[`budgets/nuvio.json`](../budgets/nuvio.json) holds the budgets of the Nuvio
+TV app, for five screens: picker, details, home, streams and player. Each
+limit is what the screen does today, with some room for run-to-run spread,
+so a change that makes a screen worse fails. Measure Home after its rows
+have loaded, and Streams on a movie's list. Measure Player over a playing
+stream with the controls hidden. Each key shows the controls, and the 5 s
+interval lets them hide again.
 
 ## Record and replay the network
 
