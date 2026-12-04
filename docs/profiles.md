@@ -7,7 +7,7 @@ A profile describes one TV: its browser, its APIs, its speed. Pick one with
 
 | Profile     | TV                         | Browser      | Web Services' Node.js |
 | ----------- | -------------------------- | ------------ | --------------------- |
-| `tizen-9`   | Samsung 2025 TV, Tizen 9.0 | Chromium 120 | 18.18.2               |
+| `tizen-9`   | Tizen 9.0 TV               | Chromium 120 | 18.18.2               |
 | `tizen-5.5` | Samsung 2020 TV, Tizen 5.5 | Chromium 69  | 4.4.3                 |
 
 They live in [`profiles/`](../profiles). Only `tizen-9` has performance

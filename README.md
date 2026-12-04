@@ -27,20 +27,21 @@
   <img src="docs/assets/hero.webp" width="800" alt="tv-harness: run a TV web app on a laptop the way a given TV runs it. Beside the name, a TV shows the TizenShelf store's Settings screen as the harness captured it." />
 </p>
 
-Build and check a Tizen TV app without a walk to the TV. The harness opens
-your `.wgt` at the TV's resolution, with the TV's APIs, remote keys and Web
-Services. It slows the laptop down to the TV's speed.
+tv-harness opens a Tizen TV web app (a `.wgt` file or an unpacked folder) in
+Chromium on a laptop, the way a given TV runs it. It gives the app the TV's
+user agent, a 1920x1080 viewport, `tizen.*` and `webapis.*`, the remote's key
+codes, and its Web Services on the TV's Node.js version. A profile slows the
+page, the browser and the network down to figures measured on a real TV, so
+stutters show on the laptop too.
 
-- **The TV's browser and APIs.** Its user agent, a 1920x1080 viewport,
-  `tizen.*` and `webapis.*`, the remote's key codes, and the app's Web
-  Services on the TV's Node.js version.
-- **As slow as the TV.** A profile throttles the page, the browser and the
-  network to figures from a real TV. So stutters show on the laptop.
-- **Numbers for what a viewer feels.** Time from key press to screen,
-  dropped frames, long tasks and raster per key. Budgets fail a build that
-  makes a screen slower.
-- **Driven from a script.** `shot`, `key`, `eval` and `perf` work on a
-  running app from another terminal, or from a coding agent.
+From another terminal, `shot`, `key`, `eval` and `perf` drive the running
+app. `perf` reports the time from a key press to the screen, dropped
+frames, long tasks and raster work per key. A budget file turns those
+figures into limits that fail a build.
+
+It is for people who build Samsung TV apps and want to try a change, or
+measure it, without walking to the TV. TizenShelf's store is built and
+measured with it.
 
 ## Get started
 
@@ -127,8 +128,8 @@ time.
 
 ## Profiles
 
-Two profiles are built in: `tizen-9` (Samsung 2025 TV, Chromium 120) and
-`tizen-5.5` (2020, Chromium 69). A private profile outside the repository can
+Two profiles are built in: `tizen-9` (Tizen 9.0, Chromium 120) and
+`tizen-5.5` (Tizen 5.5, a 2020 TV, Chromium 69). A private profile outside the repository can
 extend one. It can add an app's saved storage, its own browser build and
 read-only account hosts. [docs/profiles.md](docs/profiles.md) explains how
 the harness emulates each part, and the speed knobs. It also shows how
@@ -146,7 +147,7 @@ recordings stay in your home folder, readable by you only.
 [What the harness trusts](SECURITY.md#what-the-harness-trusts) has the
 details.
 
-## Help and contributing
+## Where to go next
 
 - Questions: [SUPPORT.md](SUPPORT.md).
 - Bugs and ideas: the [issues](https://github.com/tizenshelf/tv-harness/issues).
@@ -156,6 +157,4 @@ details.
 ## Licence and credits
 
 MIT ([LICENSE](LICENSE)). Not affiliated with Samsung. tv-harness builds on
-[Playwright](https://playwright.dev) and Chromium. The
-[TizenShelf](https://github.com/tizenshelf/tizenshelf) store and the Nuvio fork
-are built and measured with it.
+[Playwright](https://playwright.dev) and Chromium.
