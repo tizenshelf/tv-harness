@@ -1,8 +1,7 @@
 # Contributing to tv-harness
 
-Thank you for helping. Each TV that people measure makes tv-harness better.
-So does each app that people run in it. By taking part, you agree to the
-[code of conduct](CODE_OF_CONDUCT.md).
+How to measure a TV, report a difference from a real TV, or change the code.
+By taking part, you agree to the [code of conduct](CODE_OF_CONDUCT.md).
 
 [TizenShelf's CONTRIBUTING.md](https://github.com/tizenshelf/tizenshelf/blob/main/CONTRIBUTING.md)
 is the main guide for all TizenShelf projects. This page covers what is special
