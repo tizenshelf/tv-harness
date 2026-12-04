@@ -1,13 +1,18 @@
-<img src="https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/mark.png" width="96" height="96" alt="TizenShelf logo" />
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/mark.png" width="88" height="88" alt="TizenShelf logo" />
 
 # tv-harness
 
 Run a Samsung TV web app on a laptop the way a given TV runs it.
 
-[![CI status](https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/ci.yml?branch=main&label=CI)](https://github.com/tizenshelf/tv-harness/actions/workflows/ci.yml)
-[![Licence: MIT](https://img.shields.io/github/license/tizenshelf/tv-harness?label=licence)](LICENSE)
+[![CI on main](https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/ci.yml?branch=main&label=CI)](https://github.com/tizenshelf/tv-harness/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/tizenshelf/tv-harness?label=OpenSSF)](https://securityscorecards.dev/viewer/?uri=github.com/tizenshelf/tv-harness)
+[![Licence](https://img.shields.io/github/license/tizenshelf/tv-harness?label=licence)](LICENSE)
 
-![tv-harness: run a TV web app on a laptop the way a given TV runs it. Beside the name, a TV shows the TizenShelf store's Settings screen as the harness captured it.](https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/hero.jpg)
+</div>
+
+![The Settings screen of the TizenShelf store on a TV, rendered by the harness's Chromium at the TV's 1920x1080.](https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/hero.jpg)
 
 tv-harness opens a Tizen TV web app (a `.wgt` file or an unpacked folder) in
 Chromium on a laptop, the way a given TV runs it. It gives the app the TV's
@@ -30,6 +35,8 @@ measured with it.
 You need Node.js 20 or newer. The harness is developed on Linux.
 
 ```sh
+git clone https://github.com/tizenshelf/tv-harness.git
+cd tv-harness
 npm ci
 npx playwright-core install chromium
 node bin/tv-harness.mjs run --app path/to/App.wgt --profile tizen-9
@@ -46,6 +53,14 @@ The laptop's keys are the remote:
 | r, g, y, b          | Red, green, yellow, blue |
 | i                   | Info                     |
 | PageUp, PageDown    | Channel up, down         |
+
+When it starts, the harness says which TV it plays and how much it slows the
+app down. For the TizenShelf store on the `tizen-9` profile:
+
+```text
+speed: CPU 7x slower, 22x while the app starts, 92 Mbit/s, 347 MB JavaScript heap, browser at 120% of a core, services at 24% of a core
+TizenShelf.App 0.0.1 on Samsung 2025 TV, Tizen 9.0 at http://127.0.0.1:46479
+```
 
 ## Drive it from another terminal
 
