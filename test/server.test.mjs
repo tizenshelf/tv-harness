@@ -119,6 +119,18 @@ test("a request for another host name, or a control call from another origin, is
     });
   assert.equal(await status("GET", "/index.html", { Host: "evil.example:" + port }), 403);
   assert.equal(await status("GET", "/index.html", { Host: "localhost:" + port }), 200);
+  // A request that names no host at all, as HTTP/1.0 allows.
+  const net = await import("node:net");
+  const bare = await new Promise((resolve, reject) => {
+    const socket = net.connect(port, "127.0.0.1", () =>
+      socket.write("GET /index.html HTTP/1.0\r\n\r\n")
+    );
+    let text = "";
+    socket.on("data", (chunk) => (text += chunk));
+    socket.on("end", () => resolve(text));
+    socket.on("error", reject);
+  });
+  assert.match(bare, /^HTTP\/1\.1 403/);
   assert.equal(
     await status("POST", "/__harness/answer", { Origin: "http://evil.example:" + port }),
     403
