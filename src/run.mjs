@@ -187,7 +187,9 @@ async function seedStorage(page, origin, file, headless) {
   // before writing, or it would discard the context. Headless, no window
   // opens it.
   if (headless) await page.goto(blank);
+  /* c8 ignore start -- needs a window, which the test machines do not have */
   else await page.waitForURL(blank).catch(() => page.goto(blank));
+  /* c8 ignore stop */
   await page.waitForLoadState("load");
   await page.evaluate((list) => {
     localStorage.clear();

@@ -111,6 +111,7 @@ async function watchRender(session, frame) {
   let births = null;
   const nodes = new Map();
   session.on("LayerTree.layerTreeDidChange", ({ layers: list }) => {
+    /* c8 ignore next -- the browser sends this without a list only on some frames */
     if (!list) return;
     const now = new Set();
     for (const layer of list) {
