@@ -56,8 +56,21 @@ export function shot(file, instance) {
   }, instance);
 }
 
-export function key(name, times = 1, instance) {
+// Enter acts on whatever has focus (an install, a purchase, a delete): it is only sent when the
+// caller names what must have focus, a CSS selector that matches only then (the focused element,
+// or one the app marks as focused), and nothing is sent when it does not match.
+export function key(name, times = 1, instance, expect) {
   return withApp(async ({ frame }) => {
+    if (name === "Enter") {
+      if (!expect) throw new Error("key Enter needs --expect <selector>: what must have focus");
+      const found = await frame.evaluate(
+        (selector) => document.querySelector(selector) !== null,
+        expect
+      );
+      if (!found) {
+        throw new Error(`key Enter not sent: nothing matches ${expect} (focus is elsewhere)`);
+      }
+    }
     for (let index = 0; index < times; index += 1) {
       await frame.evaluate((keyName) => globalThis.__tvKey(keyName), name);
       await frame.waitForTimeout(120);

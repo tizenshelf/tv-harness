@@ -63,7 +63,9 @@ node bin/tv-harness.mjs perf "ArrowDown*10"   # what each key press costs
 
 - `run --app <wgt|dir>`: opens the app the way the profile's TV runs it.
 - `shot <file.png>`: a screenshot at TV resolution.
-- `key <name> [times]`: a remote key, such as `ArrowUp`, `Enter` or `Back`.
+- `key <name> [times]`: a remote key, such as `ArrowUp`, `Enter` or `Back`. Enter needs
+  `--expect <selector>`, a CSS selector that matches only while the right element has focus;
+  when it matches nothing, no key is sent and the command fails.
 - `eval <expression>`: JavaScript in the running app, with the result as
   JSON.
 - `perf <keys>`: presses keys and reports time to screen, frames and long
