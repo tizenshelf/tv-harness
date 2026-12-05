@@ -16,7 +16,10 @@ const USAGE = `tv-harness <command>
       instances can run side by side: give each its own --instance, --port and
       --cdp-port (the app's own service ports stay shared).
   shot <file.png> [--instance name]       Screenshot at TV resolution.
-  key <name> [times] [--instance name]    Remote key: ArrowUp, Enter, Back, ...
+  key <name> [times] [--expect selector] [--instance name]
+                                          Remote key: ArrowUp, Enter, Back, ... Enter needs
+                                          --expect: a selector that matches only while the
+                                          right element has focus; no match sends nothing.
   eval <expression> [--instance name]     JavaScript in the running app.
   perf <keys> [--interval 300] [--settle 1000] [--profile out.cpuprofile] [--render]
        [--budget file.json --screen name] [--instance name]
@@ -91,10 +94,13 @@ try {
     const { instance, rest } = instanceOf(args);
     console.log(await shot(rest[0] || "tv.png", instance));
   } else if (command === "key") {
-    const { instance, rest } = instanceOf(args);
+    const { instance, rest: all } = instanceOf(args);
+    const at = all.indexOf("--expect");
+    const expect = at >= 0 ? all[at + 1] : undefined;
+    const rest = at >= 0 ? all.filter((_, index) => index !== at && index !== at + 1) : all;
     const times = Number(rest[1] || 1);
     if (!Number.isInteger(times) || times < 1) throw new Error(`key: "${rest[1]}" is no count`);
-    await key(rest[0], times, instance);
+    await key(rest[0], times, instance, expect);
   } else if (command === "eval") {
     const { instance, rest } = instanceOf(args);
     // undefined, which JSON has not, prints as null.

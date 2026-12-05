@@ -308,6 +308,20 @@ test("a running harness is driven from the command line", async (t) => {
       assert.match(typo.stderr, /Unknown remote key "Down"/);
     });
 
+    await t.test("Enter is only sent while what the caller names has focus", async () => {
+      await evaluate("window.codes.length = 0");
+      const blind = await run("key", "Enter");
+      assert.equal(blind.code, 1);
+      assert.match(blind.stderr, /needs --expect/);
+      const wrong = await run("key", "Enter", "--expect", "#no-such-button");
+      assert.equal(wrong.code, 1);
+      assert.match(wrong.stderr, /not sent/);
+      assert.deepEqual(await evaluate("window.codes"), []);
+      const right = await run("key", "Enter", "--expect", "body");
+      assert.equal(right.code, 0, right.stderr);
+      assert.deepEqual(await evaluate("window.codes"), [13]);
+    });
+
     await t.test("shot saves the screen at the TV's resolution", async () => {
       const named = await run("shot", path.join(home, "named.png"));
       assert.equal(named.stdout, `${path.join(home, "named.png")}\n`);
@@ -537,7 +551,7 @@ test("in a window the app runs in a TV-sized frame that keeps the TV's shape", a
     ]);
     // Keys typed in the window go to the app.
     await page.keyboard.press("Escape");
-    await run("key", "Enter");
+    await run("key", "Enter", "--expect", "#field");
     assert.deepEqual(await evaluate("window.codes"), [10009, 13]);
     // A screenshot is at the TV's resolution, and the window is scaled
     // back afterwards.
