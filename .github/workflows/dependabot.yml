@@ -1,0 +1,27 @@
+name: dependabot
+
+# Turns on GitHub's auto-merge for Dependabot's pull requests, so one approval by the owner merges
+# them once every required check passes and the branch is up to date. It approves nothing and
+# merges nothing by itself: the ruleset's review and checks still decide. It runs no code of the
+# pull request.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    name: auto-merge
+    # Dependabot's account by its number, which no one else can take.
+    if: github.event.pull_request.user.id == 49699333
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # the merge GitHub does later on approval
+      pull-requests: write # turning auto-merge on
+    steps:
+      - run: gh pr merge --auto --rebase "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ github.token }}
