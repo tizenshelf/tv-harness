@@ -33,7 +33,10 @@ figures; `tizen-5.5` runs at full speed.
 - Privileges from `config.xml`: without `filesystem.read`, the page's and the
   services' `tizen.filesystem` throws `SecurityError` ("Permission denied"),
   as the TV does.
-- No CORS, as for a TV app allowed to reach any origin.
+- The `<access>` rules from `config.xml`: the app reaches only the origins
+  they allow, as on the TV. No rule refuses every origin but the app's own,
+  `origin="*"` allows all, an origin allows its scheme, host and port, and
+  `subdomains="true"` the hosts under it. What they allow is not held to CORS.
 - The TV's `/home/owner`, kept with the profile. Web Services read and write
   `/home/owner/...` (and `/opt/usr/home/owner/...`) there. This includes the
   shared folder that apps use to pass files, and the app's private data

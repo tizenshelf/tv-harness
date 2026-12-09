@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -58,9 +59,13 @@ function tvHarness(...args) {
 
 // A running harness: its output lines, a wait for one of them, and a stop.
 function start(...args) {
+  return startApp(fixture, ...args);
+}
+
+function startApp(app, ...args) {
   const child = spawn(
     process.execPath,
-    [cli, "run", "--app", fixture, "--port", "0", "--cdp-port", "0", ...args],
+    [cli, "run", "--app", app, "--port", "0", "--cdp-port", "0", ...args],
     { env, cwd: home, stdio: ["ignore", "pipe", "pipe"] }
   );
   const lines = [];
@@ -658,6 +663,34 @@ test("a recording replays the internet's answers, the rest goes to the network",
   );
   assert.equal(missing.code, 1);
   assert.match(missing.stderr, /No recording "nope" for this profile/);
+});
+
+test("an app without <access> rules cannot reach its service or the internet", async () => {
+  const net = await internet();
+  const app = path.join(home, "no-access-app");
+  cpSync(fixture, app, { recursive: true });
+  const config = path.join(app, "config.xml");
+  writeFileSync(config, readFileSync(config, "utf8").replace(/\s*<access\b[^>]*>/, ""));
+  const harness = startApp(app, "--headless", "--instance", "closed");
+  const evaluate = async (expression) =>
+    JSON.parse((await tvHarness("eval", expression, "--instance", "closed")).stdout);
+  try {
+    await harness.ready;
+    await harness.line(/access rules: none$/);
+    await evaluate(
+      `new Promise((resolve) => tizen.application.launch("Example001.Worker", resolve))`
+    );
+    const port = /listening on (\d+)$/.exec(await harness.line(/\[Worker\] listening on/))[1];
+    const reach = (url) => evaluate(`fetch("${url}").then(() => "reached", () => "refused")`);
+    assert.equal(await reach(`http://127.0.0.1:${port}/ping`), "refused");
+    assert.equal(await reach(`${net.url}/data`), "refused");
+    await harness.line(new RegExp(`\\[access\\] http://127\\.0\\.0\\.1:${port} refused`));
+    // Its own files still load.
+    assert.equal(await evaluate(`fetch("config.xml").then((r) => r.status)`), 200);
+  } finally {
+    await harness.stop();
+    net.server.close();
+  }
 });
 
 test("the command line explains itself and refuses what it cannot run", async () => {

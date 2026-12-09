@@ -18,6 +18,7 @@ const CONFIG = `<?xml version="1.0" encoding="UTF-8"?>
   <tizen:application id="Example001.App" package="Example001" required_version="2.3"/>
   <content src="main.html"/>
   <tizen:privilege name="http://tizen.org/privilege/filesystem.read"/>
+  <access origin="https://api.example.invalid" subdomains="true"/>
   <tizen:service id="Example001.Worker" type="ui">
     <tizen:content src="services/worker.js"/>
   </tizen:service>
@@ -30,6 +31,7 @@ test("config.xml gives the ids, version, start page, privileges and services", (
     packageId: "Example001",
     start: "main.html",
     privileges: ["http://tizen.org/privilege/filesystem.read"],
+    access: [{ origin: "https://api.example.invalid", subdomains: true }],
     services: [{ id: "Example001.Worker", src: "services/worker.js" }]
   });
 });
@@ -69,6 +71,7 @@ test("a config.xml missing parts gives empty values, not an error", () => {
     packageId: "",
     start: "index.html",
     privileges: [],
+    access: [],
     services: [{ id: "Example001.Worker", src: "" }]
   });
 });

@@ -15,7 +15,8 @@ public issue for a vulnerability.
 tv-harness is a development tool. It runs the app you give it with a TV's
 freedoms, not a browser's:
 
-- The page runs without CORS, as a TV app allowed to reach any origin.
+- The page is not held to CORS for the origins its `<access>` rules allow,
+  as on a TV; an app with `origin="*"` reaches any origin.
 - The app's Web Services run as Node.js processes under your user, with
   `/home/owner` mapped to a folder of the profile.
 - `shot`, `key`, `eval` and `perf` drive the page over the Chrome DevTools

@@ -121,6 +121,42 @@ export async function devToolsPort(file, timeoutMs = 10000) {
   }
 }
 
+// The TV lets a web app reach only the origins its config.xml names in
+// <access> elements: none refuses all, "*" allows all, an origin allows its
+// scheme, host and port (none named is the scheme's default), and with
+// subdomains="true" its subdomains too. The app's own files always load.
+export function isAllowedByAccess(url, rules = [], appOrigin = "") {
+  const target = new URL(url);
+  if (!/^(https?|wss?):$/.test(target.protocol) || target.origin === appOrigin) return true;
+  return rules.some(({ origin, subdomains }) => {
+    if (origin === "*") return true;
+    let rule;
+    try {
+      rule = new URL(origin);
+    } catch {
+      return false;
+    }
+    if (rule.protocol !== target.protocol || rule.port !== target.port) return false;
+    return (
+      rule.hostname === target.hostname ||
+      (subdomains && target.hostname.endsWith(`.${rule.hostname}`))
+    );
+  });
+}
+
+async function holdToAccess(context, rules, appOrigin) {
+  // "*" refuses nothing; such an app's requests are not intercepted at all.
+  if (rules.some((rule) => rule.origin === "*")) return;
+  await context.route("**/*", (route) => {
+    const url = route.request().url();
+    if (isAllowedByAccess(url, rules, appOrigin)) return route.fallback();
+    const { origin } = new URL(url);
+    log(`[access] ${origin} refused: not in the app's <access> rules`);
+    return route.abort("accessdenied");
+  });
+  log(`access rules: ${rules.map((rule) => rule.origin).join(", ") || "none"}`);
+}
+
 // The app's network, recorded once and replayed, so two runs see the same
 // answers at the same speed and can be compared. Only the internet is
 // recorded: the app's own files and its Web Services stay live. A recording
@@ -291,7 +327,8 @@ export async function run(options) {
       )}`,
       `--remote-debugging-port=${options.cdpPort}`,
       "--autoplay-policy=no-user-gesture-required",
-      // A TV web app with <access origin="*"> is not held to CORS.
+      // A TV web app is not held to CORS for the origins its <access> rules
+      // allow; holdToAccess refuses the rest.
       "--disable-web-security",
       ...chromiumArgs(performance),
       `--app=${origin}/__harness/blank`
@@ -308,6 +345,8 @@ export async function run(options) {
     profile.readOnlyReadPaths,
     options.writes
   );
+  // Last registered, first to see each request.
+  await holdToAccess(context, app.access, origin);
   // A persistent context opens with its page.
   const [page] = context.pages();
   page.on("console", (message) => {
