@@ -466,6 +466,11 @@ test("a running harness is driven from the command line", async (t) => {
         "launched"
       );
       assert.equal(harness.lines.filter((line) => /\[Worker\] started$/.test(line)).length, 1);
+      // A test can ask which services run.
+      assert.deepEqual(
+        await evaluate(`fetch("/__harness/services", { method: "POST" }).then((r) => r.json())`),
+        { running: ["Example001.Worker"] }
+      );
       // The page reads what the service keeps in the app's private folder.
       assert.equal(
         await evaluate(`tizen.filesystem.openFile("wgt-private/token", "r").readString()`),

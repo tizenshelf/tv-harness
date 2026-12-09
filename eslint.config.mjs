@@ -16,8 +16,11 @@ export default [
   {
     // Runs inside the page, before the app.
     files: ["src/page/**/*.js"],
-    languageOptions: { sourceType: "script", globals: { ...globals.browser } },
-    // ES5 there: no optional catch binding, so an unused one is named _x.
+    languageOptions: { sourceType: "script", globals: { ...globals.browser } }
+  },
+  {
+    // ES5 in the page and on the TV's Node 4: no optional catch binding, so an unused one is _x.
+    files: ["src/page/**/*.js", "src/service-runner.cjs"],
     rules: { "no-unused-vars": ["error", { caughtErrorsIgnorePattern: "^_" }] }
   },
   {

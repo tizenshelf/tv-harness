@@ -152,19 +152,32 @@
     this.data = data || [];
   }
 
-  function launchService(appId, success, failure) {
+  // As the TV: success once the service is asked, then its reply (if the
+  // caller wants one), no sooner than the TV hands it over.
+  function launchService(appId, success, failure, data, reply) {
     if (app.services.indexOf(appId) < 0) {
       later(failure, webApiError("NotFoundError", "No application " + appId));
       return;
     }
-    control("service-start", { id: appId }).then(
-      function () {
+    control("service-start", { id: appId, data: data || [] }).then(
+      function (started) {
         later(success);
+        if (!reply) return;
+        control("service-reply", { request: started.request }).then(function (answer) {
+          if (answer.data) later(reply.onsuccess, answer.data);
+          else later(reply.onfailure);
+        });
       },
       function (error) {
         later(failure, webApiError("UnknownError", String(error)));
       }
     );
+  }
+
+  // Without filesystem.read in its config.xml, the TV refuses an app every file.
+  function mayRead() {
+    if (app.privileges.indexOf("http://tizen.org/privilege/filesystem.read") < 0)
+      throw webApiError("SecurityError", "Permission denied");
   }
 
   var currentApplication = {
@@ -205,8 +218,8 @@
       launch: function (appId, success, failure) {
         launchService(appId, success, failure);
       },
-      launchAppControl: function (appControl, appId, success, failure) {
-        launchService(appId, success, failure);
+      launchAppControl: function (appControl, appId, success, failure, reply) {
+        launchService(appId, success, failure, appControl && appControl.data, reply);
       },
       getAppInfo: function (appId) {
         return appId && appId !== app.appId ? null : currentApplication.appInfo;
@@ -235,6 +248,7 @@
     // Services write it.
     filesystem: {
       openFile: function (location, mode) {
+        mayRead();
         if (mode !== "r") throw webApiError("NotSupportedError", "The harness only reads files");
         var text = readPrivate(location);
         if (text == null) throw webApiError("NotFoundError", "No file " + location);
@@ -246,6 +260,7 @@
         };
       },
       resolve: function (location, success, error) {
+        mayRead();
         var text = readPrivate(location);
         if (text == null) {
           later(error, webApiError("NotFoundError", "No file " + location));

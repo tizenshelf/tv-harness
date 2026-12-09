@@ -23,7 +23,16 @@ figures; `tizen-5.5` runs at full speed.
   layer.
 - Remote control key codes.
 - Web Services from `config.xml`. They start when the app launches them, on
-  the Node.js version of the TV (through Volta, when it is installed).
+  the Node.js version of the TV (through Volta, when it is installed). Each
+  app control reaches the service's `onRequest`; its `replyResult` reaches the
+  page 2 s after the request when the request started the service, 1 s when it
+  already ran, as on the TV. `TV_HARNESS_SERVICE_REPLY_MS` sets other times
+  (`cold,warm`, or one number; `0` for none). A service runs until it calls
+  `exit()` or the harness stops; `POST /__harness/services` lists the ones
+  that run.
+- Privileges from `config.xml`: without `filesystem.read`, the page's and the
+  services' `tizen.filesystem` throws `SecurityError` ("Permission denied"),
+  as the TV does.
 - No CORS, as for a TV app allowed to reach any origin.
 - The TV's `/home/owner`, kept with the profile. Web Services read and write
   `/home/owner/...` (and `/opt/usr/home/owner/...`) there. This includes the

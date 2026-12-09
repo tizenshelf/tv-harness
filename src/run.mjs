@@ -37,6 +37,7 @@ export function tvScript(profile, app, control) {
       appId: app.appId,
       packageId: app.packageId,
       version: app.version,
+      privileges: app.privileges,
       services: app.services.map((service) => service.id)
     },
     control
@@ -218,13 +219,19 @@ export async function run(options) {
     profile,
     log,
     fullSpeed: options.fullSpeed,
-    ownerHome: home
+    ownerHome: home,
+    serviceReplyMs: options.serviceReplyMs
   });
   const server = createServer({
     app,
     screen: profile.viewport,
     onControl(action, body) {
-      if (action === "service-start") return { started: services.start(body.id) };
+      if (action === "service-start") {
+        const started = services.request(body.id, body.data);
+        return started ? { started: true, request: started.request } : { started: false };
+      }
+      if (action === "service-reply") return services.reply(body.request);
+      if (action === "services") return { running: services.list() };
       if (action === "file-read") return { text: readPrivateText(home, app.packageId, body.path) };
       if (action === "app-exit") log("app exited");
       if (action === "app-hide") log("app hidden");
