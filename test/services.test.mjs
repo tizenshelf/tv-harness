@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { ensureAppDataDir, ownerHome, privateFile, readPrivateText } from "../src/owner-home.mjs";
-import { createServices } from "../src/services.mjs";
+import { createServices, replyDelay } from "../src/services.mjs";
 
 const runner = fileURLToPath(new URL("../src/service-runner.cjs", import.meta.url));
 const dir = mkdtempSync(path.join(os.tmpdir(), "tv-harness-services-"));
@@ -29,6 +29,20 @@ test("a service runs as CommonJS even inside an ES module project", () => {
   });
   assert.equal(run.stderr, "");
   assert.equal(run.stdout, "started with lib\n");
+});
+
+test("a service run on its own replies to no one, and does not fail for it", () => {
+  const service = path.join(dir, "alone.js");
+  writeFileSync(
+    service,
+    `module.exports.onStart = function () {
+      tizen.application.getCurrentApplication().getRequestedAppControl().replyResult();
+      console.log("still here");
+    };`
+  );
+  const run = spawnSync(process.execPath, [runner, service], { encoding: "utf8" });
+  assert.equal(run.stderr, "");
+  assert.equal(run.stdout, "still here\n");
 });
 
 test("a service reaches the TV's /home/owner through any file call", () => {
@@ -142,4 +156,114 @@ test("a service stopped while it is still starting is stopped with its onStop", 
   const [code] = await once(child, "close");
   assert.equal(code, 0);
   assert.equal(output, "up\ndown\n");
+});
+
+// A service that answers each request with the command it was given and the
+// private folder it may have, and exits when told to.
+function answeringService(name) {
+  writeFileSync(
+    path.join(dir, `${name}.js`),
+    `module.exports.onRequest = function () {
+      var request = tizen.application.getCurrentApplication().getRequestedAppControl();
+      var cmd = request.appControl.data[0].value[0];
+      var reply = function (value) {
+        request.replyResult([new tizen.ApplicationControlData("answer", [cmd, value])]);
+      };
+      if (cmd === "exit") return tizen.application.getCurrentApplication().exit();
+      if (cmd === "silent") return;
+      if (cmd === "refuse") return request.replyFailure();
+      if (cmd === "twice") {
+        reply(new tizen.ApplicationControl("op").operation);
+        return reply("again");
+      }
+      try {
+        tizen.filesystem.resolve(
+          cmd === "documents" ? "documents" : "wgt-private",
+          function (dir) { reply(dir.toURI()); },
+          function (error) { reply(error.name); }
+        );
+      } catch (error) {
+        reply(error.name + ": " + error.message);
+      }
+    };
+    module.exports.onExit = function () {
+      console.log("exits");
+    };`
+  );
+}
+
+function servicesFor(name, { app, ...options } = {}) {
+  return createServices({
+    app: {
+      dir,
+      packageId: "Example001",
+      services: [{ id: `Example001.${name}`, src: `${name}.js` }],
+      ...app
+    },
+    profile: {},
+    log: () => {},
+    ...options
+  });
+}
+
+const ask = async (services, id, cmd) => {
+  const started = Date.now();
+  const { reply } = services.request(id, [{ key: "cmd", value: [cmd] }]);
+  const answer = await reply;
+  return { answer: answer.data?.[0].value ?? answer, ms: Date.now() - started };
+};
+
+test("a service's reply comes as late as on the TV: later on its first start", async (t) => {
+  answeringService("Replier");
+  const services = servicesFor("Replier", { serviceReplyMs: { cold: 600, warm: 300 } });
+  t.after(() => services.stopAll());
+  const cold = await ask(services, "Example001.Replier", "start");
+  assert.deepEqual(cold.answer, ["start", "SecurityError: Permission denied"]);
+  assert.ok(cold.ms >= 600, `cold ${cold.ms} ms`);
+  const warm = await ask(services, "Example001.Replier", "notice");
+  assert.equal(warm.answer[0], "notice");
+  assert.ok(warm.ms >= 300 && warm.ms < 600, `warm ${warm.ms} ms`);
+});
+
+test("a service with filesystem.read resolves its private folder at the TV's path", async (t) => {
+  answeringService("Reader");
+  const services = servicesFor("Reader", {
+    serviceReplyMs: 0,
+    app: { privileges: ["http://tizen.org/privilege/filesystem.read"] }
+  });
+  t.after(() => services.stopAll());
+  const { answer } = await ask(services, "Example001.Reader", "start");
+  assert.deepEqual(answer, ["start", "file:///opt/usr/home/owner/apps_rw/Example001/data"]);
+  // A root the harness does not keep is not found; a refusal and a second reply are the TV's.
+  const other = await ask(services, "Example001.Reader", "documents");
+  assert.deepEqual(other.answer, ["documents", "NotFoundError"]);
+  assert.deepEqual((await ask(services, "Example001.Reader", "refuse")).answer, { failure: true });
+  assert.deepEqual((await ask(services, "Example001.Reader", "twice")).answer, ["twice", "op"]);
+});
+
+test("a service runs, with nothing to do, until it exits; then it is gone", async () => {
+  answeringService("Idler");
+  const services = servicesFor("Idler", { serviceReplyMs: 0 });
+  assert.deepEqual(services.list(), []);
+  await ask(services, "Example001.Idler", "start");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual(services.list(), ["Example001.Idler"]);
+  // What it never answers, and what is pending as it goes, fails.
+  const silent = services.request("Example001.Idler", [{ key: "cmd", value: ["silent"] }]);
+  const exit = await ask(services, "Example001.Idler", "exit");
+  assert.deepEqual(exit.answer, { failure: true });
+  assert.deepEqual(await silent.reply, { failure: true });
+  assert.deepEqual(services.list(), []);
+  assert.deepEqual(await services.reply(99), { failure: true });
+  assert.equal(services.request("Example001.Other"), false);
+});
+
+test("the reply delay is the TV's unless a run sets it", () => {
+  assert.deepEqual(replyDelay(undefined), { cold: 2000, warm: 1000 });
+  assert.deepEqual(replyDelay(""), { cold: 2000, warm: 1000 });
+  assert.deepEqual(replyDelay("0"), { cold: 0, warm: 0 });
+  assert.deepEqual(replyDelay("1900,1000"), { cold: 1900, warm: 1000 });
+  assert.deepEqual(replyDelay(0), { cold: 0, warm: 0 });
+  assert.deepEqual(replyDelay({ cold: 5, warm: 1 }), { cold: 5, warm: 1 });
+  assert.throws(() => replyDelay("soon"), /Bad service reply delay: soon/);
 });

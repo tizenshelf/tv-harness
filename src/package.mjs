@@ -25,6 +25,9 @@ export function readConfig(xml) {
     appId: attribute(application, "id"),
     packageId: attribute(application, "package"),
     start: attribute(content, "src") || "index.html",
+    privileges: [...xml.matchAll(/<tizen:privilege\b[^>]*>/g)].map(([element]) =>
+      attribute(element, "name")
+    ),
     services
   };
 }

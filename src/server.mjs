@@ -101,9 +101,13 @@ export function createServer({ app, screen, onControl }) {
         } catch {
           return badRequest(response);
         }
-        const answer = onControl(url.pathname.slice("/__harness/".length), parsed);
-        response.writeHead(200, { "Content-Type": "application/json" });
-        response.end(JSON.stringify(answer ?? {}));
+        // An answer may take a while (a service's reply).
+        Promise.resolve(onControl(url.pathname.slice("/__harness/".length), parsed)).then(
+          (answer) => {
+            response.writeHead(200, { "Content-Type": "application/json" });
+            response.end(JSON.stringify(answer ?? {}));
+          }
+        );
       });
       return;
     }

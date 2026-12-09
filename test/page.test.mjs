@@ -12,12 +12,16 @@ import { launch } from "./browser.mjs";
 const app = openApp(fileURLToPath(new URL("fixtures/app", import.meta.url)));
 const calls = [];
 const files = {};
+let requests = 0;
 const server = createServer({
   app,
   screen: { width: 1920, height: 1080 },
   onControl(action, body) {
     calls.push({ action, body });
     if (action === "file-read") return { text: files[body.path] };
+    if (action === "service-start") return { started: true, request: ++requests };
+    if (action === "service-reply")
+      return body.request === 1 ? { data: [{ key: "answer", value: ["fresh"] }] } : {};
     return {};
   }
 });
@@ -277,8 +281,44 @@ test("launching the app's service starts it through the harness", async () => {
   });
   assert.deepEqual(seen, ["started", "started", "NotFoundError"]);
   assert.deepEqual(calls, [
-    { action: "service-start", body: { id: "Example001.Worker" } },
-    { action: "service-start", body: { id: "Example001.Worker" } }
+    { action: "service-start", body: { id: "Example001.Worker", data: [] } },
+    { action: "service-start", body: { id: "Example001.Worker", data: [] } }
+  ]);
+});
+
+test("a service's reply reaches the page that asked for one", async () => {
+  const tab = await tv();
+  calls.length = 0;
+  requests = 0;
+  const seen = await tab.evaluate(async () => {
+    const control = new tizen.ApplicationControl(
+      "http://tizen.org/appcontrol/operation/service",
+      null,
+      null,
+      null,
+      [new tizen.ApplicationControlData("cmd", ["start"])]
+    );
+    const ask = () =>
+      new Promise((resolve) =>
+        tizen.application.launchAppControl(control, "Example001.Worker", null, null, {
+          onsuccess: (data) => resolve(data),
+          onfailure: () => resolve("failed")
+        })
+      );
+    return [await ask(), await ask()];
+  });
+  assert.deepEqual(seen, [[{ key: "answer", value: ["fresh"] }], "failed"]);
+  assert.deepEqual(calls, [
+    {
+      action: "service-start",
+      body: { id: "Example001.Worker", data: [{ key: "cmd", value: ["start"] }] }
+    },
+    { action: "service-reply", body: { request: 1 } },
+    {
+      action: "service-start",
+      body: { id: "Example001.Worker", data: [{ key: "cmd", value: ["start"] }] }
+    },
+    { action: "service-reply", body: { request: 2 } }
   ]);
 });
 
@@ -325,6 +365,29 @@ test("files the app's services wrote are read from its private folder", async ()
       })
   );
   assert.deepEqual(seen, { opened: "secret", resolved: "secret" });
+});
+
+test("an app without filesystem.read is refused every file, as on the TV", async () => {
+  const tab = await browser.newPage();
+  await tab.addInitScript({
+    content: tvScript(loadProfile("tizen-9"), { ...app, privileges: [] }, `${origin}/__harness`)
+  });
+  await tab.goto(`${origin}/index.html`);
+  const seen = await tab.evaluate(() =>
+    [
+      () => tizen.filesystem.openFile("wgt-private/token", "r"),
+      () => tizen.filesystem.resolve("wgt-private", () => {}),
+      () => tizen.filesystem.resolve("documents", () => {})
+    ].map((call) => {
+      try {
+        call();
+        return "allowed";
+      } catch (error) {
+        return `${error.name}: ${error.message}`;
+      }
+    })
+  );
+  assert.deepEqual(seen, Array(3).fill("SecurityError: Permission denied"));
 });
 
 test("without the harness to answer, no private file is found", async () => {
