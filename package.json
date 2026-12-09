@@ -26,7 +26,7 @@
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0",
     "@eslint/js": "^10.0.1",
-    "c8": "9.1.0",
+    "c8": "^12.0.0",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
     "globals": "^17.15.0",
@@ -35,5 +35,11 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tizenshelf/tv-harness.git"
+  },
+  "overrides": {
+    "test-exclude": {
+      "glob": "^14.0.9",
+      "minimatch": "^11.0.10"
+    }
   }
 }
