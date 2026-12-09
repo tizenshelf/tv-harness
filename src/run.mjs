@@ -108,6 +108,19 @@ async function keepHostsReadOnly(context, hosts = [], readPaths = [], allowWrite
   log(`read-only hosts: ${hosts.length}, read paths: ${readPaths.length}`);
 }
 
+// The DevTools port Chromium picked for port 0. It writes the file once its
+// DevTools server listens, which can be after Playwright's own connection is
+// up, so the file is waited for, within a bound.
+export async function devToolsPort(file, timeoutMs = 10000) {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const port = existsSync(file) ? Number(readFileSync(file, "utf8").split("\n")[0]) : 0;
+    if (port > 0) return port;
+    if (Date.now() > until) throw new Error(`Chromium wrote no DevTools port to ${file}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 // The app's network, recorded once and replayed, so two runs see the same
 // answers at the same speed and can be compared. Only the internet is
 // recorded: the app's own files and its Web Services stay live. A recording
@@ -286,7 +299,7 @@ export async function run(options) {
   });
   // A fixed port is the port; Chromium may not write the file at all, for example
   // under a wrapper that starts it in another scope. Only port 0 needs the file.
-  const cdpPort = options.cdpPort || Number(readFileSync(portFile, "utf8").split("\n")[0]);
+  const cdpPort = options.cdpPort || (await devToolsPort(portFile));
   await context.addInitScript({ content: tvScript(profile, app, `${origin}/__harness`) });
   const recording = await routeRecording(context, profile, options);
   await keepHostsReadOnly(

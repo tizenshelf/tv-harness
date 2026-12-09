@@ -71,6 +71,21 @@ test("writes to a read-only host are refused, reads pass", async () => {
   );
 });
 
+test("the DevTools port is read once Chromium wrote it, within a bound", async () => {
+  const { devToolsPort } = await import("../src/run.mjs");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "tv-harness-port-"));
+  const file = path.join(dir, "DevToolsActivePort");
+  try {
+    // Written after the read began, and first empty, as Chromium may leave it.
+    setTimeout(() => writeFileSync(file, ""), 100);
+    setTimeout(() => writeFileSync(file, "45123\n/devtools/browser/x\n"), 250);
+    assert.equal(await devToolsPort(file), 45123);
+    await assert.rejects(devToolsPort(path.join(dir, "never"), 200), /wrote no DevTools port/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("each instance has its own session file", async () => {
   const { sessionFile } = await import("../src/run.mjs");
   assert.match(sessionFile(), /session\.json$/);
