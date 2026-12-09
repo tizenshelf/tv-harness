@@ -86,6 +86,41 @@ test("the DevTools port is read once Chromium wrote it, within a bound", async (
   }
 });
 
+test("an app reaches only what its <access> rules allow", async () => {
+  const { isAllowedByAccess } = await import("../src/run.mjs");
+  const app = "http://127.0.0.1:4000";
+  const allowed = (url, rules) => isAllowedByAccess(url, rules, app);
+  // No rule: every other origin is refused; the app's own files and data: load.
+  assert.equal(allowed("http://127.0.0.1:2790/health", []), false);
+  assert.equal(allowed("https://example.invalid/x", []), false);
+  assert.equal(allowed(`${app}/index.html`, []), true);
+  assert.equal(allowed("data:text/plain,x", []), true);
+  // "*": everything.
+  const all = [{ origin: "*", subdomains: true }];
+  assert.equal(allowed("http://127.0.0.1:2790/health", all), true);
+  assert.equal(allowed("wss://example.invalid/x", all), true);
+  // An origin: its scheme, host and port; no port is the scheme's default.
+  const api = [{ origin: "https://api.example.invalid", subdomains: false }];
+  assert.equal(allowed("https://api.example.invalid/v1", api), true);
+  assert.equal(allowed("https://api.example.invalid:443/v1", api), true);
+  assert.equal(allowed("https://api.example.invalid:8443/v1", api), false);
+  assert.equal(allowed("http://api.example.invalid/v1", api), false);
+  assert.equal(allowed("https://cdn.api.example.invalid/v1", api), false);
+  assert.equal(allowed("https://notapi.example.invalid/v1", api), false);
+  const service = [{ origin: "http://127.0.0.1:2790", subdomains: false }];
+  assert.equal(allowed("http://127.0.0.1:2790/health", service), true);
+  assert.equal(allowed("http://127.0.0.1:2791/health", service), false);
+  // subdomains="true" adds the hosts under it.
+  const tree = [{ origin: "https://example.invalid", subdomains: true }];
+  assert.equal(allowed("https://cdn.example.invalid/x", tree), true);
+  assert.equal(allowed("https://badexample.invalid/x", tree), false);
+  // A rule that is no origin allows nothing.
+  assert.equal(
+    allowed("https://example.invalid/x", [{ origin: "example", subdomains: true }]),
+    false
+  );
+});
+
 test("each instance has its own session file", async () => {
   const { sessionFile } = await import("../src/run.mjs");
   assert.match(sessionFile(), /session\.json$/);

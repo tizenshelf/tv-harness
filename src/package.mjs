@@ -28,6 +28,10 @@ export function readConfig(xml) {
     privileges: [...xml.matchAll(/<tizen:privilege\b[^>]*>/g)].map(([element]) =>
       attribute(element, "name")
     ),
+    access: [...xml.matchAll(/<access\b[^>]*>/g)].map(([element]) => ({
+      origin: attribute(element, "origin"),
+      subdomains: attribute(element, "subdomains") === "true"
+    })),
     services
   };
 }
