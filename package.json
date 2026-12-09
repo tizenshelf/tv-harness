@@ -20,16 +20,16 @@
     "check": "npm run format:check && npm run lint && npm run coverage"
   },
   "dependencies": {
-    "playwright-core": "1.65.1"
+    "playwright-core": "1.65.2"
   },
   "devDependencies": {
-    "@commitlint/cli": "21.2.4",
-    "@commitlint/config-conventional": "21.2.4",
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
     "@eslint/js": "^10.0.1",
     "c8": "9.1.0",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
-    "globals": "^17.14.0",
+    "globals": "^17.15.0",
     "prettier": "^3.10.1"
   },
   "repository": {
