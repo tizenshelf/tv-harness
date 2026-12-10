@@ -1,11 +1,15 @@
 name: ci
 
-# The gate of every change: on each pull request and each push to main. Its `required` job is the
-# check the main ruleset asks for.
+# The check of every change: on each pull request and each push to main, and every week, when the
+# tests also run on Node 22. Its `required` job is the check the main ruleset asks for.
+# When it is red: open the failed job. Reproduce with npm ci, then npm run lint and npm test.
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "41 3 * * 0"
+  workflow_dispatch:
 
 # Read the code, nothing else; jobs that need more say so.
 permissions:
@@ -103,10 +107,11 @@ jobs:
         run: npm run coverage
       - run: npm audit --omit=dev --audit-level=moderate
 
-  # The same tests on Node 22, the other Node the harness is held to, without coverage: on a runner
-  # of its own, beside check.
+  # The same tests on Node 22, the other Node the harness is held to, once a week: no change has
+  # failed on Node 22 alone.
   node22:
     name: node22
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -114,35 +119,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
-      # (as in check: text alone needs no tests)
-      - id: paths
-        name: paths
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT" != pull_request ] || git diff --name-only HEAD^1 HEAD | grep -Evq '\.md$|^docs/'; then echo "code=true" >> "$GITHUB_OUTPUT"; fi
-          cat "$GITHUB_OUTPUT"
-      - if: steps.paths.outputs.code == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
-      - if: steps.paths.outputs.code == 'true'
-        run: npm ci --ignore-scripts
-      - if: steps.paths.outputs.code == 'true'
-        id: playwright
+      - run: npm ci --ignore-scripts
+      - id: playwright
         run: echo "version=$(jq -r '.packages["node_modules/playwright-core"].version' package-lock.json)" >> "$GITHUB_OUTPUT"
-      - if: steps.paths.outputs.code == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - if: steps.paths.outputs.code == 'true'
-        run: npx playwright-core install --with-deps chromium
-      - if: steps.paths.outputs.code == 'true'
-        name: tests on Node 22
+      - run: npx playwright-core install --with-deps chromium
+      - name: tests on Node 22
         run: npm test
 
   # The one check the main ruleset requires from this workflow: it fails when any job above failed
