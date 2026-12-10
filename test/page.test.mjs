@@ -485,6 +485,26 @@ test("a profile without hardware figures leaves the laptop's", async () => {
   );
 });
 
+test("an older TV's profile takes away the APIs its browser lacks", async () => {
+  const old = await tv(loadProfile("tizen-3.0"));
+  const has = (tab) =>
+    tab.evaluate(() => [
+      typeof Object.values,
+      typeof "".padStart,
+      typeof window.createImageBitmap,
+      typeof Object.keys,
+      typeof tizen
+    ]);
+  assert.deepEqual(await has(old), ["undefined", "undefined", "undefined", "function", "object"]);
+  assert.deepEqual(await has(await tv()), [
+    "function",
+    "function",
+    "function",
+    "function",
+    "object"
+  ]);
+});
+
 test("a profile sets only the hardware figures it names", async () => {
   const plain = await browser.newPage();
   await plain.goto(`${origin}/index.html`);

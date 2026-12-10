@@ -704,7 +704,8 @@ test("the command line explains itself and refuses what it cannot run", async ()
   // Built-in and private ones, sorted.
   const names = listed.stdout.trim().split("\n");
   assert.deepEqual(names, [...names].sort());
-  for (const name of ["test-tv", "tizen-5.5", "tizen-9"]) assert.ok(names.includes(name), name);
+  for (const name of ["test-tv", "tizen-3.0", "tizen-5.5", "tizen-9"])
+    assert.ok(names.includes(name), name);
   const noApp = await tvHarness("run");
   assert.equal(noApp.code, 1);
   assert.equal(noApp.stderr, "run needs --app <wgt|dir>\n");

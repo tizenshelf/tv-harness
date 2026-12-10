@@ -26,6 +26,16 @@
     });
   }
 
+  // An older TV's browser lacks newer APIs. The profile names them ("Object.values",
+  // "String.prototype.padStart", a global as "createImageBitmap") and they are taken away before
+  // the app runs, so a page that leans on one fails here as it does on that TV.
+  (profile.missing || []).forEach(function (name) {
+    var parts = name.split(".");
+    var owner = window;
+    for (var i = 0; i < parts.length - 1 && owner; i += 1) owner = owner[parts[i]];
+    if (owner) delete owner[parts[parts.length - 1]];
+  });
+
   function control(action, body) {
     return fetch(harness.control + "/" + action, {
       method: "POST",
