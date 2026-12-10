@@ -1,5 +1,7 @@
 name: scorecard
 
+# OpenSSF Scorecard: on each push to main and every week; results go to code scanning and the
+# public Scorecard API. Kept in this repository: the API checks the workflow file that ran it.
 on:
   push:
     branches: [main]

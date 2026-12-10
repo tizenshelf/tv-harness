@@ -1,5 +1,7 @@
 name: ci
 
+# The gate of every change: on each pull request and each push to main. Its `required` job is the
+# check the main ruleset asks for.
 on:
   push:
     branches: [main]
