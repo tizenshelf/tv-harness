@@ -1,5 +1,7 @@
 name: commits
 
+# Commit subjects (commitlint): on each pull request and each push to main. Its `commitlint` job
+# is a required check.
 on:
   push:
     branches: [main]
