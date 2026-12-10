@@ -1,8 +1,15 @@
 # tv-harness
 
-[![CI](https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/ci.yml?branch=main&label=CI)](https://github.com/tizenshelf/tv-harness/actions/workflows/ci.yml)
-
 ![The Settings screen of the TizenShelf store on a TV, rendered by the harness's Chromium at the TV's 1920x1080.](https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/hero.jpg)
+
+Run and measure a Samsung Tizen TV web app on a laptop, the way a given TV
+runs it.
+
+[![CI](https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/ci.yml?branch=main&label=CI)](https://github.com/tizenshelf/tv-harness/actions/workflows/ci.yml)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/codeql.yml?branch=main&label=CodeQL)](https://github.com/tizenshelf/tv-harness/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/tizenshelf/tv-harness?label=OpenSSF%20Scorecard)](https://scorecard.dev/viewer/?uri=github.com/tizenshelf/tv-harness)
+[![Licence: MIT](https://img.shields.io/github/license/tizenshelf/tv-harness?label=licence)](LICENSE)
+[![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-informational)](https://www.conventionalcommits.org/en/v1.0.0/)
 
 tv-harness opens a Samsung TV web app (a `.wgt` file or an unpacked folder) in
 Chromium on a laptop, the way a given TV runs it: the TV's user agent, a
