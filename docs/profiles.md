@@ -9,9 +9,18 @@ A profile describes one TV: its browser, its APIs, its speed. Pick one with
 | ----------- | -------------------------- | ------------ | --------------------- |
 | `tizen-9`   | Tizen 9.0 TV               | Chromium 120 | 18.18.2               |
 | `tizen-5.5` | Samsung 2020 TV, Tizen 5.5 | Chromium 69  | 4.4.3                 |
+| `tizen-3.0` | Samsung 2017 TV, Tizen 3.0 | Chromium 47  | 4.4.3                 |
 
 They live in [`profiles/`](../profiles). Only `tizen-9` has performance
-figures; `tizen-5.5` runs at full speed.
+figures; `tizen-5.5` and `tizen-3.0` run at full speed.
+
+The harness runs one modern Chromium for every profile. A profile's `missing`
+list names the APIs its TV's browser lacks (`Object.values`,
+`String.prototype.padStart`, a global as `createImageBitmap`); they are
+removed before the app's scripts run, so a page that needs one fails as on
+that TV. `tizen-3.0` lists what Chromium 47 does not have. Syntax and CSS are
+not emulated: a newer syntax still runs. `globalThis` and `Object.entries`
+stay, as the browser driver needs them in the page.
 
 ## What a profile emulates
 
