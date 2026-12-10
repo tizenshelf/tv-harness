@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # One job for everything: each part takes seconds, and a job waits minutes for a runner. Both
-  # Nodes share one install (no dependency builds anything native).
+  # Everything but the tests on Node 22: the static checks, and the tests under coverage and its
+  # floors on Node 24.
   check:
     name: check
     runs-on: ubuntu-latest
@@ -100,26 +100,65 @@ jobs:
         name: coverage on Node 24
         run: npm run coverage
       - run: npm audit --omit=dev --audit-level=moderate
+
+  # The same tests on Node 22, the other Node the harness is held to, without coverage: on a runner
+  # of its own, beside check.
+  node22:
+    name: node22
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # (as in check: text alone needs no tests)
+      - id: paths
+        name: paths
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != pull_request ] || git diff --name-only HEAD^1 HEAD | grep -Evq '\.md$|^docs/'; then echo "code=true" >> "$GITHUB_OUTPUT"; fi
+          cat "$GITHUB_OUTPUT"
       - if: steps.paths.outputs.code == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          cache: npm
       - if: steps.paths.outputs.code == 'true'
-        name: coverage on Node 22
-        run: npm run coverage
+        run: npm ci --ignore-scripts
+      - if: steps.paths.outputs.code == 'true'
+        id: playwright
+        run: echo "version=$(jq -r '.packages["node_modules/playwright-core"].version' package-lock.json)" >> "$GITHUB_OUTPUT"
+      - if: steps.paths.outputs.code == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.paths.outputs.code == 'true'
+        run: npx playwright-core install --with-deps chromium
+      - if: steps.paths.outputs.code == 'true'
+        name: tests on Node 22
+        run: npm test
 
   # The one check the main ruleset requires from this workflow: it fails when any job above failed
   # or was cancelled.
   required:
     name: required
-    needs: [check]
+    needs: [check, node22]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+      - name: required
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "$RESULTS"
-          case " $RESULTS " in *" failure "* | *" cancelled "*) exit 1 ;; esac
+          bad=$(jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | "- \(.key): \(.value.result)"' <<< "$NEEDS")
+          [ -z "$bad" ] && exit 0
+          { echo "### Not passed"; echo; echo "$bad"; echo; echo "Open the job above for its first error."; } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Not passed: $(tr '\n' ' ' <<< "$bad")"
+          exit 1
