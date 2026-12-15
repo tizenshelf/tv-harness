@@ -173,3 +173,20 @@ page's main thread starves and key times double. So `browserCpuPercent`
 stays at 120. At these settings, frame pacing under heavy painting (the benchmark's
 blurred shadows) is milder than on the TV. The TV also collects garbage more
 often.
+
+### What the calibration does not cover
+
+These limits were measured on 14 December 2026, with traces of the
+TizenShelf store on the same TV and in the harness:
+
+- The slowdown slows only the page's main thread. Raster, image decode and
+  the compositor's draw run at the laptop's speed. On Home the draw takes
+  2 to 3 ms per frame in the harness and 17 ms on the TV. A change that adds
+  drawing work can look smooth in the harness and drop frames on the TV.
+- Where the harness's draw is long, its size comes from the software
+  renderer, not from the TV's graphics chip. On one screen with many cards,
+  15 % of the frames were late in the harness and 2 to 4 % on the TV.
+- `cpuSlowdown` is a fixed factor, tuned on one laptop. On a faster or slower
+  machine, or under load, the page runs faster or slower than the TV. A
+  tool that compares timings across machines must scale the factor itself:
+  time a fixed reference workload, and divide.
