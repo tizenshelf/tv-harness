@@ -125,8 +125,9 @@ same time.
 
 ## Profiles
 
-Two profiles are built in: `tizen-9` (Tizen 9.0, Chromium 120) and
-`tizen-5.5` (Tizen 5.5, a 2020 TV, Chromium 69). A private profile outside
+Three profiles are built in: `tizen-9` (Tizen 9.0, a 2025 TV, Chromium 120),
+`tizen-5.5` (Tizen 5.5, a 2020 TV, Chromium 69) and `tizen-3.0` (Tizen 3.0,
+a 2017 TV, Chromium 47). A private profile outside
 the repository can extend one. It can add an app's saved storage, its own browser build and
 read-only account hosts. [docs/profiles.md](docs/profiles.md) explains how
 the harness emulates each part, and the speed knobs. It also shows how
