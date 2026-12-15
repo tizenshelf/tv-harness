@@ -51,6 +51,11 @@ stay, as the browser driver needs them in the page.
   shared folder that apps use to pass files, and the app's private data
   folder. The page reads that folder as `tizen.filesystem`'s `wgt-private`
   (read-only).
+- Other apps on the TV: a profile's `installed` list names their app IDs
+  (`"installed": ["TizenShelf.App"]`). Launching one succeeds, the harness
+  logs `<id> in front`, and the page goes to the background:
+  `document.hidden` becomes true and `visibilitychange` fires, as on the TV.
+  The other app itself does not run.
 
 Not emulated yet:
 
