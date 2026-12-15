@@ -322,6 +322,28 @@ test("a service's reply reaches the page that asked for one", async () => {
   ]);
 });
 
+test("launching another app the TV has puts the page behind it", async () => {
+  const tab = await tv({ ...loadProfile("tizen-9"), installed: ["Other001.App"] });
+  calls.length = 0;
+  const seen = await tab.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const order = [];
+        document.addEventListener("visibilitychange", () => {
+          order.push(document.visibilityState);
+          resolve(order);
+        });
+        tizen.application.launch(
+          "Other001.App",
+          () => order.push("started"),
+          (error) => resolve(error.name)
+        );
+      })
+  );
+  assert.deepEqual(seen, ["started", "hidden"]);
+  assert.deepEqual(calls, [{ action: "app-launch", body: { id: "Other001.App" } }]);
+});
+
 test("a service launch the harness cannot answer fails as on the TV", async () => {
   const tab = await tv();
   await tab.route("**/__harness/service-start", (route) => route.abort());

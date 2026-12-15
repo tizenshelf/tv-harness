@@ -162,9 +162,25 @@
     this.data = data || [];
   }
 
+  // As the TV: another app the TV has (the profile's "installed") comes to
+  // the front, and this page goes to the background behind it.
+  function launchInstalled(appId, success) {
+    control("app-launch", { id: appId });
+    later(success);
+    later(function () {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  }
+
   // As the TV: success once the service is asked, then its reply (if the
   // caller wants one), no sooner than the TV hands it over.
-  function launchService(appId, success, failure, data, reply) {
+  function launchApp(appId, success, failure, data, reply) {
+    if ((profile.installed || []).indexOf(appId) >= 0) {
+      launchInstalled(appId, success);
+      return;
+    }
     if (app.services.indexOf(appId) < 0) {
       later(failure, webApiError("NotFoundError", "No application " + appId));
       return;
@@ -226,10 +242,10 @@
         return currentApplication;
       },
       launch: function (appId, success, failure) {
-        launchService(appId, success, failure);
+        launchApp(appId, success, failure);
       },
       launchAppControl: function (appControl, appId, success, failure, reply) {
-        launchService(appId, success, failure, appControl && appControl.data, reply);
+        launchApp(appId, success, failure, appControl && appControl.data, reply);
       },
       getAppInfo: function (appId) {
         return appId && appId !== app.appId ? null : currentApplication.appInfo;

@@ -284,6 +284,7 @@ export async function run(options) {
       if (action === "file-read") return { text: readPrivateText(home, app.packageId, body.path) };
       if (action === "app-exit") log("app exited");
       if (action === "app-hide") log("app hidden");
+      if (action === "app-launch") log(`${body.id} in front`);
       return {};
     }
   });
