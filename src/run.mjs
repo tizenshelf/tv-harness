@@ -371,18 +371,7 @@ export async function run(options) {
   log(`speed: ${describe(performance)}`);
 
   const session = sessionFile(options.instance);
-  mkdirSync(path.dirname(session), { recursive: true });
-  writeFileSync(
-    session,
-    JSON.stringify({
-      cdp: `http://127.0.0.1:${cdpPort}`,
-      origin,
-      profile: profile.id,
-      pid: process.pid
-    })
-  );
-  log(`${app.appId} ${app.version} on ${profile.name} at ${origin}`);
-
+  // Before anybody can know that the harness runs: a stop that comes first would leave the session file.
   // Once: closing the context fires "close" again, and exiting from that
   // second call would cut short what the first is still saving (a recording).
   let stopping = null;
@@ -403,5 +392,18 @@ export async function run(options) {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   process.on("exit", () => services.stopAll());
+
+  mkdirSync(path.dirname(session), { recursive: true });
+  writeFileSync(
+    session,
+    JSON.stringify({
+      cdp: `http://127.0.0.1:${cdpPort}`,
+      origin,
+      profile: profile.id,
+      pid: process.pid
+    })
+  );
+  log(`${app.appId} ${app.version} on ${profile.name} at ${origin}`);
+
   return { context, page, stop };
 }
