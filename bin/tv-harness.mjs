@@ -4,6 +4,7 @@ import { listProfiles } from "../src/profiles.mjs";
 import { readFileSync } from "node:fs";
 import { evaluate, key, shot, marks, perf } from "../src/remote.mjs";
 import { overBudget } from "../src/render.mjs";
+import { serve } from "../src/mcp.mjs";
 import { run } from "../src/run.mjs";
 
 const USAGE = `tv-harness <command>
@@ -30,6 +31,8 @@ const USAGE = `tv-harness <command>
       taking its keys from there when none are given.
   marks [--instance name]                 The app's performance marks.
   profiles                                Lists the TV profiles.
+  mcp                                     MCP server on stdin and stdout: start_app, screenshot,
+                                          press_key, evaluate, measure_keys, ... for agents.
 
 Laptop keys in the window: arrows, Enter, Escape/Backspace = Back, Space =
 Play/Pause, r g y b = color keys, i = Info, PageUp/PageDown = Channel.`;
@@ -141,6 +144,9 @@ try {
   } else if (command === "marks") {
     const { instance } = instanceOf(args);
     console.log(JSON.stringify(await marks(instance), null, 2));
+  } else if (command === "mcp") {
+    await serve();
+    process.exit(0);
   } else if (command === "profiles") {
     console.log(listProfiles().join("\n"));
   } else {
