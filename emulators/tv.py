@@ -319,6 +319,12 @@ def settle(path, live_tv):
     # The program that sets the picture and the sound (avocd) waits for sound card 0, and the emulator's is card 2. On Tizen
     # 3.0 and 4.0 the video player waits for that program, and no video plays.
     rootsh.run(path, "[ -e /dev/snd/controlC0 ] || ln -s controlC2 /dev/snd/controlC0", 20)
+    # sdbd tells the emulator every second that it is there, and each of these packets leaves a thread in the emulator. After
+    # some hours with ten TVs this computer had no threads left, and TVs crashed.
+    rule = "OUTPUT -d 10.0.2.2 -p udp --dport 26100:26299 -j DROP"
+    # (Tizen 3.0 loads the rules of its own firewall later, and only these stay)
+    rootsh.run(path, "iptables -C %s 2>/dev/null || iptables -I %s; F=/etc/nether/nether.rules; "
+                     "[ ! -e $F ] || grep -q 26100:26299 $F || sed -i '/^\\*filter/,/^COMMIT/s/^COMMIT/-I %s\\n&/' $F" % (rule, rule, rule), 20)
     if not live_tv:
         # Live TV only shows a test picture here, uses the processor, and does not give up the video scaler in
         # time when an app plays a video: the TV then shows "Resource Allocation Failure". Home needs it while the
