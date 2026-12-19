@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests that need no TV: python3 emulators/test_emulators.py"""
-import base64, hashlib, http.client, http.server, io, json, os, re, socket, struct, subprocess, sys, tempfile, threading, unittest, urllib.request, zipfile
+import base64, hashlib, http.client, http.server, io, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -217,6 +217,27 @@ class Apps(unittest.TestCase):
                 file.flush()
                 with self.assertRaises(images.Problem):
                     tv.identity(file.name)
+
+
+class Script(unittest.TestCase):
+    def test_run_sh_ends_after_its_emulator(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        here = folder.name
+        shutil.copy(os.path.join(HERE, "run.sh"), here)
+        os.makedirs(here + "/bin")
+        for name, text in (("display.sh", "show_display() { sleep 60 & PART=$!; }; hide_display() { kill $PART; }"),
+                           ("bin/emulator-x86_64", "#!/bin/bash\ntrap 'sleep 0.5; touch \"$TVS_HOME/ended\"; exit' TERM\ntouch \"$TVS_HOME/up\"\nwhile :; do sleep 0.05; done")):
+            with open(os.path.join(here, name), "w") as file:
+                file.write(text + "\n")
+        os.chmod(here + "/bin/emulator-x86_64", 0o755)
+        run = subprocess.Popen([here + "/run.sh", here, "0"], env=dict(os.environ, TVS_HOME=here, TVS_PROGRAM=here))
+        end = time.time() + 20
+        while not os.path.exists(here + "/up") and time.time() < end:
+            time.sleep(0.02)
+        run.terminate()
+        run.wait(20)
+        self.assertTrue(os.path.exists(here + "/ended"))
 
 
 class View(unittest.TestCase):
