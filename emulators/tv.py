@@ -319,6 +319,9 @@ def settle(path, live_tv):
     # The program that sets the picture and the sound (avocd) waits for sound card 0, and the emulator's is card 2. On Tizen
     # 3.0 and 4.0 the video player waits for that program, and no video plays.
     rootsh.run(path, "[ -e /dev/snd/controlC0 ] || ln -s controlC2 /dev/snd/controlC0", 20)
+    # The emulator gives these old kernels nothing to make random numbers from, and they let a reader of /dev/random wait
+    # for it: an app then hung in its start.
+    rootsh.run(path, "ln -f /dev/urandom /dev/random", 20)
     # sdbd tells the emulator every second that it is there, and each of these packets leaves a thread in the emulator. After
     # some hours with ten TVs this computer had no threads left, and TVs crashed.
     rule = "OUTPUT -d 10.0.2.2 -p udp --dport 26100:26299 -j DROP"
