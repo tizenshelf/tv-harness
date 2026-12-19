@@ -28,12 +28,10 @@ async function withApp(callback, instance = "default") {
   }
 }
 
-export function shot(file, instance) {
+// The screen at the TV's resolution, as PNG bytes.
+export function shotBytes(instance) {
   return withApp(async ({ page, frame }) => {
-    if (frame === page.mainFrame()) {
-      writeFileSync(file, await page.screenshot({ scale: "css" }));
-      return file;
-    }
+    if (frame === page.mainFrame()) return page.screenshot({ scale: "css" });
     // The frame at its real size in the top left corner, captured beyond the
     // window's edges, whatever the window's size.
     const { width, height } = await frame.evaluate(() => ({
@@ -48,12 +46,16 @@ export function shot(file, instance) {
         captureBeyondViewport: true,
         clip: { x: 0, y: 0, width, height, scale: 1 }
       });
-      writeFileSync(file, Buffer.from(data, "base64"));
+      return Buffer.from(data, "base64");
     } finally {
       await page.evaluate(() => globalThis.__tvScreen.unscaled(false));
     }
-    return file;
   }, instance);
+}
+
+export async function shot(file, instance) {
+  writeFileSync(file, await shotBytes(instance));
+  return file;
 }
 
 // Enter acts on whatever has focus (an install, a purchase, a delete): it is only sent when the
