@@ -316,6 +316,9 @@ def settle(path, live_tv):
     """The clock (some images start in the past, and then no certificate is valid), the log and the name server."""
     rootsh.run(path, "date -s @%d >/dev/null; L=/opt/usr/home/owner/share/boot.log; nohup dlogutil -v time -f $L -r 16384 -n 2 >/dev/null 2>&1 & "
                      'grep -q "^nameserver [0-9]" /etc/resolv.conf || echo nameserver 10.0.2.3 > /etc/resolv.conf' % time.time(), 20)
+    # The program that sets the picture and the sound (avocd) waits for sound card 0, and the emulator's is card 2. On Tizen
+    # 3.0 and 4.0 the video player waits for that program, and no video plays.
+    rootsh.run(path, "[ -e /dev/snd/controlC0 ] || ln -s controlC2 /dev/snd/controlC0", 20)
     if not live_tv:
         # Live TV only shows a test picture here, uses the processor, and does not give up the video scaler in
         # time when an app plays a video: the TV then shows "Resource Allocation Failure". Home needs it while the

@@ -109,7 +109,9 @@ The graphics card draws the TVs when a test picture on it is correct. If not, th
 - It shows about 30 pictures a second. A TV shows 60. Measure speed with the harness or on a TV.
 - Live TV goes off when the TV has started: here it only shows a test picture, and it disturbs apps that
   play video ("Resource Allocation Failure"). If your app uses `tizen.tvwindow`, start the TV with `--live-tv`.
-- Tizen 3.0 and 4.0 did not play an H.264 test video. Tizen 9 did.
+- H.264, VP8 and VP9 play from a file, H.264 over HTTP with AVPlay, and H.264 and VP9 through Media Source
+  Extensions. These did not work: on Tizen 3.0 VP9 through Media Source Extensions, on 7 H.264 through them, on 8 and
+  9 VP8 files, on 10 VP8 and VP9 files.
 - On Tizen 3.0 and 4.0 the screen is black until you open an app, and the Home key does nothing. This is
   normal here. With `--live-tv`, Tizen 4.0 shows its Home after about a minute.
 - On Tizen 10, Home comes over an app that you open before Home is complete. The app still runs: open it again.
