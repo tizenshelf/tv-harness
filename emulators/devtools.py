@@ -80,6 +80,9 @@ class Developer:
         return self
 
     def __exit__(self, *_):
+        self.close()
+
+    def close(self):
         self.socket.close()
 
     def send(self, command, one, two, data=b""):
