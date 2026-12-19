@@ -1,0 +1,312 @@
+"""One emulated TV: start it, know what runs, run a command in it, install an app, stop it."""
+import ctypes.util, fcntl, http.server, os, re, secrets, shutil, signal, socket, subprocess, tempfile, threading, time, zipfile
+
+import images, rootsh, sign
+from images import HERE, HOME, Problem
+
+TVS = os.path.join(HOME, "tvs")
+MOST = 10  # the emulator has ports for ten
+MEMORY_MB = 2300  # what one TV takes
+INSTALL = {
+    "dnf": "sudo dnf install weston xorg-x11-server-Xwayland xorg-x11-server-Xvfb ffmpeg-free e2fsprogs openssl sdl12-compat libv4l pixman",
+    "apt": "sudo apt install weston xwayland xvfb ffmpeg e2fsprogs openssl libsdl1.2debian libv4l-0 libpixman-1-0 libxtst6",
+    "pacman": "sudo pacman -S weston xorg-xwayland xorg-server-xvfb ffmpeg e2fsprogs openssl sdl12-compat v4l-utils pixman libxtst",
+}
+CONFIG = """[[VARIABLES]]
+skin_path={skin}
+vms_path={tvs}
+vm_name={version}
+[[QEMU_OPTIONS]]
+-M maru-x86-machine
+-enable-kvm
+-smp 4
+-m 2048
+-rtc base=utc
+-usb
+-vga none
+-drive file={folder}/disk.raw,format=raw,if=none,index=0,id=drive
+-device virtio-blk-pci,drive=drive
+-drive file={folder}/swap.img,format=raw,if=none,index=1,id=swap
+-device virtio-blk-pci,drive=swap
+-netdev user,id=net0
+-device virtio-net-pci,netdev=net0
+-chardev file,path={folder}/logs/serial.log,id=con0
+-device isa-serial,chardev=con0
+-chardev socket,path={folder}/root.sock,server,nowait,id=con1
+-device isa-serial,chardev=con1
+-device virtio-serial
+-device vigs,backend=gl,wsi=vigs_wsi,vram_size=268435456
+-device yagl,wsi=vigs_wsi
+-device virtio-maru-evdi-pci
+-device virtio-maru-esm-pci
+-device virtio-maru-hwkey-pci
+-device virtio-maru-keyboard-pci
+-device virtio-maru-touchscreen-pci
+-device virtio-maru-power-pci
+-device virtio-maru-sensor-pci
+-device virtio-maru-jack-pci
+-device codec-pci
+-display maru_qt,rendering=onscreen,resolution=1920x1080,dpi=254
+-L {program}/data/bios
+-kernel {kernel}
+"""
+
+
+def read(path):
+    try:
+        with open(path, errors="replace") as file:
+            return file.read()
+    except OSError:
+        return ""
+
+
+def folder(version):
+    return os.path.join(TVS, version)
+
+
+def running():
+    """The TVs that run, by version: process, display, port of its sdbd, who draws, age, and if it has booted."""
+    found = {}
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open("/proc/%s/cmdline" % pid, "rb") as file:
+                words = file.read().decode(errors="replace").split("\0")
+            if not words[0].endswith("emulator-x86_64") or "--conf" not in words:
+                continue
+            path, name = os.path.split(words[words.index("--conf") + 1])
+            if name != "vm.conf" or os.path.dirname(path) != TVS:
+                continue
+            with open("/proc/%s/environ" % pid, "rb") as file:
+                display = int(re.search(rb"(?:^|\0)DISPLAY=:(\d+)", file.read()).group(1))
+            parent, born = (read("/proc/%s/stat" % pid).rsplit(")", 1)[1].split()[n] for n in (1, 19))
+            found[os.path.basename(path)] = {
+                "pid": int(pid), "parent": int(parent), "display": display, "port": 26101 + 10 * (display - 77),
+                "ready": read(path + "/ready").strip() == pid, "graphics": read(path + "/graphics").strip(),
+                "age": int(float(read("/proc/uptime").split()[0]) - int(born) / os.sysconf("SC_CLK_TCK"))}
+        except (OSError, IndexError, AttributeError):
+            pass  # it ended while we looked
+    return found
+
+
+def check_computer(count):
+    """Says what is missing before anything is downloaded."""
+    missing = [p for p in ("ffmpeg", "debugfs", "openssl", "mkswap", "Xvfb") if not shutil.which(p, path=os.environ["PATH"] + ":/usr/sbin:/sbin")]
+    missing += [n for n in ("SDL-1.2", "v4l2", "pixman-1", "Xtst") if not ctypes.util.find_library(n) and not extra_library(n)]
+    if missing:
+        manager = next((m for m in INSTALL if shutil.which(m)), None)
+        raise Problem("this computer does not have: %s\n       %s" % (", ".join(missing), "Install: " + INSTALL[manager] if manager else "Install them with your package manager"))
+    if not os.access("/dev/kvm", os.R_OK | os.W_OK):
+        raise Problem("/dev/kvm cannot be used\n       Turn on virtualisation in the firmware, and add yourself to the group kvm: sudo usermod -aG kvm $USER")
+    free = int(re.search(r"MemAvailable:\s+(\d+)", read("/proc/meminfo")).group(1)) // 1024
+    if free < count * MEMORY_MB:
+        raise Problem("%d TVs need %d MB of memory, and %d MB are free" % (count, count * MEMORY_MB, free))
+
+
+def extra_library(name):
+    """A library in the folder for computers where nothing can be installed (README)."""
+    return os.path.exists(os.path.join(HOME, "programs/usr/lib", "lib%s.so.%s" % (name, "6" if name == "Xtst" else "0")))
+
+
+def taken(port):
+    with socket.socket() as probe:
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
+def boot_turn(say):
+    """A booting TV takes 3 to 5 cores, a booted one less than 1: a quarter of the cores boot at once."""
+    turns = max(1, (os.cpu_count() or 4) // 4)
+    say("waiting for another TV to boot")
+    while True:
+        for number in range(turns):
+            file = open(os.path.join(HOME, ".boot%d.lock" % number), "w")
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return file
+            except OSError:
+                file.close()
+        time.sleep(0.3)
+
+
+def start(version, say, graphics="auto", live_tv=False):
+    """Boots a TV and returns when an app can be installed on it."""
+    files = images.prepare(version, say)
+    if boot(version, files, say, graphics, live_tv):
+        return
+    # a driver can pass the test picture and still fail under a whole TV: one more start, without the card
+    if not read(folder(version) + "/graphics").startswith("gpu") or graphics != "auto" or not boot(version, files, say, "software", live_tv):
+        raise Problem("the emulator of Tizen %s ended:\n%s" % (version, read(folder(version) + "/logs/run.log")[-1500:]))
+
+
+def boot(version, files, say, graphics, live_tv):
+    """One start. False when the emulator ended by itself."""
+    disk, kernel, skin = files
+    here = folder(version)
+    with boot_turn(say):
+        say("booting")
+        shutil.rmtree(here, ignore_errors=True)
+        os.makedirs(here + "/logs")
+        # The emulator draws the first remote that it finds, in the order of the disk: give it one only (keys.py).
+        shutil.copytree(skin, here + "/skin", ignore=lambda path, names: [n for n in names if path.endswith("/controller") and n != "Smart(2016)"])
+        # a copy that shares its data with the first one where the file system can (btrfs, xfs)
+        subprocess.run(["cp", "--reflink=auto", "--sparse=always", disk, here + "/disk.raw"], check=True)
+        # The images wait 90 seconds for a swap disk with this name.
+        with open(here + "/swap.img", "wb") as file:
+            file.truncate(1 << 30)
+        subprocess.run([shutil.which("mkswap", path=os.environ["PATH"] + ":/usr/sbin:/sbin"), "-q", "-L", "emulator-swap", here + "/swap.img"], check=True)
+        with open(here + "/vm.conf", "w") as file:
+            file.write(CONFIG.format(skin=here + "/skin", tvs=TVS, version=version, folder=here, program=images.PROGRAM, kernel=kernel))
+        with images.Lock("ports"):  # the emulator takes the first free port by itself, so one starts at a time
+            slot = next((n for n in range(MOST) if not taken(26101 + 10 * n)), None)
+            if slot is None:
+                raise Problem("ten TVs run already, and the emulator has ports for ten. Stop one")
+            with open(here + "/logs/run.log", "w") as log:
+                run = subprocess.Popen([os.path.join(HERE, "run.sh"), here, str(slot)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+                                       env=dict(os.environ, TVS_HOME=HOME, TVS_PROGRAM=images.PROGRAM, TVS_GRAPHICS=graphics))
+            while run.poll() is None and not (version in running() and taken(26101 + 10 * slot)):
+                time.sleep(0.1)
+        try:
+            if run.poll() is None:
+                wait_ready(here + "/root.sock", run, 240)
+        except BaseException:
+            run.terminate()
+            run.wait()
+            raise
+        if run.poll() is not None:
+            return False
+        settle(here + "/root.sock", live_tv)
+        with open(here + "/ready", "w") as file:
+            file.write(str(running()[version]["pid"]))
+        return True
+
+
+def wait_ready(path, run, seconds):
+    """Ready: packages are listed and the installer runs, the same process as two seconds before.
+
+    The TV starts its installer late, when Home is up: it is asked for as soon as the root shell answers."""
+    end, seen, since, answered = time.time() + seconds, None, 0, False
+    while time.time() < end and run.poll() is None:
+        try:
+            text, _ = rootsh.run(path, 'pkgcmd -l 2>/dev/null | grep -c pkgid; [ -e /run/was_ready ] && pidof webappservice '
+                                       '|| systemctl start --no-block org.tizen.webappservice', 25 if answered else 3)
+            answered = True
+        except (OSError, TimeoutError):
+            time.sleep(0.3)
+            continue
+        found = re.fullmatch(r"\s*[1-9]\d*\s+(\d[\d ]*)\s*", text)
+        if found and found.group(1) == seen:
+            if time.time() - since >= 2:
+                return
+        else:
+            seen, since = found and found.group(1), time.time()
+        time.sleep(0.3)
+    if run.poll() is None:
+        raise Problem("the TV did not finish its start in %d seconds" % seconds)
+
+
+def settle(path, live_tv):
+    """The clock (some images start in the past, and then no certificate is valid), the log and the name server."""
+    rootsh.run(path, "date -s @%d >/dev/null; L=/opt/usr/home/owner/share/boot.log; nohup dlogutil -v time -f $L -r 16384 -n 2 >/dev/null 2>&1 & "
+                     'grep -q "^nameserver [0-9]" /etc/resolv.conf || echo nameserver 10.0.2.3 > /etc/resolv.conf' % time.time(), 20)
+    if not live_tv:
+        # Live TV only shows a test picture here, uses the processor, and does not give up the video scaler in
+        # time when an app plays a video: the TV then shows "Resource Allocation Failure". Home needs it while the
+        # TV boots, so it goes when that is over.
+        rootsh.run(path, "(while [ \"$(systemctl is-system-running)\" = starting ]; do sleep 1; done; sleep 10; "
+                         "systemctl stop tvs_deamon; systemctl stop aaa_tvs_deamon) >/dev/null 2>&1 &", 20)
+
+
+def stop(version):
+    tv = running().get(version)
+    if tv:
+        os.kill(tv["parent"], signal.SIGTERM)  # run.sh ends the emulator and its display
+        end = time.time() + 30
+        while os.path.exists("/proc/%d" % tv["pid"]):
+            if time.time() > end:
+                raise Problem("Tizen %s did not stop" % version)
+            time.sleep(0.05)
+    for name in ("disk.raw", "swap.img", "ready"):
+        if os.path.exists(os.path.join(folder(version), name)):
+            os.remove(os.path.join(folder(version), name))
+
+
+def shell(version, command, seconds=60):
+    return rootsh.run(folder(version) + "/root.sock", command, seconds)
+
+
+def identity(app):
+    """The package id and the app id in a .wgt."""
+    try:
+        with zipfile.ZipFile(app) as file:
+            config = file.read("config.xml").decode("utf-8", "replace")
+    except (OSError, KeyError, zipfile.BadZipFile) as error:
+        raise Problem("%s is not a Tizen app (.wgt): %s" % (app, error))
+    tag = re.search(r"<tizen:application\b[^>]*>", config)
+    ident = tag and re.search(r'\bid="([A-Za-z0-9]{10}\.[A-Za-z0-9_.]+)"', tag.group(0))
+    if not ident:
+        raise Problem(app + ' has no <tizen:application id="..."> with an app id in its config.xml')
+    return ident.group(1).split(".")[0], ident.group(1)
+
+
+class Served:
+    """A file that the TVs can fetch while the block runs. Only this computer sees it, at an address nobody can guess."""
+
+    def __init__(self, path):
+        with open(path, "rb") as file:
+            data = file.read()
+        name = "/" + secrets.token_hex(16)
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                found = self.path == name
+                self.send_response(200 if found else 404)
+                self.send_header("Content-Length", str(len(data) if found else 0))
+                self.end_headers()
+                if found:
+                    self.wfile.write(data)
+
+            def log_message(self, *_):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = "http://10.0.2.2:%d%s" % (self.server.server_address[1], name)  # this computer, as a TV sees it
+
+    def __enter__(self):
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self.url
+
+    def __exit__(self, *_):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def install(app, names, replace=False, launch=True):
+    """Signs an app and installs it on running TVs, side by side. Returns {version: None or what went wrong}."""
+    package, ident = identity(app)
+    results = {}
+    with tempfile.TemporaryDirectory() as work:
+        signed = os.path.join(work, "app.wgt")
+        sign.sign(app, signed, os.path.join(HOME, "certificates"))
+        with Served(signed) as url:
+            def one(version):
+                file = "/home/owner/share/tmp/sdk_tools/tmp/%s.wgt" % package
+                put = "mkdir -p ${F%%/*}; curl -sfo $F %s && wascmd -i %s -p $F 2>&1; rm -f $F" % (url, package)
+                try:
+                    text, _ = shell(version, "F=%s; %s" % (file, put), 180)
+                    if replace and re.search(r"author certificate not match|118\s*,\s*-11", text, re.I):
+                        text, _ = shell(version, "F=%s; wascmd -u %s >/dev/null 2>&1; %s" % (file, package, put), 180)
+                    if "install completed" in text:
+                        if launch:
+                            shell(version, "wascmd -r " + ident)
+                        results[version] = None
+                    elif re.search(r"author certificate not match|118\s*,\s*-11", text, re.I):
+                        results[version] = "an app with this id from another author is installed. Add --replace to remove it and its data"
+                    else:
+                        results[version] = next((line for line in text.splitlines() if re.search("fail|error", line, re.I)), "the TV gave no result")
+                except (OSError, TimeoutError) as error:
+                    results[version] = str(error)
+            threads = [threading.Thread(target=one, args=(version,)) for version in names]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+    return ident, results

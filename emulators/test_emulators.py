@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""Tests that need no TV: python3 emulators/test_emulators.py"""
+import base64, hashlib, http.client, http.server, io, json, os, re, socket, subprocess, sys, tempfile, threading, unittest, zipfile
+from unittest import mock
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import images, qr, rootsh, sign, tv, view
+
+HERE = images.HERE
+CONFIG = '<widget xmlns:tizen="http://tizen.org/ns/widgets"><tizen:application id="AbCdEfGhIj.App" package="AbCdEfGhIj"/></widget>'
+
+
+def archive(files, method=zipfile.ZIP_DEFLATED):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w", method) as out:
+        for name, text in files.items():
+            out.writestr(name, text)
+    return data.getvalue()
+
+
+class Server:
+    """A server like Samsung's. With cut, it breaks off the first answer in the middle."""
+
+    def __init__(self, files, cut=False):
+        owner = self
+        self.cut, self.asked = cut, []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                data, part = files[self.path], self.headers.get("Range")
+                owner.asked.append(part)
+                first, last = 0, len(data) - 1
+                if part:
+                    first, last = (int(n) for n in re.fullmatch(r"bytes=(\d+)-(\d+)", part).groups())
+                self.send_response(206 if part else 200)
+                self.send_header("Content-Length", str(last - first + 1))
+                if part:
+                    self.send_header("Content-Range", "bytes %d-%d/%d" % (first, last, len(data)))
+                self.end_headers()
+                body = data[first:last + 1]
+                if owner.cut and len(body) > 1000:
+                    owner.cut, body = False, body[:len(body) // 2]
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+        self.http = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = "http://127.0.0.1:%d" % self.http.server_address[1]
+
+    def __enter__(self):
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *_):
+        self.http.shutdown()
+        self.http.server_close()
+
+
+class Downloads(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        self.package = archive({"data/emulimg-5.5.x86": os.urandom(200000), "data/kernel/bzImage.x86": b"kernel"})
+        self.name = "tv-samsung-public-emulator-image-x86"
+        self.listed = ("Package : %s\nPath : /binary/i.zip\nSize : %d\nSHA256 : %s\n\nPackage : other\nPath : /binary/o.zip\nSize : 1\nSHA256 : 0\n"
+                       % (self.name, len(self.package), hashlib.sha256(self.package).hexdigest()))
+
+    def fetch(self, url):
+        with mock.patch.dict(images.SOURCES, {"5.5": url}), mock.patch.object(images.time, "sleep"):
+            images.fetch("5.5", images.IMAGE, self.folder, lambda text: None)
+
+    def check(self):
+        self.assertEqual(os.path.getsize(self.folder + "/data/emulimg-5.5.x86"), 200000)
+        self.assertEqual([f for f in os.listdir(self.folder) if f.endswith((".zip", ".part"))], [])
+
+    def test_a_package_inside_a_big_archive_is_fetched_alone_and_goes_on_after_a_break(self):
+        big = archive({images.LIST: self.listed, "filler": os.urandom(3000000), "binary/i.zip": self.package}, zipfile.ZIP_STORED)
+        with Server({"/big": big}, cut=True) as server:
+            server.cut = False
+            with mock.patch.object(images, "download", side_effect=images.download) as download:
+                real = images.download.side_effect
+
+                def broken(*arguments):
+                    server.cut = True
+                    real(*arguments)
+                download.side_effect = broken
+                self.fetch(server.url + "/big")
+            sizes = [int(b) - int(a) + 1 for a, b in (re.findall(r"\d+", part) for part in server.asked)]
+        self.assertLess(sum(sizes), 1000000, "the filler stays at the server")
+        self.check()
+
+    def test_a_package_of_the_server_is_fetched(self):
+        with Server({"/snap/" + images.LIST: self.listed.encode(), "/binary/i.zip": self.package}) as server, mock.patch.object(images, "SERVER", server.url):
+            self.fetch(server.url + "/snap")
+        self.check()
+
+    def test_a_damaged_package_is_refused_and_removed(self):
+        wrong = self.package[:-1] + bytes([self.package[-1] ^ 1])
+        with Server({"/snap/" + images.LIST: self.listed.encode(), "/binary/i.zip": wrong}) as server, mock.patch.object(images, "SERVER", server.url):
+            with self.assertRaisesRegex(images.Problem, "damaged"):
+                self.fetch(server.url + "/snap")
+        self.assertEqual(os.listdir(self.folder), [])
+
+
+class Signing(unittest.TestCase):
+    def test_every_file_is_signed_and_the_signatures_hold(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app, signed, keys = folder + "/a.wgt", folder + "/b.wgt", folder + "/keys"
+            with open(app, "wb") as file:
+                file.write(archive({"config.xml": CONFIG, "dir/ü 100%.js": "x", "signature1.xml": "old", "author-signature.xml": "old"}))
+            sign.sign(app, signed, keys)
+            with zipfile.ZipFile(signed) as out:
+                files = {name: out.read(name) for name in out.namelist()}
+            self.assertEqual(sorted(files), ["author-signature.xml", "config.xml", "dir/ü 100%.js", "signature1.xml"])
+            for role, name, signs in (("author", "author-signature.xml", ["config.xml", "dir/ü 100%.js"]),
+                                      ("distributor", "signature1.xml", ["author-signature.xml", "config.xml", "dir/ü 100%.js"])):
+                text = files[name].decode()
+                found = dict(re.findall(r'<Reference URI="([^"#]+)">.*?<DigestValue>([^<]+)', text))
+                self.assertEqual(found, {sign.urllib.parse.quote(n, safe=""): sign.digest(files[n]) for n in signs})
+                info = re.search(r"<SignedInfo>.*</SignedInfo>", text).group(0).replace("<SignedInfo>", '<SignedInfo xmlns="%s">' % sign.DSIG)
+                with open(folder + "/value", "wb") as file:
+                    file.write(base64.b64decode(re.search(r"<SignatureValue>([^<]+)", text).group(1)))
+                public = sign.openssl("x509", "-in", "%s/%s.pem" % (keys, role), "-noout", "-pubkey")
+                with open(folder + "/public", "wb") as file:
+                    file.write(public)
+                self.assertIn(b"OK", sign.openssl("dgst", "-sha512", "-verify", folder + "/public", "-signature", folder + "/value", data=info.encode()))
+
+    def test_the_properties_have_the_digests_that_a_tv_expects(self):
+        # the two values that Samsung's own tools write: the same for every app
+        known = {"author": "aXbSAVgmAz0GsBUeZ1UmNDRrxkWhDUVGb45dZcNRq429wX3X+x6kaXT3NdNDTSNVTU+ypkysPMGvQY10fG1EWQ==",
+                 "distributor": "/r5npk2VVA46QFJnejgONBEh4BWtjrtu9x/IFeLksjWyGmB/cMWKSJWQl7aU3YRQRZ3AesG8gF7qGyvKX9Snig=="}
+        with tempfile.TemporaryDirectory() as folder:
+            sign.roots(folder)
+            for role, value in known.items():
+                self.assertIn(value, sign.signature(role, {}, folder).decode())
+
+
+def lossy(mark):
+    """A socket that loses the rest of the first answer from the mark on."""
+    class Lossy(socket.socket):
+        lost = False
+
+        def recv(self, size):
+            data = super().recv(size)
+            if not self.lost and mark in data:
+                self.lost, data = True, data[:data.index(mark) + 1]
+            return data
+    return Lossy
+
+
+class Agent(unittest.TestCase):
+    """guest-agent.sh itself, on a socket in place of the TV's serial port."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = folder.name + "/s"
+        listener = socket.socket(socket.AF_UNIX)
+        listener.bind(self.path)
+        listener.listen()
+        self.addCleanup(listener.close)
+        self.damage = 0
+
+        def serve():
+            with open(HERE + "/guest-agent.sh") as file:
+                script = file.read().replace("stty raw -echo", "").replace("/tmp/.tsroot", folder.name + "/command")
+            while True:
+                try:
+                    link, _ = listener.accept()
+                except OSError:
+                    return
+                agent = subprocess.Popen(["bash", "-c", script], stdin=subprocess.PIPE, stdout=link, stderr=subprocess.DEVNULL, start_new_session=True)
+                while data := link.recv(65536):
+                    if self.damage:
+                        self.damage, data = 0, data.replace(b"Q ", b"Q x", 1)
+                    agent.stdin.write(data)
+                    agent.stdin.flush()
+                os.killpg(agent.pid, 9)
+                agent.wait()
+                agent.stdin.close()
+                link.close()
+        threading.Thread(target=serve, daemon=True).start()
+
+    def test_a_command_gives_its_output_and_its_exit_code(self):
+        self.assertEqual(rootsh.run(self.path, "echo 'an open \" quote'; echo ü; exit 3", 10), ("an open \" quote\nü\n", 3))
+
+    def test_a_line_that_comes_damaged_is_sent_again(self):
+        self.damage = 1
+        self.assertEqual(rootsh.run(self.path, "echo here", 10), ("here\n", 0))
+
+    def test_an_answer_that_loses_bytes_comes_again_and_the_command_runs_once(self):
+        count = self.path + ".count"
+        with mock.patch.object(rootsh.socket, "socket", lossy(b"\nE")):
+            self.assertEqual(rootsh.run(self.path, "echo one >> %s; wc -l < %s" % (count, count), 20), ("1\n", 0))
+
+    def test_a_long_output_comes_whole(self):
+        self.assertEqual(rootsh.run(self.path, "seq 100000", 20)[0], "".join("%d\n" % n for n in range(1, 100001)))
+
+    def test_no_answer_in_time_is_an_error(self):
+        with self.assertRaises(TimeoutError):
+            rootsh.run(self.path, "sleep 30", 1)
+
+
+class Apps(unittest.TestCase):
+    def test_the_ids_of_an_app(self):
+        with tempfile.NamedTemporaryFile(suffix=".wgt") as file:
+            file.write(archive({"config.xml": CONFIG}))
+            file.flush()
+            self.assertEqual(tv.identity(file.name), ("AbCdEfGhIj", "AbCdEfGhIj.App"))
+
+    def test_an_id_that_could_be_a_command_is_refused(self):
+        for config in (CONFIG.replace("AbCdEfGhIj.App", "AbCdEfGhIj.App;reboot"), "<widget/>"):
+            with tempfile.NamedTemporaryFile(suffix=".wgt") as file:
+                file.write(archive({"config.xml": config}))
+                file.flush()
+                with self.assertRaises(images.Problem):
+                    tv.identity(file.name)
+
+
+class View(unittest.TestCase):
+    """The page's server, with a "network" on 127.0.0.2."""
+
+    def setUp(self):
+        for name, value in (("PORT", 0), ("E", HERE)):
+            self.enterContext(mock.patch.object(view, name, value))
+        self.enterContext(mock.patch.object(view.Roster, "now", classmethod(lambda cls: [{"version": "9", "state": "on", "display": 77}])))
+        self.enterContext(mock.patch.object(view.Phone, "where", staticmethod(lambda: "127.0.0.2")))
+        self.pressed = []
+        self.enterContext(mock.patch.object(view.Hand, "do", classmethod(lambda cls, *line: self.pressed.append(line) or True)))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), view.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(view.Phone.off)
+        self.here = server.server_address
+
+    def ask(self, at, path, method="GET", **headers):
+        link = http.client.HTTPConnection(*at, timeout=5)
+        link.request(method, path, headers={name.replace("_", "-"): value for name, value in headers.items()})
+        answer = link.getresponse()
+        body = answer.read()
+        link.close()
+        return answer.status, answer.headers, body
+
+    def phone(self):
+        state = json.loads(self.ask(self.here, "/phone/on", "POST")[2])
+        address, key = re.fullmatch(r"http://([\d.:]+)/\?k=([\w-]+)", state["url"]).groups()
+        host, port = address.split(":")
+        return (host, int(port)), key
+
+    def test_it_is_closed_until_somebody_turns_it_on_and_after_it_is_turned_off(self):
+        self.assertEqual(json.loads(self.ask(self.here, "/phone")[2])["on"], False)
+        there, key = self.phone()
+        self.assertEqual(self.ask(there, "/list", Cookie="tvs=" + key)[0], 200)
+        self.ask(self.here, "/phone/off", "POST")
+        with self.assertRaises(OSError):
+            self.ask(there, "/list", Cookie="tvs=" + key)
+        self.assertNotEqual(self.phone()[1], key, "a new key each time")
+
+    def test_the_key_becomes_a_cookie_and_leaves_the_address(self):
+        there, key = self.phone()
+        status, headers, _ = self.ask(there, "/?k=" + key)
+        self.assertEqual((status, headers["Location"]), (303, "/"))
+        self.assertIn("HttpOnly", headers["Set-Cookie"])
+        self.assertEqual(self.ask(there, "/", Cookie=headers["Set-Cookie"].split(";")[0])[0], 200)
+
+    def test_nobody_comes_in_without_the_key(self):
+        there, key = self.phone()
+        for cookie in ("", "tvs=", "tvs=wrong", "x=" + key):
+            for method, path in (("GET", "/"), ("GET", "/list"), ("GET", "/feed?77.480.8"), ("GET", "/phone"), ("GET", "/phone.svg"),
+                                 ("POST", "/press/9/OK"), ("POST", "/install/9"), ("POST", "/stop/9")):
+                self.assertIn(self.ask(there, path, method, Cookie=cookie)[0], (403, 404), (cookie, path))
+        self.assertEqual(self.ask(there, "/?k=wrong")[0], 403)
+        self.assertEqual(self.pressed, [])
+
+    def test_a_phone_cannot_read_the_key_or_turn_the_view_on_or_off(self):
+        there, key = self.phone()
+        for method, path in (("GET", "/phone"), ("GET", "/phone.svg"), ("POST", "/phone/off"), ("POST", "/phone/on")):
+            self.assertEqual(self.ask(there, path, method, Cookie="tvs=" + key)[0], 404, path)
+
+    def test_another_web_page_cannot_use_it(self):
+        there, key = self.phone()
+        name = "%s:%d" % there
+        self.assertEqual(self.ask(there, "/press/9/OK", "POST", Cookie="tvs=" + key, Origin="http://" + name)[0], 204)
+        for headers in (dict(Origin="http://evil.example"), dict(Host="evil.example:%d" % there[1])):
+            self.assertEqual(self.ask(there, "/press/9/OK", "POST", Cookie="tvs=" + key, **headers)[0], 404)
+            self.assertEqual(self.ask(self.here, "/press/9/OK", "POST", **headers)[0], 404)
+            self.assertEqual(self.ask(self.here, "/phone/on", "POST", **headers)[0], 404)
+        self.assertEqual(len(self.pressed), 1)
+
+    def test_a_computer_without_a_router_or_a_network_does_not_open_it(self):
+        for address, why in (("8.8.8.8", "internet directly"), (None, "no network")):
+            with mock.patch.object(view.Phone, "where", staticmethod(lambda a=address: a)):
+                state = json.loads(self.ask(self.here, "/phone/on", "POST")[2])
+            self.assertFalse(state["on"])
+            self.assertIn(why, state["why"])
+
+    def test_the_qr_code_is_the_one_a_reader_read(self):
+        code = str(qr.matrix("http://192.0.2.10:8790/?k=example"))  # checked with jsQR on 19 December 2026
+        self.assertEqual(hashlib.sha256(code.encode()).hexdigest()[:16], "5762fb06f7c23c81")
+
+
+class Commands(unittest.TestCase):
+    def test_every_command_explains_itself(self):
+        def run(*words):
+            return subprocess.run([HERE + "/tvs", *words], capture_output=True, text=True, env=dict(os.environ, TVS_HOME="/nonexistent"))
+        for command in re.findall(r"^    (\w+) ", run("--help").stdout, re.M):
+            self.assertEqual(run(command, "--help").returncode, 0, command)
+        wrong = run("start", "11")
+        self.assertEqual((wrong.returncode, "there is no Tizen 11" in wrong.stderr), (1, True))
+
+    def test_the_scripts_have_no_syntax_error(self):
+        for name in ("run.sh", "display.sh", "patch-image.sh", "guest-agent.sh"):
+            self.assertEqual(subprocess.run(["bash", "-n", os.path.join(HERE, name)]).returncode, 0, name)
+
+
+if __name__ == "__main__":
+    unittest.main()

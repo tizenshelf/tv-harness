@@ -105,6 +105,9 @@ jobs:
       - if: steps.paths.outputs.code == 'true'
         name: coverage on Node 24
         run: npm run coverage
+      # The emulator tool's own tests: they need no TV and no download from Samsung.
+      - if: steps.paths.outputs.code == 'true'
+        run: npm run test:emulators
       - run: npm audit --omit=dev --audit-level=moderate
 
   # The same tests on Node 22, the other Node the harness is held to, once a week: no change has

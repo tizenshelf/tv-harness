@@ -1,0 +1,32 @@
+#!/bin/bash
+# guest-agent.sh: runs commands as root inside the TV, over its second serial port (rootsh.py is the
+# other end; patch-image.sh puts this into the image). Each request is one line:
+#   Q <id> <seconds> <cksum of "id seconds text"> <text: the command as base64>
+# The answer: B<id>, the output, E<id>:<exit code>:<cksum of the output>.
+# While the TV boots, other programs open the same port and clear it, so bytes get lost both ways. A line
+# that arrives damaged is answered with N and not run. An id that comes again gets its answer again, and
+# runs only once. A command still running after its seconds is ended.
+stty raw -echo
+last=
+while true; do
+  read -r tag id limit sum text || { sleep 1; continue; }
+  [ -n "$tag" ] || continue
+  set -- $(printf '%s %s %s' "$id" "$limit" "$text" | cksum)
+  if [ "$tag" != Q ] || [ "$1" != "$sum" ]; then printf '\nN\n'; continue; fi
+  if [ "$id" != "$last" ]; then
+    last=$id
+    printf %s "$text" | base64 -d > /tmp/.tsroot
+    bash /tmp/.tsroot </dev/null >/tmp/.tsroot.out 2>&1 &
+    job=$!
+    (sleep "$limit"; kill -9 "$job") >/dev/null 2>&1 &
+    guard=$!
+    wait "$job" 2>/dev/null
+    code=$?
+    kill "$guard" 2>/dev/null
+  fi
+  stty raw -echo
+  set -- $(cksum < /tmp/.tsroot.out)
+  printf '\nB%s\n' "$id"
+  cat /tmp/.tsroot.out
+  printf '\nE%s:%s:%s\n' "$id" "$code" "$1"
+done

@@ -17,7 +17,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "coverage": "c8 node --test test/*.test.mjs",
-    "check": "npm run format:check && npm run lint && npm run coverage"
+    "test:emulators": "python3 emulators/test_emulators.py",
+    "check": "npm run format:check && npm run lint && npm run coverage && npm run test:emulators"
   },
   "dependencies": {
     "playwright-core": "1.65.2"

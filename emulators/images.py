@@ -1,0 +1,269 @@
+"""Downloads Samsung's TV images and its emulator from Samsung, and makes the disk a TV starts from.
+
+Tizen 7 to 10 come from Samsung's package server. Older versions are only in the big archives of
+Samsung's "TV extension" page: a part of such a file can be asked for, so only what is needed is
+downloaded. Each package is compared with the SHA-256 in Samsung's own list.
+"""
+import fcntl, glob, hashlib, http.client, io, os, re, shutil, stat, subprocess, sys, time, urllib.request, zipfile
+
+import sign
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+HOME = os.environ.get("TVS_HOME") or os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "tv-harness", "emulators")
+YEARS = {"3.0": 2017, "4.0": 2018, "5.0": 2019, "5.5": 2020, "6.0": 2021, "6.5": 2022, "7": 2023, "8": 2024, "9": 2025, "10": 2026}
+SERVER = "https://download.tizen.org/sdk/extensions/tv_extensions"
+ARCHIVE = "https://developer.samsung.com/smarttv/file/"  # listed on developer.samsung.com/smarttv/develop/tools/tv-extension/archive.html
+SOURCES = {
+    "3.0": ARCHIVE + "b5642b6f-bccd-4429-8cd9-43781a5bd1fe",
+    "4.0": ARCHIVE + "436bd122-fa78-4616-b50e-f27c45be3ec4",
+    "5.0": ARCHIVE + "b20b6b72-3183-445c-ab24-e3901cdc00ba",
+    "5.5": ARCHIVE + "49aa33bc-7671-4274-9d1f-09b3e7bff60d",
+    "6.0": ARCHIVE + "e0f9771a-749d-4d13-99d1-8f07e7aab7a2",
+    "6.5": ARCHIVE + "8574c902-7540-412a-b8f0-ac2636006ac7",
+    "7": SERVER + "/snapshots/samsung_tizen_studio_tv_sdk_7_0_1_extension_20230620080843318",
+    "8": SERVER + "/snapshots/samsung_tizen_studio_tv_sdk_8_0_1_extension_20240813123821795",
+    "9": SERVER + "/snapshots/samsung_tizen_studio_tv_sdk_9_0_0_extension_20250118110429616",
+    "10": SERVER + "/snapshots/samsung_tizen_studio_tv_sdk_10_0_0_extension_20260121070826490",
+}
+LIST = "pkg_list_ubuntu-64"
+IMAGE = r"tv-([\d.]+-)?samsung-(public-emulator-image-x86(-64)?|emulator-kernel-x86|emulator-resources|emulator-qemu-skins)"
+EMULATOR = r"tv-samsung-(emulator-qemu-x86|emulator-lib|libav)"  # the newest emulator runs every version
+LICENCE = r"tv-samsung-emulator-qemu-common"  # a small package that holds Samsung's licence
+PROGRAM = os.path.join(HOME, "emulator/data/platforms/tizen-10.0/tv-samsung/emulator")
+
+
+class Problem(Exception):
+    """What went wrong, and what the person can do about it."""
+
+
+def get(url, first=None, last=None):
+    headers = {"User-Agent": "Mozilla/5.0"}  # the archive page refuses Python's own name
+    if first is not None:
+        headers["Range"] = "bytes=%d-%s" % (first, "" if last is None else last)
+    return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60)
+
+
+class RemoteFile(io.RawIOBase):
+    """A file on a server, read in parts: enough for zipfile to find what is in a big archive."""
+
+    def __init__(self, url):
+        with get(url, 0, 0) as answer:
+            if answer.status != 206:
+                raise Problem("Samsung's server sends no parts of " + url)
+            self.url, self.size, self.at = answer.url, int(answer.headers["Content-Range"].split("/")[1]), 0
+
+    def seekable(self):
+        return True
+
+    def readable(self):
+        return True
+
+    def tell(self):
+        return self.at
+
+    def seek(self, offset, whence=0):
+        self.at = (0, self.at, self.size)[whence] + offset
+        return self.at
+
+    def readinto(self, buffer):
+        if self.at >= self.size:
+            return 0
+        with get(self.url, self.at, min(self.at + len(buffer), self.size) - 1) as answer:
+            data = answer.read()
+        buffer[:len(data)] = data
+        self.at += len(data)
+        return len(data)
+
+
+def packages(text):
+    """The packages of Samsung's list: blocks of "Name : value" lines."""
+    found = []
+    for block in re.split(r"\n\s*\n", text):
+        fields = dict(m.groups() for m in (re.match(r"([\w-]+)\s*:\s*(.*)", line) for line in block.splitlines()) if m)
+        if {"Package", "Path", "Size", "SHA256"} <= fields.keys():
+            found.append(fields)
+    return found
+
+
+def source(version):
+    """Samsung's package list for a version, and a function that says where a package is: url, first byte."""
+    url = SOURCES[version]
+    if url.startswith(SERVER):
+        with get(url + "/" + LIST) as answer:
+            return packages(answer.read().decode()), lambda package: (SERVER + package["Path"], 0)
+    remote = RemoteFile(url)
+    archive = zipfile.ZipFile(io.BufferedReader(remote, 1 << 16))
+
+    def where(package):
+        item = archive.getinfo(package["Path"].lstrip("/"))
+        if item.compress_type != zipfile.ZIP_STORED:
+            raise Problem("Samsung's archive for Tizen %s has a new form" % version)
+        remote.seek(item.header_offset + 26)
+        lengths = remote.read(4)
+        return remote.url, item.header_offset + 30 + int.from_bytes(lengths[:2], "little") + int.from_bytes(lengths[2:], "little")
+    return packages(archive.read(LIST).decode()), where
+
+
+def download(url, start, size, sha256, path, tell):
+    """Gets size bytes from start on. A download that was cut off goes on where it stopped."""
+    part, tries = path + ".part", 0
+    while (have := os.path.getsize(part) if os.path.exists(part) else 0) < size:
+        try:
+            with get(url, start + have, start + size - 1) as answer, open(part, "ab") as out:
+                if answer.status != 206:
+                    raise Problem("the server sends no parts of " + url)
+                while data := answer.read(1 << 20):
+                    out.write(data)
+                    tell(len(data))
+                    tries = 0
+        except (OSError, http.client.HTTPException) as error:
+            tries += 1
+            if tries == 6:
+                raise Problem("the download stopped: %s. Run the command again to go on" % error)
+            time.sleep(2 ** tries)
+    digest = hashlib.sha256()
+    with open(part, "rb") as file:
+        while data := file.read(1 << 20):
+            digest.update(data)
+    if digest.hexdigest() != sha256.lower():
+        os.remove(part)
+        raise Problem("a download was damaged (%s). Run the command again" % os.path.basename(path))
+    os.replace(part, path)
+
+
+def unpack(path, folder):
+    with zipfile.ZipFile(path) as archive:
+        for item in archive.infolist():
+            kind = item.external_attr >> 16
+            target = archive.extract(item, folder)
+            if stat.S_ISLNK(kind):
+                with open(target) as file:
+                    link = file.read()
+                os.remove(target)
+                os.symlink(link, target)
+            elif not item.is_dir() and kind & 0o111:
+                os.chmod(target, 0o755)
+
+
+def fetch(version, pattern, folder, say):
+    """Downloads and unpacks the packages of a version whose names match."""
+    say("looking for the files at Samsung")
+    listed, where = source(version)
+    wanted = [p for p in listed if re.fullmatch(pattern, p["Package"])]
+    if not wanted:
+        raise Problem("Samsung's list for Tizen %s names no %s" % (version, pattern))
+    os.makedirs(folder, exist_ok=True)
+    total, done = sum(int(p["Size"]) for p in wanted), [0]
+    if shutil.disk_usage(folder).free < total * 2 + (4 << 30):
+        raise Problem("not enough disk: Tizen %s needs %d GB free in %s" % (version, (total * 2 + (4 << 30)) >> 30, HOME))
+
+    def tell(count):
+        done[0] += count
+        say("downloading %d %% of %d MB" % (min(100, done[0] * 100 // total), total >> 20))
+
+    for package in wanted:
+        path = os.path.join(folder, os.path.basename(package["Path"]))
+        if os.path.exists(path + ".part"):
+            tell(os.path.getsize(path + ".part"))
+        url, first = where(package)
+        download(url, first, int(package["Size"]), package["SHA256"], path, tell)
+        say("unpacking")
+        unpack(path, folder)
+        os.remove(path)
+
+
+def accept_licence(given):
+    """Samsung's files are under Samsung's licence: the person reads it and says yes, once."""
+    folder, yes = os.path.join(HOME, "licence"), os.path.join(HOME, "licence", "accepted")
+    if os.path.exists(yes):
+        return
+    fetch("10", LICENCE, folder, lambda text: None)
+    with open(os.path.join(folder, "pkginfo.manifest"), errors="replace") as file:
+        text = file.read()
+    text = text[text.find("C-license-text:") + 15:] if "C-license-text:" in text else text
+    path = os.path.join(folder, "SAMSUNG-LICENCE.txt")
+    with open(path, "w") as file:
+        file.write(re.sub(r"^ \.$", "", text, flags=re.M))
+    print("The TV images and the emulator are Samsung's. They come from Samsung's servers, under Samsung's licence:\n"
+          "  %s\nYou may not give these files to other people. tvs adds test certificates and a root shell to the\n"
+          "copy on this computer, so that you can install your own apps." % path)
+    if not given:
+        if not sys.stdin.isatty():
+            raise Problem("Samsung's licence is not accepted yet. Run in a terminal: tvs get 9")
+        if input("Do you accept Samsung's licence? [y/N] ").strip().lower() not in ("y", "yes"):
+            raise Problem("not accepted, so nothing was downloaded")
+    open(yes, "w").close()
+
+
+class Lock:
+    """One process at a time, on this name."""
+
+    def __init__(self, name):
+        os.makedirs(HOME, exist_ok=True)
+        self.path = os.path.join(HOME, "." + name + ".lock")
+
+    def __enter__(self):
+        self.file = open(self.path, "w")
+        fcntl.flock(self.file, fcntl.LOCK_EX)
+
+    def __exit__(self, *_):
+        self.file.close()
+
+
+def one(pattern, folder):
+    found = sorted(glob.glob(os.path.join(folder, "**", pattern), recursive=True))
+    return found[0] if found else None
+
+
+def patched(version):
+    """Where the prepared disk of a version is. The name changes when the preparation does."""
+    mark = hashlib.sha1()
+    for name in ("patch-image.sh", "guest-agent.sh", "disk.py"):
+        with open(os.path.join(HERE, name), "rb") as file:
+            mark.update(file.read())
+    for root in sign.roots(os.path.join(HOME, "certificates")):
+        with open(root, "rb") as file:
+            mark.update(file.read())
+    return os.path.join(HOME, "images", version, "disk-%s.raw" % mark.hexdigest()[:10])
+
+
+def have(version):
+    return one("emulimg-*", os.path.join(HOME, "images", version)) is not None
+
+
+def prepare(version, say):
+    """Everything a TV of this version needs: the disk, the kernel and the skin folder."""
+    if not os.path.exists(os.path.join(PROGRAM, "bin/emulator-x86_64")) or not have(version):
+        accept_licence(False)
+    with Lock("emulator"):
+        if not os.path.exists(os.path.join(HOME, "emulator", "complete")):
+            fetch("10", EMULATOR, os.path.join(HOME, "emulator"), say)
+            # The emulator calls this every 2 seconds. Samsung's sdb would start a server that takes hold of
+            # every TV on this computer, and then an app on a TV cannot reach that TV's own sdbd.
+            tool = os.path.join(HOME, "emulator/data/tools/sdb")
+            os.makedirs(os.path.dirname(tool), exist_ok=True)
+            with open(tool, "w") as file:
+                file.write("#!/bin/sh\n# a stand-in for sdb: see images.py of tv-harness\nexit 0\n")
+            os.chmod(tool, 0o755)
+            open(os.path.join(HOME, "emulator", "complete"), "w").close()
+    folder = os.path.join(HOME, "images", version)
+    with Lock("image-" + version):
+        if not have(version):
+            new = folder + ".new"
+            fetch(version, IMAGE, new, say)
+            os.replace(new, folder)
+        image, disk = one("emulimg-*", folder), patched(version)
+        if not os.path.exists(disk):
+            say("preparing the disk, once")
+            for old in glob.glob(os.path.join(folder, "disk-*.raw")):
+                os.remove(old)
+            work = os.path.join(folder, "work")
+            env = dict(os.environ, CERTIFICATES=os.path.join(HOME, "certificates"), EMU_DNS="1" if version in ("3.0", "4.0") else "")
+            done = subprocess.run([os.path.join(HERE, "patch-image.sh"), image, work], env=env, capture_output=True, text=True)
+            if done.returncode == 0:
+                os.replace(os.path.join(work, "disk.raw"), disk)
+            shutil.rmtree(work, ignore_errors=True)
+            if done.returncode:
+                raise Problem("the disk of Tizen %s could not be prepared:\n%s" % (version, (done.stdout + done.stderr)[-1500:]))
+    kernel = one("bzImage.x86_64" if image.endswith("x86_64") else "bzImage.x86", folder)
+    return disk, kernel, one("tv-samsung/emulator-resources/skins/tv-1920x1080", folder)
