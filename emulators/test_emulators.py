@@ -219,6 +219,53 @@ class Apps(unittest.TestCase):
                     tv.identity(file.name)
 
 
+class Starts(unittest.TestCase):
+    """The quick start from a save, with the emulator replaced."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.save, self.boots = os.path.join(self.folder.name, "saved-1"), []
+
+    def start(self, keep, boot):
+        def noted(version, files, say, graphics, live_tv, save=None):
+            self.boots.append("save" if save else "cold")
+            return boot(save)
+        with mock.patch.multiple(tv, saved=lambda *_: self.save, keep=keep, boot=noted), \
+                mock.patch.object(images, "prepare", lambda *_: ("disk", "kernel", "skin")):
+            tv.start("9", lambda text: None)
+
+    def test_a_save_is_made_once_and_used_by_each_start(self):
+        made = []
+
+        def keep(version, files, save, say, graphics):
+            made.append(save)
+            os.mkdir(save)
+        self.start(keep, lambda save: True)
+        self.start(keep, lambda save: True)
+        self.assertEqual((made, self.boots), ([self.save], ["save", "save"]))
+
+    def test_a_save_that_does_not_load_is_removed_and_the_tv_boots(self):
+        for error in (None, BlockingIOError(), TimeoutError("no answer"), images.Problem("no window manager")):
+            with self.subTest(error=error):
+                self.boots = []
+                os.mkdir(self.save)
+
+                def boot(save):
+                    if save and error:
+                        raise error
+                    return not save
+                self.start(lambda *_: self.fail("the save was made again"), boot)
+                self.assertEqual(self.boots, ["save", "cold"])
+                self.assertFalse(os.path.exists(self.save))
+
+    def test_a_tv_that_cannot_be_saved_boots(self):
+        def keep(*_):
+            raise images.Problem("the TV could not be saved")
+        self.start(keep, lambda save: True)
+        self.assertEqual(self.boots, ["cold"])
+
+
 class Script(unittest.TestCase):
     def test_run_sh_ends_after_its_emulator(self):
         folder = tempfile.TemporaryDirectory()

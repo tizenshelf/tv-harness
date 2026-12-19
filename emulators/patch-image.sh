@@ -6,6 +6,8 @@
 #    first and has the second, and without it every web service gets empty tizen.* objects;
 #  - root commands over the second serial port (guest-agent.sh);
 #  - round corners on Tizen 8 to 10, as on a TV;
+#  - a window manager that waits for /run/tvs.go when the kernel was started with "tvs_hold" (tv.py, keep).
+#    Such a TV has no /dev/yagl yet: Tizen 3.0 to 5.5 would choose an OpenGL library that draws nothing;
 #  - no copy of the TV's error log on the serial port: each byte of it leaves the virtual machine, 9 seconds of
 #    processor in the first 40 of Tizen 9. "tvs log" reads another file;
 #  - with EMU_DNS=1, a name server that answers.
@@ -60,6 +62,15 @@ EOF
     debugfs -R "stat /usr/lib/$d" "$R" 2>&1 | grep -q "not found" && debugfs -R "stat /usr/lib64/$d" "$R" 2>&1 | grep -q Inode && echo "symlink /usr/lib/$d /usr/lib64/$d"
   done
   echo "symlink /usr/lib/systemd/system/basic.target.wants/tsroot.service /usr/lib/systemd/system/tsroot.service"
+  WM=/usr/bin/run_enlightenment.sh
+  { echo 'if grep -q tvs_hold /proc/cmdline; then while [ ! -e /run/tvs.go ]; do sleep 0.05; done; fi'; debugfs -R "cat $WM" "$R" 2>/dev/null; } > "$W/wm.sh"
+  echo "rm $WM"; echo "write $W/wm.sh $WM"; echo "sif $WM mode 0100755"; echo "sif $WM uid 0"; echo "sif $WM gid 0"; echo "ea_set $WM security.SMACK64 _"
+  GL=/etc/profile.d/opengl-es-setup-yagl-env.sh
+  if debugfs -R "stat $GL" "$R" 2>&1 | grep -q Inode; then
+    debugfs -R "cat $GL" "$R" 2>/dev/null | sed 's#if \[ -e /dev/yagl \]#if [ -e /dev/yagl ] || grep -q tvs_hold /proc/cmdline#' > "$W/gl.sh"
+    grep -q tvs_hold "$W/gl.sh" || { echo "the choice of OpenGL has a new form" >&2; exit 1; }
+    echo "rm $GL"; echo "write $W/gl.sh $GL"; echo "sif $GL mode 0100770"; echo "sif $GL uid 0"; echo "sif $GL gid 0"; echo "ea_set $GL security.SMACK64 _"
+  fi
   # EMU_DNS=1 (Tizen 3 and 4): the image's connman writes only fec0::3, which this emulator does
   # not answer. Every process then reads a fixed file naming
   # QEMU's own DNS, 10.0.2.3, from boot on.
@@ -99,5 +110,6 @@ fi
 debugfs -w -f "$W/p.cmd" "$P" 2>&1 | grep -iv '^debugfs [0-9]' | grep -v '^$' || true
 for p in "$R" "$P"; do e2fsck -fn "$p" >/dev/null 2>&1 || { echo "fsck failed on $p"; exit 1; }; done
 debugfs -R "cat $FP" "$R" 2>/dev/null | grep -q "tv-harness test root" || { echo "the certificates are not in the image"; exit 1; }
+debugfs -R "cat /usr/bin/run_enlightenment.sh" "$R" 2>/dev/null | grep -q enlightenment || { echo "the window manager is not in the image"; exit 1; }
 debugfs -R "stat /usr/lib/systemd/system/basic.target.wants/tsroot.service" "$R" 2>&1 | grep -q Inode || { echo "the root shell is not in the image"; exit 1; }
 python3 -I "$E/disk.py" join "$W" "$OUT/disk.raw"
