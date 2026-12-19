@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,12 +22,30 @@ writeFileSync(
   path.join(home, "profiles", "test-tv", "profile.json"),
   JSON.stringify({ extends: "tizen-9", performance: null, serviceNode: null })
 );
+// tvs is a Python program: this python3 stands in for it, with one TV that runs and has an app.
+const bin = path.join(home, "bin");
+mkdirSync(bin);
+writeFileSync(
+  path.join(bin, "python3"),
+  `#!/bin/sh
+shift
+echo "$@" >> "${home}/tvs.log"
+case "$1" in
+  list) echo '[{"version": "9", "state": "on", "downloaded": true}]' ;;
+  install) echo "Tizen 9    Abcdefghij.App  installed" ;;
+  eval) echo '"its title"' ;;
+  shot) printf picture > "$4/tizen-9.png" ;;
+esac
+`
+);
+chmodSync(path.join(bin, "python3"), 0o755);
 const server = spawn(process.execPath, [path.join(root, "bin", "tv-harness.mjs"), "mcp"], {
   cwd: home,
   stdio: ["pipe", "pipe", "inherit"],
   env: {
     ...process.env,
     HOME: home,
+    PATH: `${bin}:${process.env.PATH}`,
     TV_HARNESS_HOME: path.join(home, "profiles"),
     PLAYWRIGHT_BROWSERS_PATH:
       process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(os.homedir(), ".cache", "ms-playwright")
@@ -125,6 +151,37 @@ test("an MCP client starts the fixture app, sees it and drives it", async (t) =>
     const failed = (await tool("start_app", { app: path.join(home, "missing") })).result;
     assert.equal(failed.isError, true);
     assert.match(failed.content[0].text, /did not start/);
+  });
+
+  await t.test("an app on an emulator takes the same calls", async () => {
+    const app = path.join(root, "test", "fixtures", "app");
+    const said = async (name, args) => (await tool(name, args)).result.content[0];
+    assert.match(
+      (await said("start_app", { app, tizen: "9", profile: "tizen-9" })).text,
+      /browser/
+    );
+    assert.match((await said("start_app", { app, tizen: "2.4" })).text, /no Tizen 2.4 emulator/);
+    assert.equal(
+      (await said("start_app", { app, tizen: "9" })).text,
+      "Abcdefghij.App on Tizen 9, in an emulator"
+    );
+    assert.equal((await said("evaluate", { expression: "document.title" })).text, '"its title"');
+    assert.match((await said("press_key", { key: "Enter" })).text, /needs expect/);
+    await tool("press_key", { key: "Enter", expect: "#play:focus" });
+    const picture = await said("screenshot");
+    assert.equal(Buffer.from(picture.data, "base64").toString(), "picture");
+    assert.match((await said("measure_keys", { keys: "ArrowUp" })).text, /browser only/);
+    assert.equal((await said("stop_app")).text, "stopped");
+    const asked = readFileSync(path.join(home, "tvs.log"), "utf8").trim().split("\n");
+    assert.deepEqual(
+      asked.filter((line) => !/^(list|shot)/.test(line)),
+      [
+        `install ${app} 9 --devtools`,
+        "eval 9 -- document.title",
+        "key 9 OK --expect=#play:focus",
+        "close Abcdefghij.App 9"
+      ]
+    );
   });
 
   await t.test("the app ends with the server's input", async () => {

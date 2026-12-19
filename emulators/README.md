@@ -24,23 +24,37 @@ To use `tvs` from every folder: `ln -s "$PWD/tvs" ~/.local/bin/tvs`.
 
 ## Commands
 
-| Command                                                    | What it does                                                |
-| ---------------------------------------------------------- | ----------------------------------------------------------- |
-| `tvs start [version ...]`                                  | Starts TVs, and downloads them if necessary                 |
-| `tvs stop [version ...]`                                   | Stops TVs. A stopped TV forgets everything                  |
-| `tvs list`                                                 | Shows each version and its state. `--json` is for programs  |
-| `tvs view`                                                 | Opens the live view                                         |
-| `tvs share [on\|off]`                                      | Opens the view to your phone or another computer            |
-| `tvs install <app.wgt> [version ...]`                      | Signs, installs and opens an app                            |
-| `tvs open <app id>`, `tvs remove <package id>`, `tvs apps` | Work with the installed apps                                |
-| `tvs key <version> Right Right OK`                         | Presses keys of the remote                                  |
-| `tvs shot [version ...]`                                   | Saves a picture of the screen, 1920x1080                    |
-| `tvs shell <version> '<command>'`                          | Runs a command as root in the TV                            |
-| `tvs log [version] --only <text>`                          | Shows the system log of the TV                              |
-| `tvs get [version ...]`                                    | Downloads versions now, so that a later start does not wait |
+| Command                                                                          | What it does                                                |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `tvs start [version ...]`                                                        | Starts TVs, and downloads them if necessary                 |
+| `tvs stop [version ...]`                                                         | Stops TVs. A stopped TV forgets everything                  |
+| `tvs list`                                                                       | Shows each version and its state. `--json` is for programs  |
+| `tvs view`                                                                       | Opens the live view                                         |
+| `tvs share [on\|off]`                                                            | Opens the view to your phone or another computer            |
+| `tvs install <app.wgt> [version ...]`                                            | Signs, installs and opens an app                            |
+| `tvs open <app id>`, `tvs close <app id>`, `tvs remove <package id>`, `tvs apps` | Work with the installed apps                                |
+| `tvs devtools <version> <app id>`                                                | Opens an app and lets Chrome inspect it                     |
+| `tvs eval <version> '<javascript>'`                                              | Runs JavaScript in an app that was opened with `--devtools` |
+| `tvs key <version> Right Right OK`                                               | Presses keys of the remote                                  |
+| `tvs shot [version ...]`                                                         | Saves a picture of the screen, 1920x1080                    |
+| `tvs shell <version> '<command>'`                                                | Runs a command as root in the TV                            |
+| `tvs log [version] --only <text>`                                                | Shows the system log of the TV                              |
+| `tvs get [version ...]`                                                          | Downloads versions now, so that a later start does not wait |
 
 `all` means every version. When one TV runs, you can leave out the version (not in `key` and `shell`).
 `tvs <command> --help` explains each command.
+
+## Look inside your app
+
+```sh
+./tvs devtools 9 AbCdEfGhIj.App                         # Chrome's DevTools: elements, console, network
+./tvs install my-app.wgt 9 --devtools                   # install and open it, for the commands below
+./tvs eval 9 'document.activeElement.id'                # run JavaScript in it
+./tvs key 9 OK --expect '#play:focus'                   # press OK only if this has the focus
+```
+
+This works on every version. The app starts again when it opens with DevTools. `tvs devtools` keeps the TV's
+developer port for itself: an app that uses this port, such as a store, waits until you end it.
 
 ## The view
 
@@ -121,13 +135,14 @@ The graphics card draws the TVs when a test picture on it is correct. If not, th
 
 ## How it works
 
-| File                                                     | What it does                                                 |
-| -------------------------------------------------------- | ------------------------------------------------------------ |
-| `tvs`                                                    | The command                                                  |
-| `images.py`                                              | Downloads from Samsung, and prepares the disk of a version   |
-| `patch-image.sh`, `disk.py`, `guest-agent.sh`            | The changes to the copy of the disk                          |
-| `tv.py`, `rootsh.py`                                     | Start and stop a TV, run a command in it, install an app     |
-| `run.sh`, `display.sh`, `gpu-probe.py`                   | Run the emulator on a hidden display, and choose who draws   |
-| `sign.py`                                                | Signs an app                                                 |
-| `keys.py`, `view.py`, `view.html`, `enter.html`, `qr.py` | The remote and the live view                                 |
-| `test_emulators.py`                                      | Tests that need no TV: `python3 emulators/test_emulators.py` |
+| File                                                     | What it does                                                   |
+| -------------------------------------------------------- | -------------------------------------------------------------- |
+| `tvs`                                                    | The command                                                    |
+| `images.py`                                              | Downloads from Samsung, and prepares the disk of a version     |
+| `patch-image.sh`, `disk.py`, `guest-agent.sh`            | The changes to the copy of the disk                            |
+| `tv.py`, `rootsh.py`                                     | Start and stop a TV, run a command in it, install an app       |
+| `run.sh`, `display.sh`, `gpu-probe.py`                   | Run the emulator on a hidden display, and choose who draws     |
+| `devtools.py`                                            | Reaches the DevTools of an app through the TV's developer port |
+| `sign.py`                                                | Signs an app                                                   |
+| `keys.py`, `view.py`, `view.html`, `enter.html`, `qr.py` | The remote and the live view                                   |
+| `test_emulators.py`                                      | Tests that need no TV: `python3 emulators/test_emulators.py`   |
