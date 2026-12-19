@@ -313,7 +313,12 @@ def install(app, names, replace=False, launch=True):
 
 
 def close(version, app):
-    shell(version, "wascmd -t {0} >/dev/null 2>&1; app_launcher -k {0} >/dev/null 2>&1; for i in $(seq 20); do app_launcher -S | grep -qF {0} || break; sleep 0.2; done".format(app))
+    # The TV takes an app off its list before the process has ended, and an app opened in between does not start. So wait for
+    # the process. [A]bc finds Abc, and not the command that looks for it.
+    gone = "! grep -qs 'bin/[%s]%s' /proc/[0-9]*/cmdline" % (app[0], app[1:])
+    said, code = shell(version, "wascmd -t {0} >/dev/null 2>&1; app_launcher -k {0} >/dev/null 2>&1; for i in $(seq 100); do {1} && exit 0; sleep 0.2; done; exit 1".format(app, gone))
+    if code:
+        raise Problem("%s did not close on Tizen %s" % (app, version))
 
 
 def open_with_devtools(version, app):
