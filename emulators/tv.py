@@ -401,7 +401,8 @@ def install(app, names, replace=False, launch=True):
         with Served(signed) as url:
             def one(version):
                 file = "/home/owner/share/tmp/sdk_tools/tmp/%s.wgt" % package
-                put = "mkdir -p ${F%%/*}; curl -sfo $F %s && wascmd -i %s -p $F 2>&1; rm -f $F" % (url, package)
+                # some images come without this folder, and Samsung's own sdb writes into it as another user
+                put = "mkdir -p ${F%%/*}; chmod 777 ${F%%/*} ${F%%/*/*} ${F%%/*/*/*}; curl -sfo $F %s && wascmd -i %s -p $F 2>&1; rm -f $F" % (url, package)
                 try:
                     text, _ = shell(version, "F=%s; %s" % (file, put), 180)
                     if replace and re.search(r"author certificate not match|118\s*,\s*-11", text, re.I):
