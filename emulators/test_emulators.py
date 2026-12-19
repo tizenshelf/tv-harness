@@ -266,6 +266,30 @@ class Starts(unittest.TestCase):
         self.assertEqual(self.boots, ["cold"])
 
 
+class Memory(unittest.TestCase):
+    def give_back(self, free, sizes):
+        sent, sizes = [], iter(sizes)
+
+        def monitor(path, command):
+            sent.append(command)
+            return "balloon: actual=%d" % next(sizes) if command == "info balloon" else ""
+        with mock.patch.multiple(tv, monitor=monitor, shell=lambda *_: ("%d\n" % free, 0)), mock.patch.object(tv.time, "sleep"):
+            try:
+                return tv.give_back("9"), sent
+            except StopIteration:
+                return None, sent
+
+    def test_a_tv_gives_back_what_it_does_not_use_and_has_all_its_memory_after(self):
+        given, sent = self.give_back(1600, [1500, 1060, 1060])
+        self.assertEqual((given, sent[0], sent[-1]), (988, "balloon 1048", "balloon 2048"))
+
+    def test_a_tv_has_its_memory_also_when_the_emulator_does_not_answer(self):
+        self.assertEqual(self.give_back(1600, [])[1][-1], "balloon 2048")
+
+    def test_a_tv_that_needs_its_memory_keeps_it(self):
+        self.assertEqual(self.give_back(500, []), (0, []))
+
+
 class Script(unittest.TestCase):
     def test_run_sh_ends_after_its_emulator(self):
         folder = tempfile.TemporaryDirectory()
