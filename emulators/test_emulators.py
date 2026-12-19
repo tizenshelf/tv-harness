@@ -304,6 +304,18 @@ class View(unittest.TestCase):
         self.addCleanup(view.Phone.off)
         self.here = server.server_address
 
+    def test_pictures_end_with_the_screen_that_they_show(self):
+        film = ["bash", "-c", "printf 'content-length: 3\\r\\n\\r\\nabc'; exec sleep 60"]
+        start, screens = subprocess.Popen, ["first"]
+        with mock.patch.object(view, "screen", lambda display: screens[-1]), mock.patch.object(view.subprocess, "Popen", lambda command, **more: start(film, **more)):
+            link = http.client.HTTPConnection(*self.here, timeout=10)
+            link.request("GET", "/feed?77.480.8")
+            answer = link.getresponse()
+            self.assertEqual(answer.read(11), struct.pack(">II", 77, 3) + b"abc")
+            screens.append("the TV started again")
+            self.assertLess(len(answer.read(24)), 24, "the feed goes on, with a sign of life every 2 seconds, and no new picture")
+            link.close()
+
     def ask(self, at, path, method="GET", **headers):
         link = http.client.HTTPConnection(*at, timeout=5)
         link.request(method, path, headers={name.replace("_", "-"): value for name, value in headers.items()})
