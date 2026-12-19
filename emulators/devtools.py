@@ -83,6 +83,10 @@ class Developer:
         self.close()
 
     def close(self):
+        try:
+            self.socket.shutdown(socket.SHUT_RDWR)  # close() alone does nothing while listen() waits for data
+        except OSError:
+            pass  # the TV was first
         self.socket.close()
 
     def send(self, command, one, two, data=b""):

@@ -412,6 +412,12 @@ class DevTools(unittest.TestCase):
             self.assertEqual(devtools.Page(tv, 4711).evaluate("long('\\'\"')"), "x" * 70000)
         self.assertIn(json.dumps("long('\\'\"')"), self.tv.asked[0])
 
+    def test_a_closed_connection_leaves_the_tv_free_for_the_next(self):
+        with devtools.Developer(self.tv.port) as tv:
+            listener = tv.listener
+        listener.join(5)
+        self.assertFalse(listener.is_alive(), "the TV takes one client at a time, and still has this one")
+
     def test_chrome_reaches_the_app_through_a_port_of_this_computer(self):
         with devtools.Developer(self.tv.port) as tv:
             server = devtools.forward(tv, 4711)
