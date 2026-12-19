@@ -116,7 +116,8 @@ The graphics card draws the TVs when a test picture on it is correct. If not, th
 
 - `tvs` makes a copy of Samsung's disk and changes the copy: it adds test certificates that it makes on
   your computer, a root shell that only your computer can reach, and the setting for round corners, which
-  Samsung's emulator has off.
+  Samsung's emulator has off. It also stops the copy of the error log on the serial port, which used much of the
+  processor.
 - The images and the emulator are Samsung's. They come from Samsung's servers, under Samsung's licence, and
   you may not give them to other people. Nothing of them is in this repository.
 - Samsung's emulator opens the TV's developer port (26101 to 26191) on all network cards. Do not run it in a

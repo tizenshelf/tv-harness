@@ -6,6 +6,8 @@
 #    first and has the second, and without it every web service gets empty tizen.* objects;
 #  - root commands over the second serial port (guest-agent.sh);
 #  - round corners on Tizen 8 to 10, as on a TV;
+#  - no copy of the TV's error log on the serial port: each byte of it leaves the virtual machine, 9 seconds of
+#    processor in the first 40 of Tizen 9. "tvs log" reads another file;
 #  - with EMU_DNS=1, a name server that answers.
 # The image itself is not changed. images.py calls it, with CERTIFICATES set.
 set -euo pipefail
@@ -75,7 +77,8 @@ if [ "${EMU_DNS:-}" = 1 ]; then
   debugfs -w -R "set_inode_field /etc/resolv.emu flags $(printf '0x%x' $((F | 0x10)))" "$R" >/dev/null 2>&1
 fi
 { for r in author distributor; do h=$(openssl x509 -in "$CERTIFICATES/$r-root.pem" -noout -subject_hash)
-  echo "symlink /etc/ssl/certs/$h.0 /usr/share/ca-certificates/certs/$h.0"; done; } > "$W/p.cmd"
+  echo "symlink /etc/ssl/certs/$h.0 /usr/share/ca-certificates/certs/$h.0"; done
+  echo "write /dev/null /etc/disable_dlogutil"; } > "$W/p.cmd"
 # Samsung's emulator is "local set 1" in the TV's feature settings, where round corners are off: Home of
 # Tizen 8 to 10 then draws its white button and its tiles as hard boxes. Set 0 has them on. The file
 # keeps its mode and label, else the TV shows "FMS Error" and goes back to the defaults.
