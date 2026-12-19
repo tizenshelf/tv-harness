@@ -219,10 +219,11 @@ test("a service's reply comes as late as on the TV: later on its first start", a
   t.after(() => services.stopAll());
   const cold = await ask(services, "Example001.Replier", "start");
   assert.deepEqual(cold.answer, ["start", "SecurityError: Permission denied"]);
-  assert.ok(cold.ms >= 600, `cold ${cold.ms} ms`);
+  // A timer can end a millisecond early by the clock.
+  assert.ok(cold.ms >= 598, `cold ${cold.ms} ms`);
   const warm = await ask(services, "Example001.Replier", "notice");
   assert.equal(warm.answer[0], "notice");
-  assert.ok(warm.ms >= 300 && warm.ms < 600, `warm ${warm.ms} ms`);
+  assert.ok(warm.ms >= 298 && warm.ms < 600, `warm ${warm.ms} ms`);
 });
 
 test("a service with filesystem.read resolves its private folder at the TV's path", async (t) => {

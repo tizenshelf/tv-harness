@@ -325,6 +325,7 @@ test("a service's reply reaches the page that asked for one", async () => {
 test("launching another app the TV has puts the page behind it", async () => {
   const tab = await tv({ ...loadProfile("tizen-9"), installed: ["Other001.App"] });
   calls.length = 0;
+  const launched = tab.waitForResponse("**/__harness/app-launch");
   const seen = await tab.evaluate(
     () =>
       new Promise((resolve) => {
@@ -341,6 +342,7 @@ test("launching another app the TV has puts the page behind it", async () => {
       })
   );
   assert.deepEqual(seen, ["started", "hidden"]);
+  await launched;
   assert.deepEqual(calls, [{ action: "app-launch", body: { id: "Other001.App" } }]);
 });
 
