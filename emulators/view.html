@@ -46,8 +46,8 @@ h1{font-size:18px;margin:0;font-weight:700}
 .tv{position:absolute;top:0;left:0;touch-action:none;background:#000;border-radius:8px;box-shadow:0 0 0 1px var(--rule)}
 .tv.on{box-shadow:0 0 0 2px var(--rule)}
 #tvs:focus-visible{outline:none}
-.tv.on.live{box-shadow:0 0 0 3px var(--action)}
-#tvs.all .tv{box-shadow:0 0 0 3px var(--action)}
+.tv.on.live,#tvs.all .tv{box-shadow:0 0 0 2px var(--action)}
+#tvs.one .tv{box-shadow:0 0 0 1px var(--rule)}
 .tv canvas{display:block;width:100%;height:100%;border-radius:8px}
 .tv span{position:absolute;left:2px;right:2px;top:calc(100% + 5px);font-weight:600;font-size:14px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink2)}
 .tv.on span{color:var(--ink)}
@@ -76,16 +76,23 @@ h1{font-size:18px;margin:0;font-weight:700}
 #phone:hover{background:var(--raised)}
 #phone svg{width:18px;height:18px}
 #phone.on{border-color:var(--action);color:var(--action)}
-dialog{border:0;border-radius:14px;padding:28px;background:var(--panel);color:var(--ink);width:min(400px,calc(100vw - 32px));text-align:center}
+dialog{border:0;border-radius:14px;padding:28px;background:var(--panel);color:var(--ink);width:min(620px,calc(100vw - 32px))}
 dialog::backdrop{background:rgba(5,4,4,.72)}
-dialog h2{margin:0 0 6px;font-size:21px}
-dialog p{margin:0 0 18px;color:var(--ink2);text-wrap:pretty}
-dialog img{display:block;width:232px;height:232px;margin:0 auto 18px;border-radius:8px;background:#fff}
-dialog .url{font-size:13px;overflow-wrap:anywhere;user-select:all}
-dialog .ends{display:flex;gap:10px;justify-content:center}
+dialog h2{margin:0 0 20px;font-size:21px}
+dialog h3{margin:0 0 12px;font-size:15px}
+dialog p{margin:0 0 8px;color:var(--ink2);text-wrap:pretty}
+dialog .ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:28px}
+dialog img{display:block;width:200px;height:200px;margin:0 0 12px;border-radius:8px;background:#fff}
+.copy{display:block;margin:0 0 20px;padding:10px 14px;border-radius:8px;background:var(--ground);font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+.copy:hover{background:var(--raised)}
+#lan-code{display:block;font-size:40px;line-height:1.2;font-weight:700;letter-spacing:.06em;font-variant-numeric:tabular-nums;user-select:all}
+#lan-code.gone{font-size:15px;font-weight:400;letter-spacing:0;color:var(--ink2)}
+dialog .fine{margin:20px 0;font-size:14px}
+dialog .ends{display:flex;gap:10px;justify-content:flex-end}
 .plain{height:44px;padding:0 22px;border-radius:22px;border:1px solid var(--rule);font-weight:600}
 .plain:hover{background:var(--raised)}
-.row .name,#tabs,#more{display:none}
+.row .name,#tabs,#more,#keys{display:none}
+#end{position:absolute;left:0;width:1px;height:1px}
 #tabs{grid-area:tabs}
 /* a narrow window, a tablet, a phone: the running TVs as tabs, the list in a sheet, the remote below */
 @media (max-width:900px){
@@ -114,42 +121,56 @@ dialog .ends{display:flex;gap:10px;justify-content:center}
   button,#tvs{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
   .power,.pick{min-height:48px}#mode button{height:44px;padding:0 14px}
 }
+/* a phone or a tablet: All is a page of TVs to scroll and to pinch, without the remote. One has it, until it is hidden */
+@media (pointer:coarse) and (max-width:900px),(pointer:coarse) and (max-height:500px){
+  .grid #remote,.grid #tabs,.bare #remote{display:none}
+  .grid #tvs{overflow-y:auto;touch-action:pan-y;scrollbar-width:none}
+  .grid .tv{touch-action:pan-y}
+  .grid .tv.on.live{box-shadow:0 0 0 1px var(--rule)}
+  .tv{transition:transform .24s cubic-bezier(.2,.9,.25,1),width .24s cubic-bezier(.2,.9,.25,1),height .24s cubic-bezier(.2,.9,.25,1)}
+  .tv.new,.tv[hidden]{transition:none}
+  .tv:active{box-shadow:0 0 0 2px var(--action)}
+  #tabs #keys{display:grid;place-items:center;width:44px;padding:0}
+  .bare #tabs #keys{background:none;box-shadow:inset 0 0 0 1px var(--rule);color:var(--ink2)}
+  .single.few #tabs{display:contents}.few #running{display:none}
+  .few #tabs #keys{position:fixed;z-index:1;top:calc(8px + env(safe-area-inset-top));right:116px}
+  #remote{animation:rise .24s cubic-bezier(.2,.9,.25,1)}
+  #hint.bad{position:fixed;inset:auto 12px calc(12px + env(safe-area-inset-bottom));z-index:2;width:auto;padding:12px 16px;border-radius:10px;background:var(--raised);text-align:left}
+  #hint:not(.bad){display:none}
+}
+@keyframes rise{from{transform:translateY(24px);opacity:0}}
 /* a phone upright: one TV on top, the remote where the thumb is */
 @media (max-width:600px) and (orientation:portrait){
   #bar{padding:calc(8px + env(safe-area-inset-top)) 14px 8px;flex-wrap:nowrap}
-  #hint:not(.bad){display:none}
-  #hint.bad{position:fixed;inset:auto 12px calc(12px + env(safe-area-inset-bottom));z-index:2;width:auto;padding:12px 16px;border-radius:10px;background:var(--raised)}
   body:not(.few) h1{position:absolute;clip-path:inset(50%)}
-  #remote{display:grid;grid-template:auto auto/1fr 1fr;justify-items:center;align-items:center;gap:18px 12px;padding:18px 16px calc(18px + env(safe-area-inset-bottom));border-top:1px solid var(--rule)}
-  #pad{grid-column:1/-1;grid-template:repeat(3,76px)/repeat(3,76px);border-radius:114px}
-  #pad .key{width:76px;height:76px;border-radius:38px}
-  #pad svg{width:28px;height:28px}
-  .key{width:56px;height:56px;border-radius:28px}
-  #remote .row:nth-of-type(2){grid-column:1/-1;gap:34px}
-  #file{justify-self:end;height:48px}
-  #remote .row:nth-of-type(3){justify-self:start}
-}
-/* a small phone: one row of keys without names, so that the picture keeps its place */
-@media (max-width:600px) and (max-height:760px) and (orientation:portrait){
-  #remote{display:flex;flex-flow:row wrap;gap:12px 8px;padding:12px 8px calc(12px + env(safe-area-inset-bottom))}
-  #pad{grid-template:repeat(3,58px)/repeat(3,58px);border-radius:87px;margin:0 60px}
-  #pad .key{width:58px;height:58px;border-radius:29px}
-  .key{width:46px;height:46px;border-radius:23px}
-  #remote .row:nth-of-type(n){gap:8px}
+  #remote{flex-flow:row wrap;justify-content:center;gap:16px 10px;padding:16px 10px calc(16px + env(safe-area-inset-bottom));border-top:1px solid var(--rule)}
+  #pad{grid-template:repeat(3,72px)/repeat(3,72px);border-radius:108px;margin:0 60px}
+  #pad .key{width:72px;height:72px;border-radius:36px}
+  .key{width:52px;height:52px;border-radius:26px}
+  #remote .row:nth-of-type(n){gap:10px}
   .row .name{display:none}
   .row .key{margin:0}
-  #file{width:46px;height:46px;padding:0;justify-content:center;font-size:0;gap:0}
+  #file{width:52px;height:52px;border-radius:26px;padding:0;justify-content:center;font-size:0;gap:0}
+}
+@media (max-width:600px) and (max-height:700px) and (orientation:portrait){
+  #remote{gap:12px 8px;padding:12px 8px calc(12px + env(safe-area-inset-bottom))}
+  #pad{grid-template:repeat(3,56px)/repeat(3,56px);border-radius:84px}
+  #pad .key{width:56px;height:56px;border-radius:28px}
+  .key,#file{width:46px;height:46px}
+  #remote .row:nth-of-type(n){gap:8px}
 }
 /* a phone on its side: the picture, and the remote beside it */
 @media (max-height:500px) and (orientation:landscape){
   body{height:100dvh;grid-template:minmax(0,1fr)/minmax(0,1fr) auto;grid-template-areas:"tvs remote";padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
-  #bar,#tabs,#file,#remote .row:nth-of-type(3){display:none}
+  #bar,#running,#file,#remote .row:nth-of-type(3){display:none}
+  .single #tabs{display:contents}
+  #tabs #keys{position:fixed;z-index:1;top:10px;right:calc(10px + env(safe-area-inset-right))}
   #remote{flex-flow:column;justify-content:center;padding:10px 16px;gap:16px}
   #pad{grid-template:repeat(3,64px)/repeat(3,64px);border-radius:96px}
   #pad .key{width:64px;height:64px;border-radius:32px}
   .row{gap:16px}
 }
-@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 <header id="bar">
   <h1>TV emulators</h1>
@@ -160,14 +181,16 @@ dialog .ends{display:flex;gap:10px;justify-content:center}
   <label id="all" title="A"><input type="checkbox">Send keys to all TVs</label>
   <p id="hint" role="status"></p>
   <button id="more"><svg viewBox="0 0 24 24"><path d="M3 5h18v12H3zM8 21h8"/></svg>TVs</button>
-  <button id="phone" hidden><svg viewBox="0 0 24 24"><path d="M7 3h10v18H7zM11 18h2"/></svg><span>Use on phone</span></button>
+  <button id="phone" hidden><svg viewBox="0 0 24 24"><path d="M3 5h11v9H3zM6 18h5M16 9h5v11h-5z"/></svg><span>Share</span></button>
 </header>
 <nav id="tabs" aria-label="Running TVs">
   <div id="running"></div>
+  <button id="keys"><svg viewBox="0 0 24 24"><path d="M8 2h8v20H8zM12 7h.01M11 12h2M11 16h2"/></svg></button>
 </nav>
 <ul id="list" aria-label="TVs"></ul>
 <main id="tvs" tabindex="0" aria-label="TV screens. The keyboard is the remote of the chosen TV.">
   <div id="none" hidden><h2>No TV is running</h2><p>Start one here, or choose another version. One that is not on this computer yet downloads first.</p><button class="main">Start Tizen 9</button></div>
+  <i id="end"></i>
 </main>
 <aside id="remote" aria-label="Remote">
   <div id="pad">
@@ -190,10 +213,12 @@ dialog .ends{display:flex;gap:10px;justify-content:center}
   <input type="file" accept=".wgt" hidden>
 </aside>
 <dialog id="lan" aria-labelledby="lan-title">
-  <h2 id="lan-title">Scan this with the phone</h2>
-  <p>The phone must be in the same network. Who has the code can control the TVs and install apps on them.</p>
-  <img alt="QR code with the address of this view">
-  <p class="url"></p>
+  <h2 id="lan-title">Use the TVs on another device</h2>
+  <div class="ways">
+    <section><h3>Phone or tablet</h3><img alt="QR code with the address of this view"><p>Scan it with the camera.</p></section>
+    <section><h3>Another computer</h3><p>Open this address there:</p><button class="copy" id="lan-at"></button><p>Then type this code:</p><output id="lan-code"></output></section>
+  </div>
+  <p class="fine">The device must be in the same network. Who has the code can control the TVs and install apps on them.</p>
   <div class="ends"><button class="plain" id="lan-off">Turn off</button><button class="main" id="lan-close">Done</button></div>
 </dialog>
 <script>
@@ -201,8 +226,8 @@ dialog .ends{display:flex;gap:10px;justify-content:center}
 const KEYS = { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Enter: 'OK', Escape: 'Back', Backspace: 'Back', h: 'Home', ' ': 'Play', '+': 'VolumeUp', '=': 'VolumeUp', '-': 'VolumeDown' }
 const $ = (s, from = document) => from.querySelector(s)
 const list = $('#list'), room = $('#tvs'), hint = $('#hint'), all = $('#all input'), picker = $('input[type=file]')
-const finger = matchMedia('(pointer:coarse) and (max-width:900px),(pointer:coarse) and (max-height:500px)').matches, small = matchMedia('(max-width:600px),(max-height:500px)')
-let tvs = [], chosen = null, mode = localStorage.mode || (small.matches ? 'one' : 'grid'), held = null, line = Promise.resolve()
+const finger = matchMedia('(pointer:coarse) and (max-width:900px),(pointer:coarse) and (max-height:500px)').matches
+let tvs = [], chosen = null, mode = localStorage.mode || 'grid', perRow = +localStorage.perRow || 1, held = null, line = Promise.resolve()
 const rows = {}, tiles = {}
 const shown = () => tvs.filter(t => t.display && t.state !== 'off')
 const tv = v => tvs.find(t => t.version === v)
@@ -218,14 +243,14 @@ function say(text, bad) { hint.textContent = text; hint.classList.toggle('bad', 
 function tell() {
   if (Date.now() - saidAt < 4000) return
   const t = tv(chosen)
-  say(!t || !shown().length ? '' : all.checked ? 'Your keys go to every TV.' : finger ? `Tizen ${t.version}. Swipe on the picture, or tap it for OK.` : document.hasFocus() ? `Your keys go to Tizen ${t.version}. Arrows, Enter, Esc.` : 'Click a TV to send it your keys.')
+  say(!t || !shown().length ? '' : all.checked ? 'Your keys go to every TV.' : document.hasFocus() ? `Your keys go to Tizen ${t.version}. Arrows, Enter, Esc.` : 'Click a TV to send it your keys.')
 }
 
 // ---- the pictures: one connection that carries every TV, opened again when the layout wants other sizes
 let feed = null, feedKey = ''
 function wantFeed() {
-  const dpr = devicePixelRatio, want = visible().map(t => {
-    const w = (tiles[t.version].width || 400) * dpr, on = t.version === chosen
+  const want = visible().filter(near).map(t => {
+    const w = (tiles[t.version].width || 400) * (finger && !single() ? 1.5 : devicePixelRatio), on = t.version === chosen
     return `${t.display}.${w <= 560 ? 480 : w <= 1150 ? 960 : 1920}.${on ? 25 : 8}`
   }).join()
   if (want === feedKey) return
@@ -270,8 +295,10 @@ async function draw(display, jpeg) {
   if (picture) picture.close()
 }
 
-// ---- layout: the number of columns that makes the pictures largest
-const visible = () => mode === 'one' ? shown().filter(t => t.version === chosen) : shown()
+// ---- layout: the number of columns that makes the pictures largest; on a phone, the number that the fingers chose
+const single = () => mode === 'one' || finger && shown().length < 2
+const near = t => !finger || single() || (({ top, height }) => top + height > room.scrollTop - height && top < room.scrollTop + room.clientHeight + height)(tiles[t.version])
+const visible = () => single() ? shown().filter(t => t.version === chosen) : shown()
 function layout() {
   const show = visible(), gap = 16, label = 24, W = room.clientWidth - 2 * gap, H = room.clientHeight - 2 * gap
   let best = { w: 0, cols: 1 }
@@ -279,26 +306,71 @@ function layout() {
     const r = Math.ceil(show.length / cols), w = Math.min((W - gap * (cols - 1)) / cols, ((H - gap * (r - 1)) / r - label) * 16 / 9)
     if (w > best.w) best = { w, cols }
   }
-  const w = Math.floor(best.w), h = Math.floor(w * 9 / 16), rowsN = Math.ceil(show.length / best.cols)
-  const left = gap + (W - best.cols * w - (best.cols - 1) * gap) / 2, top = gap + (H - rowsN * (h + label) - (rowsN - 1) * gap) / 2
+  const pages = finger && !single()
+  if (pages) best = { cols: Math.min(perRow, show.length), w: Math.min((W - gap * (perRow - 1)) / perRow, (H - label) * 16 / 9) }
+  const w = Math.max(0, Math.floor(best.w)), h = Math.floor(w * 9 / 16), rowsN = Math.ceil(show.length / best.cols)
+  const left = gap + (W - best.cols * w - (best.cols - 1) * gap) / 2, top = gap + (pages ? 0 : Math.max(0, H - rowsN * (h + label) - (rowsN - 1) * gap) / 2)
   for (const v in tiles) tiles[v].box.hidden = true
   show.forEach((t, i) => {
     const tile = tiles[t.version]
-    tile.box.hidden = false; tile.width = w
-    tile.box.style.cssText = `width:${w}px;height:${h}px;transform:translate(${left + i % best.cols * (w + gap)}px,${top + Math.floor(i / best.cols) * (h + label + gap)}px)`
+    tile.box.classList.toggle('new', tile.box.hidden || !tile.width)
+    tile.box.hidden = false; tile.width = w; tile.height = h
+    tile.top = top + Math.floor(i / best.cols) * (h + label + gap)
+    tile.box.style.cssText = `width:${w}px;height:${h}px;transform:translate(${left + i % best.cols * (w + gap)}px,${tile.top}px)`
   })
-  room.className = mode + (all.checked ? ' all' : '')
+  $('#end').style.top = (pages ? top + rowsN * (h + label + gap) : 0) + 'px'
+  document.body.classList.toggle('grid', !single()); document.body.classList.toggle('single', single() && show.length > 0); document.body.classList.toggle('bare', bare)
+  $('#keys').setAttribute('aria-label', bare ? 'Show the remote' : 'Hide the remote')
+  room.className = (single() ? 'one' : 'grid') + (all.checked ? ' all' : '')
   document.querySelectorAll('#mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode))
   wantFeed()
 }
 function choose(v) {
   chosen = v
-  if (v) history.replaceState(null, '', '#' + v)
+  if (v) history.replaceState(history.state, '', '#' + v)
   for (const k in rows) rows[k].row.classList.toggle('on', k === v && tv(k).state !== 'off')
   for (const k in tiles) { tiles[k].box.classList.toggle('on', k === v); tiles[k].box.classList.toggle('live', k === v && (finger || document.hasFocus())) }
   layout(); tell(); ready(); paintTabs()
 }
-function setMode(m) { mode = localStorage.mode = m; layout() }
+function setMode(m) {
+  if (finger && m === 'one' && mode !== 'one') history.pushState({ one: true }, '', '#' + chosen) // the phone's Back goes to All
+  mode = localStorage.mode = m
+  layout(); tell()
+  if (finger && m === 'one' && tabs[chosen]) tabs[chosen].scrollIntoView({ inline: 'center', block: 'nearest' })
+  if (finger && m === 'grid' && tiles[chosen]) room.scrollTop = tiles[chosen].top - (room.clientHeight - tiles[chosen].height) / 2
+}
+addEventListener('popstate', () => { if (finger && mode === 'one') setMode('grid') })
+
+// ---- a phone: two fingers go from many TVs to one and back, and the remote can be put away
+let bare = localStorage.bare === '1', pinch = null, resting = 0
+const steps = [3, 2, 1, 'one']
+function step(by) {
+  const now = steps.indexOf(single() ? 'one' : perRow), next = steps[now + by]
+  if (!next || shown().length < 2) return
+  if (by > 0 || single()) chosen = single() ? chosen : pinch.on || chosen
+  if (next !== 'one') perRow = localStorage.perRow = next
+  choose(chosen)
+  if (next === 'one') setMode('one')
+  else { if (mode === 'one') setMode('grid'); else layout(); const at = tiles[pinch.on || chosen]; if (at) room.scrollTop = at.top - (room.clientHeight - at.height) / 2 }
+}
+const apart = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY)
+if (finger) {
+  room.addEventListener('touchstart', e => {
+    if (e.touches.length !== 2) return
+    e.preventDefault()
+    const on = document.elementsFromPoint((e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2).find(x => x.classList.contains('tv'))
+    pinch = { from: apart(e), on: Object.keys(tiles).find(v => tiles[v].box === on) }
+  }, { passive: false })
+  room.addEventListener('touchmove', e => {
+    if (!pinch || e.touches.length !== 2) return
+    if (e.cancelable) e.preventDefault()
+    const now = apart(e), by = now > pinch.from * 1.3 ? 1 : now < pinch.from / 1.3 ? -1 : 0
+    if (by) { step(by); pinch.from = now }
+  }, { passive: false })
+  for (const end of ['touchend', 'touchcancel']) room.addEventListener(end, e => { if (!e.touches.length) pinch = null })
+  room.addEventListener('scroll', () => { clearTimeout(resting); resting = setTimeout(wantFeed, 120) }, { passive: true })
+}
+$('#keys').onclick = () => { bare = !bare; localStorage.bare = bare ? '1' : ''; layout() }
 
 // ---- in a narrow window: a tab for each running TV, and the list as a sheet
 const narrow = matchMedia('(max-width:900px),(max-height:500px)'), tabs = {}
@@ -324,7 +396,7 @@ function rowFor(v) {
   const row = make('li'), pick = make('button', 'pick'), power = make('button', 'power'), name = make('b'), sub = make('span', 'sub')
   name.textContent = 'Tizen ' + v
   pick.append(make('i', 'dot'), name, sub); row.append(pick, power); list.append(row)
-  pick.onclick = () => { choose(v); closeSheet(); room.focus() }
+  pick.onclick = () => { choose(v); closeSheet(); if (finger) setMode('one'); room.focus() }
   power.onclick = () => {
     if (tv(v).state === 'off') { post('/start/' + v); tv(v).state = 'starting'; paint(); return }
     if (!power.classList.contains('sure')) { power.classList.add('sure'); power.textContent = 'Stop it?'; setTimeout(() => { power.classList.remove('sure'); paint() }, 3000); return }
@@ -336,18 +408,20 @@ function tileFor(v) {
   const box = make('div', 'tv'), canvas = make('canvas'), tag = make('span')
   canvas.width = 1920; canvas.height = 1080
   box.append(canvas, tag); room.append(box)
-  // a finger: swipe is an arrow key (a longer swipe, more steps), tap is OK, as on a phone remote
+  // a finger: swipe is an arrow key (a longer swipe, more steps), tap is OK, as on a phone remote.
+  // In a phone's All, a swipe scrolls and a tap opens the TV.
   let from = null
   box.onpointerdown = e => { if (e.pointerType === 'touch') { from = { x: e.clientX, y: e.clientY, swiped: false }; box.setPointerCapture(e.pointerId) } }
   box.onpointermove = e => {
-    if (!from || chosen !== v) return
+    if (pinch) from = null
+    if (!from || chosen !== v || finger && !single()) return
     const dx = e.clientX - from.x, dy = e.clientY - from.y
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 48) return
     press(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'Right' : 'Left') : dy > 0 ? 'Down' : 'Up'); release()
     from = { x: e.clientX, y: e.clientY, swiped: true }
   }
   box.onpointercancel = () => { from = null }
-  box.onpointerup = e => { const tap = from && !from.swiped; from = null; if (tap) { if (chosen === v) { press('OK'); release() } else choose(v) } }
+  box.onpointerup = e => { const tap = from && !from.swiped; from = null; if (tap && !pinch) { if (finger && !single()) { choose(v); setMode('one') } else if (chosen === v) { press('OK'); release() } else choose(v) } }
   box.onclick = e => { if (e.pointerType !== 'touch') act(e) }
   // a click only chooses: a TV has no mouse, and Samsung's Home shows white text on white after one
   const act = e => {
@@ -392,12 +466,12 @@ let was = ''
 async function look() {
   try {
     const answer = await fetch('/list')
-    if (answer.status === 403) return location.reload() // the phone view was turned off
+    if (answer.status === 403) return location.reload() // the sharing was turned off
     const heard = await answer.json()
     tvs = heard.tvs
     $('#phone').hidden = heard.phone === null
     $('#phone').classList.toggle('on', !!heard.phone)
-    $('#phone span').textContent = heard.phone ? 'Phone is on' : 'Use on phone'
+    $('#phone span').textContent = heard.phone ? 'Shared' : 'Share'
     const up = shown().map(t => t.version)
     paint()
     const now = shown().map(t => t.version + t.pid).join()
@@ -444,10 +518,13 @@ async function phone(want) {
   const s = await (await fetch('/phone/' + want, { method: 'POST' })).json()
   if (!s.on) { lan.close(); if (s.why) say('Not opened: ' + s.why, true); return }
   $('img', lan).src = '/phone.svg?' + Date.now()
-  $('.url', lan).textContent = s.url
+  $('#lan-at').textContent = s.at
+  $('#lan-code').textContent = s.code ? s.code.slice(0, 3) + ' ' + s.code.slice(3) : 'Somebody typed ten wrong codes. Turn it off and share again for a new one.'
+  $('#lan-code').classList.toggle('gone', !s.code)
   if (!lan.open) lan.showModal()
 }
 $('#phone').onclick = () => phone('on')
+$('#lan-at').onclick = e => navigator.clipboard.writeText('http://' + e.target.textContent).then(() => { const b = e.target, at = b.textContent; b.textContent = 'Copied'; setTimeout(() => { b.textContent = at }, 1200) })
 $('#lan-off').onclick = () => phone('off')
 $('#lan-close').onclick = () => { lan.close(); room.focus() }
 $('#file').onclick = () => picker.click()

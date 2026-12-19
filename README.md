@@ -51,7 +51,7 @@ emulators/tvs install path/to/App.wgt 9
 
 ![Seven Samsung TVs, Tizen 3.0 to 10, side by side in the browser. Each one shows the TizenShelf store.](https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/emulators.jpg)
 
-`emulators/tvs phone` opens the same view on your phone. [The emulators](emulators/README.md).
+`emulators/tvs share` opens the same view on your phone or another computer. [The emulators](emulators/README.md).
 
 ## Where to go next
 

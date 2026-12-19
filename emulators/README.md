@@ -30,7 +30,7 @@ To use `tvs` from every folder: `ln -s "$PWD/tvs" ~/.local/bin/tvs`.
 | `tvs stop [version ...]`                                   | Stops TVs. A stopped TV forgets everything                  |
 | `tvs list`                                                 | Shows each version and its state. `--json` is for programs  |
 | `tvs view`                                                 | Opens the live view                                         |
-| `tvs phone [on\|off]`                                      | Opens the view to a phone in your network, or closes it     |
+| `tvs share [on\|off]`                                      | Opens the view to your phone or another computer            |
 | `tvs install <app.wgt> [version ...]`                      | Signs, installs and opens an app                            |
 | `tvs open <app id>`, `tvs remove <package id>`, `tvs apps` | Work with the installed apps                                |
 | `tvs key <version> Right Right OK`                         | Presses keys of the remote                                  |
@@ -52,18 +52,23 @@ To use `tvs` from every folder: `ln -s "$PWD/tvs" ~/.local/bin/tvs`.
 
 Only your computer can open the view, until you say otherwise.
 
-## On your phone
+## On your phone or another computer
 
-`tvs phone`, or **Use on phone** in the view, shows a QR code. Scan it with a phone or a tablet in the same
-network: you get the TVs, a remote and the install button there.
+`tvs share`, or **Share** in the view, opens the TVs to the other devices in your network:
 
-- Who has the code can control the TVs and install apps on them. Show it only to people you trust, and use it
-  only in a network that you trust: the connection is not encrypted.
-- `tvs phone off` closes it at once, also for a phone that is connected. It closes by itself when nobody
-  used it for two hours. The next time there is a new code.
-- The phone does not reach it: allow TCP port 8790 in your computer's firewall, and check that the Wi-Fi is
-  not a guest network.
-- It does not open on a computer that is on the internet without a router.
+- **Phone or tablet**: scan the QR code. **All** is a page of TVs: pinch for more or fewer of them, tap one to
+  open it. There, swipe on the picture for an arrow key and tap it for OK. The button with the remote hides it.
+- **Another computer**: open the address that `tvs share` shows, and type the six digits.
+
+Who has the code can control the TVs and install apps on them. Use it only in a network that you trust: the
+connection is not encrypted. After ten wrong codes, only the QR code opens it.
+
+`tvs share off` closes it at once, also for a device that is connected. It closes by itself when nobody used it
+for two hours. The next time there are new codes. It does not open on a computer that is on the internet
+without a router.
+
+The device does not reach it: allow TCP port 8790 in your computer's firewall, and check that the Wi-Fi is not a
+guest network.
 
 ## What your computer needs
 
@@ -116,13 +121,13 @@ The graphics card draws the TVs when a test picture on it is correct. If not, th
 
 ## How it works
 
-| File                                          | What it does                                                 |
-| --------------------------------------------- | ------------------------------------------------------------ |
-| `tvs`                                         | The command                                                  |
-| `images.py`                                   | Downloads from Samsung, and prepares the disk of a version   |
-| `patch-image.sh`, `disk.py`, `guest-agent.sh` | The changes to the copy of the disk                          |
-| `tv.py`, `rootsh.py`                          | Start and stop a TV, run a command in it, install an app     |
-| `run.sh`, `display.sh`, `gpu-probe.py`        | Run the emulator on a hidden display, and choose who draws   |
-| `sign.py`                                     | Signs an app                                                 |
-| `keys.py`, `view.py`, `view.html`, `qr.py`    | The remote and the live view                                 |
-| `test_emulators.py`                           | Tests that need no TV: `python3 emulators/test_emulators.py` |
+| File                                                     | What it does                                                 |
+| -------------------------------------------------------- | ------------------------------------------------------------ |
+| `tvs`                                                    | The command                                                  |
+| `images.py`                                              | Downloads from Samsung, and prepares the disk of a version   |
+| `patch-image.sh`, `disk.py`, `guest-agent.sh`            | The changes to the copy of the disk                          |
+| `tv.py`, `rootsh.py`                                     | Start and stop a TV, run a command in it, install an app     |
+| `run.sh`, `display.sh`, `gpu-probe.py`                   | Run the emulator on a hidden display, and choose who draws   |
+| `sign.py`                                                | Signs an app                                                 |
+| `keys.py`, `view.py`, `view.html`, `enter.html`, `qr.py` | The remote and the live view                                 |
+| `test_emulators.py`                                      | Tests that need no TV: `python3 emulators/test_emulators.py` |
