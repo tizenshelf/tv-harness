@@ -54,6 +54,15 @@ class Roster:
         cls.notes[version] = (text, time.time() + seconds)
 
 
+def screen(display):
+    """Which X server a display has now: another one after the TV started again, "" when it is off."""
+    try:
+        with open("/tmp/.X%d-lock" % display) as file:
+            return file.read()
+    except OSError:
+        return ""
+
+
 class Camera:
     """The pictures of one TV at one size and rate, taken while somebody looks."""
     all, lock = {}, threading.Lock()
@@ -62,7 +71,7 @@ class Camera:
     def use(cls, display, width, rate):
         with cls.lock:
             camera = cls.all.get((display, width, rate))
-            if not camera or camera.process.poll() is not None:
+            if not camera or not camera.works():
                 camera = cls.all[(display, width, rate)] = cls(display, width, rate)
             camera.users += 1
             return camera
@@ -72,10 +81,16 @@ class Camera:
             self.users -= 1
             if not self.users:
                 self.process.kill()
-                self.all.pop(self.key, None)
+                if self.all.get(self.key) is self:
+                    del self.all[self.key]
+
+    def works(self):
+        # ffmpeg does not end with the screen: it goes on and repeats the last picture
+        return self.process.poll() is None and self.screen == screen(self.display)
 
     def __init__(self, display, width, rate):
         self.key, self.users, self.number, self.picture, self.display = (display, width, rate), 0, 0, None, display
+        self.screen = screen(display)
         scale = [] if width == 1920 else ["-vf", "scale=%d:-2:flags=area" % width]
         self.process = subprocess.Popen(["nice", "ffmpeg", "-loglevel", "quiet", "-fflags", "nobuffer", "-analyzeduration", "0", "-probesize", "32",
                                          "-f", "x11grab", "-draw_mouse", "0", "-framerate", str(rate), "-video_size", "1920x1080",
@@ -111,9 +126,10 @@ class Hand:
             if timer:
                 timer.cancel()
             hand = cls.all.get(display)
-            if not hand or hand.poll() is not None:
+            if not hand or hand.poll() is not None or hand.screen != screen(display):
                 hand = cls.all[display] = subprocess.Popen([sys.executable, "-I", os.path.join(E, "keys.py"), "--hold", str(display)],
                                                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+                hand.screen = screen(display)
             if line != "up":
                 timer = cls.held[display] = threading.Timer(cls.LONGEST, cls.do, (display, "up"))
                 timer.daemon = True
@@ -362,7 +378,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         cameras = [Camera.use(*one) for one in wanted]
         sent = [0] * len(cameras)
         try:
-            while not self.remote() or Phone.key == key:
+            while all(c.works() for c in cameras) and (not self.remote() or Phone.key == key):
                 if self.remote():
                     Phone.used = time.time()
                 with fresh:
@@ -375,6 +391,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     sent[i] = number
         except OSError:
             pass  # the page was closed, or asks for other pictures
+        # (a TV that stopped or started again ends the loop too: the page then asks for the pictures again)
         finally:
             for camera in cameras:
                 camera.leave()
