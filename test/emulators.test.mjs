@@ -2,7 +2,15 @@ import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { evaluateOnTv, pressOnTv, shotOfTv, startOnTv, stopOnTv, tvs } from "../src/emulators.mjs";
+import {
+  evaluateOnTv,
+  logOfTv,
+  pressOnTv,
+  shotOfTv,
+  startOnTv,
+  stopOnTv,
+  tvs
+} from "../src/emulators.mjs";
 
 // tvs, without a TV: it notes each command and gives the answer for it.
 function fake(answers) {
@@ -19,7 +27,11 @@ const installed = "Tizen 9    Abcdefghij.App  installed and open\n";
 
 test("an app starts on a TV that runs, and a TV that is off starts first", async () => {
   const on = fake({ list: list("on"), install: installed });
-  assert.deepEqual(await startOnTv("a.wgt", "9", on.run), { version: "9", id: "Abcdefghij.App" });
+  assert.deepEqual(await startOnTv("a.wgt", "9", on.run), {
+    version: "9",
+    id: "Abcdefghij.App",
+    devtools: true
+  });
   assert.deepEqual(on.asked.slice(1), [["install", "a.wgt", "9", "--devtools"]]);
   const off = fake({ list: list("off"), install: installed });
   await startOnTv("a.wgt", "9", off.run);
@@ -34,7 +46,7 @@ test("a TV that is not on this computer is not downloaded", async () => {
 });
 
 test("keys get the names of the TV, and Enter needs what must have focus", async () => {
-  const tv = { version: "9", id: "Abcdefghij.App" };
+  const tv = { version: "9", id: "Abcdefghij.App", devtools: true };
   const { asked, run } = fake({});
   await pressOnTv(tv, "ArrowDown", 2, undefined, run);
   await pressOnTv(tv, "Enter", 1, "#play:focus", run);
@@ -57,10 +69,25 @@ test("an expression gives its value, a picture its bytes, and no file stays", as
       writeFileSync(path.join(folder, "tizen-9.png"), "png");
     }
   });
-  assert.deepEqual(await evaluateOnTv({ version: "9" }, "-1", run), { a: 1 });
+  assert.deepEqual(await evaluateOnTv({ version: "9", devtools: true }, "-1", run), { a: 1 });
   assert.deepEqual(asked[0], ["eval", "9", "--", "-1"]);
-  assert.equal(String(await shotOfTv({ version: "9" }, run)), "png");
+  assert.equal(String(await shotOfTv({ version: "9" }, 960, run)), "png");
   assert.equal(existsSync(folder), false);
+});
+
+test("an app that is on the TV opens as from Home, and has a log but no DevTools", async () => {
+  const { asked, run } = fake({ list: list("on"), log: "a line\n" });
+  const tv = await startOnTv("Abcdefghij.App", "9", run);
+  await pressOnTv(tv, "Enter", 1, undefined, run);
+  assert.equal(await logOfTv(tv, "-x|y", 5, run), "a line\n");
+  assert.deepEqual(asked.slice(1), [
+    ["close", "Abcdefghij.App", "9"],
+    ["open", "Abcdefghij.App", "9"],
+    ["key", "9", "OK"],
+    ["log", "9", "--lines=5", "--only=-x|y"]
+  ]);
+  await assert.rejects(evaluateOnTv(tv, "1", run), /without DevTools/);
+  await assert.rejects(pressOnTv(tv, "Enter", 1, "#play", run), /without DevTools/);
 });
 
 test("what tvs says is the error", async () => {

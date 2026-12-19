@@ -11,7 +11,10 @@ async function withApp(callback, instance = "default") {
   const file = sessionFile(instance);
   if (!existsSync(file)) throw new Error(`No harness is running as instance "${instance}"`);
   const session = JSON.parse(readFileSync(file, "utf8"));
-  const browser = await chromium.connectOverCDP(session.cdp);
+  const browser = await chromium.connectOverCDP(session.cdp).catch((error) => {
+    const gone = /ECONNREFUSED/.test(error.message);
+    throw gone ? new Error(`The harness "${instance}" no longer runs. Start the app again`) : error;
+  });
   try {
     const page = browser
       .contexts()
@@ -28,27 +31,28 @@ async function withApp(callback, instance = "default") {
   }
 }
 
-// The screen at the TV's resolution, as PNG bytes.
-export function shotBytes(instance) {
+// The screen at the TV's resolution, or smaller with a scale under 1, as PNG bytes.
+export function shotBytes(instance, scale = 1) {
   return withApp(async ({ page, frame }) => {
-    if (frame === page.mainFrame()) return page.screenshot({ scale: "css" });
+    const framed = frame !== page.mainFrame();
+    if (!framed && scale === 1) return page.screenshot({ scale: "css" });
     // The frame at its real size in the top left corner, captured beyond the
     // window's edges, whatever the window's size.
     const { width, height } = await frame.evaluate(() => ({
       width: globalThis.innerWidth,
       height: globalThis.innerHeight
     }));
-    await page.evaluate(() => globalThis.__tvScreen.unscaled(true));
+    if (framed) await page.evaluate(() => globalThis.__tvScreen.unscaled(true));
     try {
       const session = await page.context().newCDPSession(page);
       const { data } = await session.send("Page.captureScreenshot", {
         format: "png",
         captureBeyondViewport: true,
-        clip: { x: 0, y: 0, width, height, scale: 1 }
+        clip: { x: 0, y: 0, width, height, scale }
       });
       return Buffer.from(data, "base64");
     } finally {
-      await page.evaluate(() => globalThis.__tvScreen.unscaled(false));
+      if (framed) await page.evaluate(() => globalThis.__tvScreen.unscaled(false));
     }
   }, instance);
 }

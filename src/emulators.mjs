@@ -29,6 +29,9 @@ export function tvs(...args) {
   });
 }
 
+const APP_ID = /^[A-Za-z0-9]{10}\.[A-Za-z0-9_.]+$/;
+
+/** `app`: a .wgt, or the id of an app on the TV, which opens as from Home and so without DevTools. */
 export async function startOnTv(app, version, run = tvs) {
   const tv = JSON.parse(await run("list", "--json")).find((one) => one.version === version);
   if (!tv) throw new Error(`There is no Tizen ${version} emulator`);
@@ -38,21 +41,36 @@ export async function startOnTv(app, version, run = tvs) {
     );
   }
   if (tv.state !== "on") await run("start", version);
+  if (APP_ID.test(app)) {
+    await run("close", app, version);
+    await run("open", app, version);
+    return { version, id: app, devtools: false };
+  }
   const said = await run("install", app, version, "--devtools");
   const [, id] = /^Tizen \S+ +(\S+) +installed/m.exec(said);
-  return { version, id };
+  return { version, id, devtools: true };
 }
 
 export const stopOnTv = ({ version, id }, run = tvs) => run("close", id, version);
 
-export async function evaluateOnTv({ version }, expression, run = tvs) {
+const NO_DEVTOOLS =
+  "The app was opened by its id, so without DevTools: use screenshot and tv_log, or start its .wgt";
+
+export const logOfTv = ({ version }, only, lines, run = tvs) =>
+  run("log", version, `--lines=${lines}`, ...(only ? [`--only=${only}`] : []));
+
+export async function evaluateOnTv({ version, devtools }, expression, run = tvs) {
+  if (!devtools) throw new Error(NO_DEVTOOLS);
   return JSON.parse(await run("eval", version, "--", expression));
 }
 
-export async function pressOnTv({ version }, name, times, expect, run = tvs) {
+export async function pressOnTv({ version, devtools }, name, times, expect, run = tvs) {
   const key = KEYS[name];
   if (!key) throw new Error(`The TV has no key ${name}: ${Object.keys(KEYS).join(", ")}`);
-  if (name === "Enter" && !expect) throw new Error("Enter needs expect: what must have focus");
+  if (expect && !devtools) throw new Error(NO_DEVTOOLS);
+  if (name === "Enter" && !expect && devtools) {
+    throw new Error("Enter needs expect: what must have focus");
+  }
   await run(
     "key",
     version,
@@ -61,10 +79,10 @@ export async function pressOnTv({ version }, name, times, expect, run = tvs) {
   );
 }
 
-export async function shotOfTv({ version }, run = tvs) {
+export async function shotOfTv({ version }, width, run = tvs) {
   const folder = mkdtempSync(path.join(os.tmpdir(), "tvs-shot-"));
   try {
-    await run("shot", version, "--folder", folder);
+    await run("shot", version, "--folder", folder, `--width=${width}`);
     return readFileSync(path.join(folder, readdirSync(folder)[0]));
   } finally {
     rmSync(folder, { recursive: true });

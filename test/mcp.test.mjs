@@ -34,6 +34,7 @@ case "$1" in
   list) echo '[{"version": "9", "state": "on", "downloaded": true}]' ;;
   install) echo "Tizen 9    Abcdefghij.App  installed" ;;
   eval) echo '"its title"' ;;
+  log) case "$4" in *Nothing) ;; *) echo "a line of the log" ;; esac ;;
   shot) printf picture > "$4/tizen-9.png" ;;
 esac
 `
@@ -88,7 +89,7 @@ test("an MCP client starts the fixture app, sees it and drives it", async (t) =>
   assert.deepEqual((await ask("ping")).result, {});
   assert.equal((await ask("nope")).error.code, -32601);
   const { tools } = (await ask("tools/list")).result;
-  assert.equal(tools.length, 8);
+  assert.equal(tools.length, 9);
 
   await t.test("bad input is answered, not fatal", async () => {
     server.stdin.write("not json\n");
@@ -119,11 +120,16 @@ test("an MCP client starts the fixture app, sees it and drives it", async (t) =>
     });
     assert.match(started.result.content[0].text, / on .* at http:\/\/127\.0\.0\.1:\d+$/);
 
-    const image = (await tool("screenshot")).result.content[0];
-    assert.equal(image.mimeType, "image/png");
-    const png = Buffer.from(image.data, "base64");
-    assert.equal(png.subarray(1, 4).toString(), "PNG");
-    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1920, 1080]);
+    for (const [args, size] of [
+      [{}, [960, 540]],
+      [{ full: true }, [1920, 1080]]
+    ]) {
+      const image = (await tool("screenshot", args)).result.content[0];
+      assert.equal(image.mimeType, "image/png");
+      const png = Buffer.from(image.data, "base64");
+      assert.equal(png.subarray(1, 4).toString(), "PNG");
+      assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], size);
+    }
 
     const nothing = await tool("evaluate", { expression: "void 0" });
     assert.equal(nothing.result.content[0].text, "null");
@@ -171,7 +177,15 @@ test("an MCP client starts the fixture app, sees it and drives it", async (t) =>
     const picture = await said("screenshot");
     assert.equal(Buffer.from(picture.data, "base64").toString(), "picture");
     assert.match((await said("measure_keys", { keys: "ArrowUp" })).text, /browser only/);
+    assert.equal((await said("tv_log", { only: "Console" })).text, "a line of the log\n");
+    assert.equal((await said("tv_log", { only: "Nothing", lines: 5 })).text, "no such lines");
+    assert.match((await said("tv_log", { lines: 0 })).text, /must be 1 or more/);
     assert.equal((await said("stop_app")).text, "stopped");
+    assert.match((await said("tv_log")).text, /start_app with tizen/);
+    const opened = await said("start_app", { app: "Abcdefghij.App", tizen: "9" });
+    assert.match(opened.text, /opened as from Home/);
+    assert.equal((await said("screenshot", { full: true })).mimeType, "image/png");
+    await tool("stop_app");
     const asked = readFileSync(path.join(home, "tvs.log"), "utf8").trim().split("\n");
     assert.deepEqual(
       asked.filter((line) => !/^(list|shot)/.test(line)),
@@ -179,6 +193,11 @@ test("an MCP client starts the fixture app, sees it and drives it", async (t) =>
         `install ${app} 9 --devtools`,
         "eval 9 -- document.title",
         "key 9 OK --expect=#play:focus",
+        "log 9 --lines=60 --only=Console",
+        "log 9 --lines=5 --only=Nothing",
+        "close Abcdefghij.App 9",
+        "close Abcdefghij.App 9",
+        "open Abcdefghij.App 9",
         "close Abcdefghij.App 9"
       ]
     );
