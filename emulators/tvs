@@ -211,7 +211,7 @@ def shot(args):
     for v, t in targets(args.version).items():
         path = os.path.abspath(os.path.join(args.folder, "tizen-%s-%s.png" % (v, time.strftime("%H%M%S"))))
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "1920x1080",
-                        "-i", ":%d+12,12" % t["display"], "-frames:v", "1", path], check=True)
+                        "-i", ":%d+12,12" % t["display"], "-frames:v", "1", "-vf", "scale=%d:-2:flags=area" % args.width, path], check=True)
         print(path)
 
 
@@ -265,7 +265,7 @@ def main():
     command("remove", remove, "remove an app and its data", (("package",), dict(help="package id, as tvs apps lists it")), some)
     command("key", key, "press keys of the remote: tvs key 9 Right Right OK", (("key",), dict(nargs="+", help="a version first, then keys")),
             (("--expect",), dict(metavar="SELECTOR", help="press only if this matches something in the app (opened with --devtools)")))
-    command("shot", shot, "save a 1920x1080 picture of the screen", some, (("--folder",), dict(default=".", help="where to (default: here)")))
+    command("shot", shot, "save a picture of the screen", some, (("--width",), dict(type=int, default=1920, help="default 1920; 960 is enough to see what is on the screen")), (("--folder",), dict(default=".", help="where to (default: here)")))
     command("shell", root_shell, "run a command as root inside a TV", (("version",), {}), (("command",), dict(nargs="+")), (("--seconds",), dict(type=int, default=60, help="longest time it may take")))
     command("log", log, "the TV's system log", (("version",), dict(nargs="?")), (("--only",), dict(help="lines that match this pattern")), (("--lines",), dict(type=int, default=60)))
     command("get", get, "download versions now, to start them later without waiting", some, licence)

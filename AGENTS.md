@@ -6,7 +6,10 @@ the facts an agent needs to use it or to change it. People start at
 
 ## Use it
 
-Two ways, with the same functions:
+Two ways, with the same functions. An agent that has a shell can use the commands with the skills
+below: for a short job they cost less. The MCP server costs about 1,000 tokens from the start and
+less for each step. It is the way for a client without a shell, and for a long session with one app.
+Pictures cost the most in both: read a value with `evaluate` when that answers the question.
 
 - **MCP**: `node bin/tv-harness.mjs mcp` is a server on stdin and stdout.
   Configuration for a client:

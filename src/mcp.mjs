@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { evaluateOnTv, pressOnTv, shotOfTv, startOnTv, stopOnTv } from "./emulators.mjs";
+import { evaluateOnTv, logOfTv, pressOnTv, shotOfTv, startOnTv, stopOnTv } from "./emulators.mjs";
 import { listProfiles } from "./profiles.mjs";
 import { evaluate, key, marks, perf, shotBytes } from "./remote.mjs";
 
@@ -21,7 +21,11 @@ const TOOLS = [
     description:
       "Start a TV app (a .wgt or an app folder) and wait until it runs: in the fast browser stand-in for a TV, or with tizen on Samsung's own TV system in an emulator (slower to start, and true for that year). A second call stops the first app.",
     properties: {
-      app: { type: "string", description: "Path of the .wgt or the app folder." },
+      app: {
+        type: "string",
+        description:
+          "Path of the .wgt or the app folder. With tizen also the id of an app on that TV, such as AbCdEfGhIj.App: it opens as from Home, without DevTools (no evaluate, no expect)."
+      },
       profile: { type: "string", description: "TV profile, default tizen-9 (see list_profiles)." },
       full_speed: { type: "boolean", description: "Run at laptop speed, not the TV's." },
       tizen: {
@@ -35,7 +39,13 @@ const TOOLS = [
   { name: "stop_app", description: "Stop the app that start_app started.", properties: {} },
   {
     name: "screenshot",
-    description: "The app's screen at TV resolution, as a PNG image.",
+    description: "The screen as a PNG image, at half size (960x540).",
+    properties: {
+      full: {
+        type: "boolean",
+        description: "1920x1080, four times the cost: for small text and edges."
+      }
+    },
     readOnly: true,
     instance: true
   },
@@ -76,6 +86,19 @@ const TOOLS = [
     readOnly: true,
     instance: true
   },
+  {
+    name: "tv_log",
+    description:
+      "The system log of the emulator that runs the app: the app's console, why it did not start, what crashed.",
+    properties: {
+      only: {
+        type: "string",
+        description: "Lines that match this pattern, such as ConsoleMessage|AbCdEfGhIj."
+      },
+      lines: { type: "integer", description: "The last lines, default 60." }
+    },
+    readOnly: true
+  },
   { name: "list_profiles", description: "The TV profiles.", readOnly: true, properties: {} }
 ].map(({ name, description, properties = {}, required = [], readOnly, instance }) => ({
   name,
@@ -111,8 +134,11 @@ function check(tool, args) {
   if (args.instance !== undefined && !/^[A-Za-z0-9_-]+$/.test(args.instance)) {
     throw new Error('argument "instance": letters, digits, - and _');
   }
-  if (args.times !== undefined && args.times < 1)
-    throw new Error('argument "times" must be 1 or more');
+  for (const name of ["times", "lines"]) {
+    if (args[name] !== undefined && args[name] < 1) {
+      throw new Error(`argument "${name}" must be 1 or more`);
+    }
+  }
 }
 
 const text = (value) => ({ content: [{ type: "text", text: value }] });
@@ -164,19 +190,23 @@ export function serve(input = process.stdin, output = process.stdout) {
         throw new Error("profile and full_speed are for the browser, not for an emulator");
       }
       app = { tv: await startOnTv(args.app, args.tizen) };
-      return text(`${app.tv.id} on Tizen ${app.tv.version}, in an emulator`);
+      const how = app.tv.devtools ? "" : ", opened as from Home: screenshot shows if it works";
+      return text(`${app.tv.id} on Tizen ${app.tv.version}, in an emulator${how}`);
     },
     stop_app: async () => {
       const was = Boolean(app);
       await stopApp();
       return text(was ? "stopped" : "no app was running");
     },
-    screenshot: async ({ instance }) => ({
+    screenshot: async ({ full = false, instance }) => ({
       content: [
         {
           type: "image",
           mimeType: "image/png",
-          data: (instance ? await shotBytes(instance) : await shotOfTv(app.tv)).toString("base64")
+          data: (instance
+            ? await shotBytes(instance, full ? 1 : 0.5)
+            : await shotOfTv(app.tv, full ? 1920 : 960)
+          ).toString("base64")
         }
       ]
     }),
@@ -192,6 +222,10 @@ export function serve(input = process.stdin, output = process.stdout) {
     measure_keys: async ({ keys, render, instance }) =>
       json(await perf(keys, { render: Boolean(render) }, instance)),
     performance_marks: async ({ instance }) => json(await marks(instance)),
+    tv_log: async ({ only, lines = 60 }) => {
+      if (!app?.tv) throw new Error("tv_log needs an app on an emulator: start_app with tizen");
+      return text((await logOfTv(app.tv, only, lines)) || "no such lines");
+    },
     list_profiles: async () => text(listProfiles().join("\n"))
   };
 
