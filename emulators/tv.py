@@ -1,12 +1,15 @@
 """One emulated TV: start it, know what runs, run a command in it, install an app, stop it."""
-import ctypes.util, fcntl, glob, hashlib, http.server, os, re, secrets, shutil, signal, socket, subprocess, tempfile, threading, time, zipfile
+import ctypes.util, fcntl, functools, glob, hashlib, http.server, os, re, secrets, shutil, signal, socket, subprocess, sys, tempfile, threading, time, zipfile
 
 import devtools, images, rootsh, sign
 from images import HERE, HOME, Problem
 
 TVS = os.path.join(HOME, "tvs")
 MOST = 10  # the emulator has ports for ten
+TV_MB = 2048  # the memory that a TV has
 MEMORY_MB = 2300  # what one TV takes
+KEEP_MB = 3000  # what stays free for the person's own programs
+SPARE_MB = 600  # what a TV keeps free when it gives memory back: its next app does not have to wait for it
 INSTALL = {
     "dnf": "sudo dnf install weston xorg-x11-server-Xwayland xorg-x11-server-Xvfb ffmpeg-free e2fsprogs openssl sdl12-compat libv4l pixman",
     "apt": "sudo apt install weston xwayland xvfb ffmpeg e2fsprogs openssl libsdl1.2debian libv4l-0 libpixman-1-0 libxtst6",
@@ -20,7 +23,7 @@ vm_name={version}
 -M maru-x86-machine
 -enable-kvm
 -smp 4
--m 2048
+-m {memory}
 -rtc base=utc
 -usb
 -vga none
@@ -36,6 +39,7 @@ vm_name={version}
 -device isa-serial,chardev=con1
 -monitor unix:{folder}/monitor.sock,server,nowait
 -device virtio-serial
+-device virtio-balloon-pci,deflate-on-oom=on,addr=0x1e
 {devices}-display maru_qt,rendering=onscreen,resolution=1920x1080,dpi=254
 -L {program}/data/bios
 -kernel {kernel}
@@ -114,9 +118,31 @@ def check_computer(count):
         raise Problem("this computer does not have: %s\n       %s" % (", ".join(missing), "Install: " + INSTALL[manager] if manager else "Install them with your package manager"))
     if not os.access("/dev/kvm", os.R_OK | os.W_OK):
         raise Problem("/dev/kvm cannot be used\n       Turn on virtualisation in the firmware, and add yourself to the group kvm: sudo usermod -aG kvm $USER")
-    free = int(re.search(r"MemAvailable:\s+(\d+)", read("/proc/meminfo")).group(1)) // 1024
-    if free < count * MEMORY_MB:
-        raise Problem("%d TVs need %d MB of memory, and %d MB are free" % (count, count * MEMORY_MB, free))
+    need = count * MEMORY_MB + KEEP_MB
+    if free_memory() < need:
+        for version, tv in running().items():
+            if tv["ready"]:
+                give_back(version)
+    if free_memory() < need:
+        raise Problem("this start needs %d MB of free memory (%d for each TV, %d for your other programs), and %d MB are free\n"
+                      "       Stop a TV, or close other programs" % (need, MEMORY_MB, KEEP_MB, free_memory()))
+
+
+def free_memory():
+    return int(re.search(r"MemAvailable:\s+(\d+)", read("/proc/meminfo")).group(1)) // 1024
+
+
+@functools.lru_cache(None)
+def own_group():
+    """The words before a command that put it in a memory group of its own, where the computer has systemd.
+
+    When memory ends, the system stops one group. Without this it can be the terminal that started the TVs, with all that
+    runs in it."""
+    words = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "MemoryMax=%dM" % (TV_MB * 3 // 2)]
+    try:
+        return words if subprocess.run(words + ["true"], capture_output=True, timeout=10).returncode == 0 else []
+    except (OSError, subprocess.TimeoutExpired):
+        return []
 
 
 def extra_library(name):
@@ -197,8 +223,13 @@ def keep(version, files, save, say, graphics):
             subprocess.run(["cp", "--reflink=auto", "--sparse=always", here + "/disk.raw", here + "/swap.img", new], check=True)
             os.replace(new, save)
         finally:
-            run.terminate()
-            run.wait()
+            end(run)
+
+
+def end(run):
+    with images.Lock("ports"):  # a port that becomes free while another TV starts would be taken by that one
+        run.terminate()
+        run.wait()
 
 
 def monitor(path, command):
@@ -215,6 +246,26 @@ def monitor(path, command):
                     raise Problem("the emulator ended")
                 heard += part
     return heard.decode(errors="replace")
+
+
+def give_back(version):
+    """Gives the memory that a TV does not use back to this computer. Returns how many MB.
+
+    The emulator keeps each page that the TV ever touched. A balloon in the TV takes the free pages, the emulator drops
+    them, and the balloon goes: the TV has all its memory again, and this computer pays for a page when it is used."""
+    link = folder(version) + "/monitor.sock"
+    free = int(shell(version, "awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo", 20)[0])
+    if free <= SPARE_MB:
+        return 0
+    size, last = TV_MB, None
+    try:
+        monitor(link, "balloon %d" % (TV_MB - free + SPARE_MB))
+        while size != last:  # until it grows no more
+            time.sleep(0.5)
+            last, size = size, int(re.search(r"actual=(\d+)", monitor(link, "info balloon")).group(1))
+    finally:
+        monitor(link, "balloon %d" % TV_MB)
+    return TV_MB - size
 
 
 def launch(version, files, graphics, held=False, save=None):
@@ -235,7 +286,7 @@ def launch(version, files, graphics, held=False, save=None):
             file.truncate(1 << 30)
         subprocess.run([shutil.which("mkswap", path=os.environ["PATH"] + ":/usr/sbin:/sbin"), "-q", "-L", "emulator-swap", here + "/swap.img"], check=True)
     with open(here + "/vm.conf", "w") as file:
-        file.write(CONFIG.format(skin=here + "/skin", tvs=TVS, version=version, folder=here, program=images.PROGRAM, kernel=kernel, devices="" if held else DEVICES))
+        file.write(CONFIG.format(skin=here + "/skin", tvs=TVS, version=version, memory=TV_MB, folder=here, program=images.PROGRAM, kernel=kernel, devices="" if held else DEVICES))
         if save:
             file.write("-incoming exec:cat<%s/state\n" % save)
     with images.Lock("ports"):  # the emulator takes the first free port by itself, so one starts at a time
@@ -243,9 +294,14 @@ def launch(version, files, graphics, held=False, save=None):
         if slot is None:
             raise Problem("ten TVs run already, and the emulator has ports for ten. Stop one")
         with open(here + "/logs/run.log", "w") as log:
-            run = subprocess.Popen([os.path.join(HERE, "run.sh"), here, str(slot)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+            run = subprocess.Popen(own_group() + [os.path.join(HERE, "run.sh"), here, str(slot)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
                                    env=dict(os.environ, TVS_HOME=HOME, TVS_PROGRAM=images.PROGRAM, TVS_GRAPHICS=graphics, TVS_HOLD="tvs_hold" if held else ""))
+        late = time.time() + 60
         while run.poll() is None and not (version in running() and taken(26101 + 10 * slot)):
+            if time.time() > late:
+                run.terminate()
+                run.wait()
+                raise Problem("the emulator did not open its port")
             time.sleep(0.05)
     return run
 
@@ -262,8 +318,7 @@ def boot(version, files, say, graphics, live_tv, save=None):
             elif run.poll() is None:
                 wait_ready(root, run, 240)
         except BaseException:
-            run.terminate()
-            run.wait()
+            end(run)
             raise
         if run.poll() is not None:
             return False
@@ -339,12 +394,13 @@ def settle(path, live_tv):
 def stop(version):
     tv = running().get(version)
     if tv:
-        os.kill(tv["parent"], signal.SIGTERM)  # run.sh ends the emulator and its display
-        end = time.time() + 30
-        while os.path.exists("/proc/%d" % tv["pid"]):
-            if time.time() > end:
-                raise Problem("Tizen %s did not stop" % version)
-            time.sleep(0.05)
+        with images.Lock("ports"):  # as end()
+            os.kill(tv["parent"], signal.SIGTERM)  # run.sh ends the emulator and its display
+            late = time.time() + 30
+            while os.path.exists("/proc/%d" % tv["pid"]):
+                if time.time() > late:
+                    raise Problem("Tizen %s did not stop" % version)
+                time.sleep(0.05)
     for name in ("disk.raw", "swap.img", "ready"):
         if os.path.exists(os.path.join(folder(version), name)):
             os.remove(os.path.join(folder(version), name))
@@ -484,3 +540,7 @@ def evaluate(version, expression):
             time.sleep(0.3)
     with tv:
         return page.evaluate(expression)
+
+
+if __name__ == "__main__":  # run.sh: tv.py <version>
+    give_back(sys.argv[1])

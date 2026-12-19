@@ -89,7 +89,8 @@ guest network.
 ## What your computer needs
 
 - Linux on an Intel or AMD processor, with virtualisation (`/dev/kvm`) and Python 3.9 or newer.
-- 2.3 GB of free memory for each TV that runs, and 4 to 6 GB of disk for each version. At most ten TVs run.
+- 2.3 GB of free memory for each TV that you start, and 3 GB more for your other programs. 4 to 6 GB of disk for each
+  version. At most ten TVs run.
 - Some programs. `tvs start` names those that are missing:
 
 | System         | Command                                                                                                                          |
@@ -147,6 +148,10 @@ remote) and stops it before its window manager starts. QEMU cannot save what the
 nothing yet. The memory and the disk of this TV go to `images/<version>/saved-*`. Each start loads them into a TV that
 has the devices, sets the clock, and lets the window manager start. `tvs` makes a new save when the disk, the settings
 or your processor change. You can delete a `saved-*` folder at any time.
+
+Memory: a TV has 2 GB, and uses about 0.6 GB of it. The emulator keeps each page that the TV ever touched. When your
+computer has less than a third of its memory free, each TV gives back what it does not use, once a minute. With systemd,
+each TV also has a memory group of its own with a limit: when memory ends, a TV stops, and not your terminal.
 
 | File                                                     | What it does                                                   |
 | -------------------------------------------------------- | -------------------------------------------------------------- |
