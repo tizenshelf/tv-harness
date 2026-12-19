@@ -30,6 +30,7 @@ Skills for common jobs are in [`.agents/skills`](.agents/skills):
 | Run an app, look at it, drive it  | [run-a-tv-app](.agents/skills/run-a-tv-app/SKILL.md)                         |
 | Find why a screen is slow         | [find-a-slow-screen](.agents/skills/find-a-slow-screen/SKILL.md)             |
 | Make or change a TizenBrew module | [build-a-tizenbrew-module](.agents/skills/build-a-tizenbrew-module/SKILL.md) |
+| Test an app on real Tizen systems | [test-on-tizen-versions](.agents/skills/test-on-tizen-versions/SKILL.md)     |
 
 Rules:
 
@@ -60,3 +61,4 @@ Rules:
 | `src/perf.mjs`, `src/render.mjs` | Measuring                                    |
 | `profiles/`                      | One file for each TV                         |
 | `bench/`                         | Compares a TV with the harness               |
+| `emulators/`                     | Samsung's TV emulators: `tvs`, in Python     |

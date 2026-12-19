@@ -1,0 +1,128 @@
+# tvs: real Samsung TVs on your computer
+
+`tvs` starts Samsung's own TV systems, from Tizen 3.0 (2017) to Tizen 10 (2026), in virtual machines.
+You see them in the browser, control them with the keyboard, and install your apps on them. You do not
+need a TV, a Samsung account, Tizen Studio or a certificate.
+
+The harness in this repository shows how an app looks and how fast it is. The emulators show if it
+works on the real system of each year.
+
+## Start
+
+```sh
+cd emulators
+./tvs start 9                 # the first time it downloads Tizen 9 (about 1 GB)
+./tvs view                    # see and control it in the browser
+./tvs install my-app.wgt 9    # sign the app, install it and open it
+./tvs stop all                # stop every TV
+```
+
+The first start asks you to accept Samsung's licence, and downloads the TV from Samsung. Later starts
+take 15 to 40 seconds, and the TV goes on with its own start after that: Home comes some seconds later. `./tvs` alone shows every version and its state.
+
+To use `tvs` from every folder: `ln -s "$PWD/tvs" ~/.local/bin/tvs`.
+
+## Commands
+
+| Command                                                    | What it does                                                |
+| ---------------------------------------------------------- | ----------------------------------------------------------- |
+| `tvs start [version ...]`                                  | Starts TVs, and downloads them if necessary                 |
+| `tvs stop [version ...]`                                   | Stops TVs. A stopped TV forgets everything                  |
+| `tvs list`                                                 | Shows each version and its state. `--json` is for programs  |
+| `tvs view`                                                 | Opens the live view                                         |
+| `tvs phone [on\|off]`                                      | Opens the view to a phone in your network, or closes it     |
+| `tvs install <app.wgt> [version ...]`                      | Signs, installs and opens an app                            |
+| `tvs open <app id>`, `tvs remove <package id>`, `tvs apps` | Work with the installed apps                                |
+| `tvs key <version> Right Right OK`                         | Presses keys of the remote                                  |
+| `tvs shot [version ...]`                                   | Saves a picture of the screen, 1920x1080                    |
+| `tvs shell <version> '<command>'`                          | Runs a command as root in the TV                            |
+| `tvs log [version] --only <text>`                          | Shows the system log of the TV                              |
+| `tvs get [version ...]`                                    | Downloads versions now, so that a later start does not wait |
+
+`all` means every version. When one TV runs, you can leave out the version (not in `key` and `shell`).
+`tvs <command> --help` explains each command.
+
+## The view
+
+- **All** shows the TVs side by side. **One** shows one TV, large. `G` changes between them.
+- Click a TV to choose it. Your keyboard is then its remote: arrows, `Enter` is OK, `Esc` is Back, `H` is
+  Home, `Space` is Play, `+` and `-` are the volume. `A` sends your keys to every TV.
+- On a touch screen, swipe for an arrow key and tap for OK.
+- Drop a `.wgt` file on a TV to install it.
+
+Only your computer can open the view, until you say otherwise.
+
+## On your phone
+
+`tvs phone`, or **Use on phone** in the view, shows a QR code. Scan it with a phone or a tablet in the same
+network: you get the TVs, a remote and the install button there.
+
+- Who has the code can control the TVs and install apps on them. Show it only to people you trust, and use it
+  only in a network that you trust: the connection is not encrypted.
+- `tvs phone off` closes it at once, also for a phone that is connected. It closes by itself when nobody
+  used it for two hours. The next time there is a new code.
+- The phone does not reach it: allow TCP port 8790 in your computer's firewall, and check that the Wi-Fi is
+  not a guest network.
+- It does not open on a computer that is on the internet without a router.
+
+## What your computer needs
+
+- Linux on an Intel or AMD processor, with virtualisation (`/dev/kvm`) and Python 3.9 or newer.
+- 2.3 GB of free memory for each TV that runs, and 3 to 5 GB of disk for each version. At most ten TVs run.
+- Some programs. `tvs start` names those that are missing:
+
+| System         | Command                                                                                                                          |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Fedora         | `sudo dnf install weston xorg-x11-server-Xwayland xorg-x11-server-Xvfb ffmpeg-free e2fsprogs openssl sdl12-compat libv4l pixman` |
+| Debian, Ubuntu | `sudo apt install weston xwayland xvfb ffmpeg e2fsprogs openssl libsdl1.2debian libv4l-0 libpixman-1-0 libxtst6`                 |
+| Arch           | `sudo pacman -S weston xorg-xwayland xorg-server-xvfb ffmpeg e2fsprogs openssl sdl12-compat v4l-utils pixman libxtst`            |
+
+The graphics card draws the TVs when a test picture on it is correct. If not, the processor draws, and
+`tvs list` gives the reason. `TVS_GRAPHICS=software tvs start 9` does not use the card.
+
+`tvs` was developed on Fedora with AMD graphics. Other systems are not tested yet: tell us in an
+[issue](https://github.com/tizenshelf/tv-harness/issues) how it goes.
+
+## An emulator is not a TV
+
+- It shows about 30 pictures a second. A TV shows 60. Measure speed with the harness or on a TV.
+- Live TV goes off when the TV has started: here it only shows a test picture, and it disturbs apps that
+  play video ("Resource Allocation Failure"). If your app uses `tizen.tvwindow`, start the TV with `--live-tv`.
+- Tizen 3.0 and 4.0 did not play an H.264 test video. Tizen 9 did.
+- On Tizen 3.0 and 4.0 the screen is black until you open an app, and the Home key does nothing. This is
+  normal here. With `--live-tv`, Tizen 4.0 shows its Home after about a minute.
+- Samsung's Home can show white text on a white button. An arrow key repairs it.
+
+## What tvs changes, and what it opens
+
+- `tvs` makes a copy of Samsung's disk and changes the copy: it adds test certificates that it makes on
+  your computer, a root shell that only your computer can reach, and the setting for round corners, which
+  Samsung's emulator has off.
+- The images and the emulator are Samsung's. They come from Samsung's servers, under Samsung's licence, and
+  you may not give them to other people. Nothing of them is in this repository.
+- Samsung's emulator opens the TV's developer port (26101 to 26191) on all network cards. Do not run it in a
+  network that you do not trust, or close these ports in the firewall.
+- Everything is in `~/.local/share/tv-harness/emulators`. `TVS_HOME` names another folder. Delete a folder in
+  `images` to remove a version.
+
+## If something goes wrong
+
+| You see                                                | Do this                                                                                          |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| A TV does not start                                    | Read `logs/run.log` in `~/.local/share/tv-harness/emulators/tvs/<version>`                       |
+| `software:` in `tvs list`                              | The text after it gives the reason                                                               |
+| "an app with this id from another author is installed" | Add `--replace`. This also removes the data of that app                                          |
+| You cannot install programs (an immutable system)      | Put `weston`, `Xwayland` and the libraries in `~/.local/share/tv-harness/emulators/programs/usr` |
+
+## How it works
+
+| File                                          | What it does                                                 |
+| --------------------------------------------- | ------------------------------------------------------------ |
+| `tvs`                                         | The command                                                  |
+| `images.py`                                   | Downloads from Samsung, and prepares the disk of a version   |
+| `patch-image.sh`, `disk.py`, `guest-agent.sh` | The changes to the copy of the disk                          |
+| `tv.py`, `rootsh.py`                          | Start and stop a TV, run a command in it, install an app     |
+| `run.sh`, `display.sh`, `gpu-probe.py`        | Run the emulator on a hidden display, and choose who draws   |
+| `sign.py`                                     | Signs an app                                                 |
+| `keys.py`, `view.py`, `view.html`, `qr.py`    | The remote and the live view                                 |
+| `test_emulators.py`                           | Tests that need no TV: `python3 emulators/test_emulators.py` |

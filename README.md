@@ -38,6 +38,21 @@ node bin/tv-harness.mjs eval "location.href"  # run JavaScript in the app
 node bin/tv-harness.mjs perf "ArrowDown*10"   # how fast each press shows on screen
 ```
 
+## Real Samsung TVs, without a TV
+
+`tvs` runs Samsung's own systems, Tizen 3.0 to 10, side by side. It downloads them, signs your app and
+installs it.
+
+```sh
+emulators/tvs start 9
+emulators/tvs view
+emulators/tvs install path/to/App.wgt 9
+```
+
+![Seven Samsung TVs, Tizen 3.0 to 10, side by side in the browser. Each one shows the TizenShelf store.](https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/emulators.jpg)
+
+`emulators/tvs phone` opens the same view on your phone. [The emulators](emulators/README.md).
+
 ## Where to go next
 
 | You want to                                   | Read                                     |
@@ -46,6 +61,7 @@ node bin/tv-harness.mjs perf "ArrowDown*10"   # how fast each press shows on scr
 | See every command and option                  | [Commands](docs/commands.md)             |
 | Find out why a screen is slow                 | [Measuring](docs/measuring.md)           |
 | Run as another TV, or as your own             | [Profiles](docs/profiles.md)             |
+| Test on Tizen 3.0 to 10, without a TV         | [Emulators](emulators/README.md)         |
 | Work on it with an AI agent                   | [For agents](AGENTS.md)                  |
 | Help the project                              | [Contributing](CONTRIBUTING.md)          |
 

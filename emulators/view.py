@@ -1,0 +1,438 @@
+#!/usr/bin/env python3
+# view.py [port] [--open] [--phone | --phone-off]: the page behind "tvs view" (view.html): every running TV, live, all side by
+# side or one large, with the keyboard as its remote. It starts and stops TVs and installs a .wgt that
+# is dropped on one. Open and close it at any time; a test does not notice it, but a key you press
+# reaches the TV that a test is using.
+# All pictures go over one connection (feed), each TV in the size the page shows it: a browser opens
+# only six connections to one address, and one per TV left none for the keys. A picture that did not
+# change is not sent, and a page that falls behind gets the newest one, never a queue.
+# It listens on 127.0.0.1 only, and takes no request that another web page sends. "tvs phone" opens it
+# to the network as well, for who has the key (Phone).
+import hmac, http.server, ipaddress, json, os, re, secrets, socket, struct, subprocess, sys, tempfile, threading, time, urllib.request, webbrowser
+
+import qr
+
+E = os.path.dirname(os.path.realpath(__file__))
+TVS = [sys.executable, os.path.join(E, "tvs")]
+KEYS = ("Up", "Down", "Left", "Right", "OK", "Back", "Home", "Play", "VolumeUp", "VolumeDown", "ChannelUp", "ChannelDown")
+WIDTHS, RATES = (480, 960, 1920), (8, 25)
+LARGEST_APP = 1 << 30
+fresh = threading.Condition()
+
+
+def read(name):
+    with open(os.path.join(E, name), "rb") as file:
+        return file.read()
+
+
+class Roster:
+    """What "tvs list" says, looked up at most twice a second, and the starts and installs under way."""
+    lock, at, tvs, notes = threading.Lock(), 0, [], {}
+
+    @classmethod
+    def now(cls):
+        with cls.lock:
+            if time.time() - cls.at > 0.5:
+                cls.tvs = json.loads(subprocess.run(TVS + ["list", "--json"], capture_output=True, text=True).stdout or "[]")
+                cls.at = time.time()
+            for tv in cls.tvs:
+                note = cls.notes.get(tv["version"])
+                if note and note[1] < time.time():
+                    cls.notes.pop(tv["version"])
+                    note = None
+                tv["note"] = note[0] if note else ""
+                if tv["state"] == "off" and note and note[0].startswith(("Starting", "Downloading", "Preparing")):
+                    tv["state"] = "starting"
+            return cls.tvs
+
+    @classmethod
+    def find(cls, version):
+        return next((tv for tv in cls.now() if tv["version"] == version), None)
+
+    @classmethod
+    def note(cls, version, text, seconds=600):
+        cls.notes[version] = (text, time.time() + seconds)
+
+
+class Camera:
+    """The pictures of one TV at one size and rate, taken while somebody looks."""
+    all, lock = {}, threading.Lock()
+
+    @classmethod
+    def use(cls, display, width, rate):
+        with cls.lock:
+            camera = cls.all.get((display, width, rate))
+            if not camera or camera.process.poll() is not None:
+                camera = cls.all[(display, width, rate)] = cls(display, width, rate)
+            camera.users += 1
+            return camera
+
+    def leave(self):
+        with self.lock:
+            self.users -= 1
+            if not self.users:
+                self.process.kill()
+                self.all.pop(self.key, None)
+
+    def __init__(self, display, width, rate):
+        self.key, self.users, self.number, self.picture, self.display = (display, width, rate), 0, 0, None, display
+        scale = [] if width == 1920 else ["-vf", "scale=%d:-2:flags=area" % width]
+        self.process = subprocess.Popen(["nice", "ffmpeg", "-loglevel", "quiet", "-fflags", "nobuffer", "-analyzeduration", "0", "-probesize", "32",
+                                         "-f", "x11grab", "-draw_mouse", "0", "-framerate", str(rate), "-video_size", "1920x1080",
+                                         "-i", ":%d+12,12" % display, *scale, "-fps_mode", "passthrough", "-c:v", "mjpeg", "-q:v", "3", "-threads", "1",
+                                         "-flags", "+bitexact", "-f", "mpjpeg", "-flush_packets", "1", "-"], stdout=subprocess.PIPE)
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self):
+        out = self.process.stdout
+        while line := out.readline():
+            if line.lower().startswith(b"content-length:"):
+                size = int(line.split(b":")[1])
+                while out.readline().strip():
+                    pass
+                picture = out.read(size)
+                if picture != self.picture:
+                    with fresh:
+                        self.picture, self.number = picture, self.number + 1
+                        fresh.notify_all()
+        self.process.wait()
+
+
+class Hand:
+    """The pointer on one TV's remote, kept open (keys.py --hold): a key is there in a few milliseconds.
+
+    A key goes up by itself after LONGEST seconds: a phone that loses the network cannot let go of it."""
+    all, lock, LONGEST, held = {}, threading.Lock(), 10, {}
+
+    @classmethod
+    def do(cls, display, line):
+        with cls.lock:  # one at a time: two people can press keys
+            timer = cls.held.pop(display, None)
+            if timer:
+                timer.cancel()
+            hand = cls.all.get(display)
+            if not hand or hand.poll() is not None:
+                hand = cls.all[display] = subprocess.Popen([sys.executable, "-I", os.path.join(E, "keys.py"), "--hold", str(display)],
+                                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            if line != "up":
+                timer = cls.held[display] = threading.Timer(cls.LONGEST, cls.do, (display, "up"))
+                timer.daemon = True
+                timer.start()
+            try:
+                hand.stdin.write(line + "\n")
+                hand.stdin.flush()
+                return hand.stdout.readline() == "ok\n"
+            except OSError:
+                return False
+
+
+class Phone:
+    """The same page for a phone in the same network, off until somebody turns it on.
+
+    It gets a server of its own, on this computer's address in the network. Who comes in needs the key in the
+    address, which is new each time; a cookie keeps it. It goes off by itself when nobody used it for IDLE."""
+    IDLE = 2 * 3600
+    lock, server, key, address, used = threading.Lock(), None, "", "", 0
+
+    @staticmethod
+    def where():
+        """This computer's address in the network it uses, or None. Nothing is sent."""
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            try:
+                probe.connect(("192.0.2.1", 9))
+            except OSError:
+                return None
+            found = ipaddress.ip_address(probe.getsockname()[0])
+        return None if found.is_loopback else str(found)
+
+    @classmethod
+    def on(cls):
+        """Turns it on. Returns why not, or None."""
+        with cls.lock:
+            if cls.server:
+                return None
+            address = cls.where()
+            if not address:
+                return "this computer is in no network"
+            if ipaddress.ip_address(address).is_global:
+                return "this computer is on the internet directly (%s), and not behind a router: everybody could reach the TVs" % address
+            cls.key, cls.used = secrets.token_urlsafe(16), time.time()
+            why = cls.listen(address)
+            if not why:
+                threading.Thread(target=cls.watch, args=(cls.key,), daemon=True).start()
+            return why
+
+    @classmethod
+    def listen(cls, address):
+        for port in (PORT, 0):  # the same port, or a free one when something else has it
+            try:
+                server = http.server.ThreadingHTTPServer((address, port), Handler)
+                break
+            except OSError as error:
+                why = str(error)
+        else:
+            return why
+        server.daemon_threads = server.phone = True
+        cls.server, cls.address = server, address
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return None
+
+    @classmethod
+    def off(cls):
+        with cls.lock:
+            cls.key = ""  # an open page gets no more pictures
+            cls.drop()
+
+    @classmethod
+    def drop(cls):
+        server, cls.server = cls.server, None
+        if server:
+            server.shutdown()
+            server.server_close()
+
+    @classmethod
+    def watch(cls, key):
+        """Follows this computer to another network, and turns off what nobody uses."""
+        while True:
+            time.sleep(3)
+            with cls.lock:
+                if cls.key != key:
+                    return
+                if time.time() - cls.used > cls.IDLE:
+                    cls.key = ""
+                    return cls.drop()
+                address = cls.where()
+                if address != cls.address or not cls.server:
+                    cls.drop()
+                    cls.address = ""
+                    if address and not ipaddress.ip_address(address).is_global:
+                        cls.listen(address)
+
+    @classmethod
+    def state(cls):
+        server = cls.server
+        return {"on": bool(cls.key), "url": "http://%s:%d/?k=%s" % (*server.server_address[:2], cls.key) if server and cls.key else ""}
+
+
+def background(version, text, done, *command, after=None):
+    """Runs a tvs command and shows on that TV what it does and, for a while, how it ended."""
+    Roster.note(version, text)
+
+    def run():
+        said = []
+        job = subprocess.Popen(TVS + list(command), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        for line in filter(None, map(str.strip, job.stdout)):
+            said.append(line)
+            if "download" in line or "preparing" in line:
+                step = re.sub(r"^Tizen \S+\s+", "", line)
+                Roster.note(version, step[:1].upper() + step[1:])
+        if job.wait() == 0:
+            Roster.note(version, done, 4)
+        else:
+            why = next((line for line in said if "error" in line.lower() or "fail" in line.lower()), said[-1] if said else "no reason given")
+            Roster.note(version, "Failed: " + re.sub(r"^Tizen \S+\s+(failed: )?|^error: ", "", why)[:200], 30)
+        Roster.at = 0
+        if after:
+            after()
+    threading.Thread(target=run, daemon=True).start()
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def remote(self):
+        return getattr(self.server, "phone", False)
+
+    def ours(self):
+        """Is this our own page that asks? On the network it also needs the key."""
+        names = [self.server.server_address[0]] + ([] if self.remote() else ["localhost"])
+        hosts = ["%s:%d" % (name, self.server.server_address[1]) for name in names]  # no other name: a web page could point one here
+        origin = self.headers.get("Origin")
+        if self.headers.get("Host") not in hosts or (origin is not None and origin not in ["http://" + h for h in hosts]):
+            return False
+        if not self.remote():
+            return True
+        given = re.search(r"(?:^|;\s*)tvs=([\w-]+)", self.headers.get("Cookie") or "")
+        return self.has_key(given.group(1) if given else "")
+
+    def has_key(self, given):
+        good = bool(Phone.key) and hmac.compare_digest(given, Phone.key)
+        if good:
+            Phone.used = time.time()
+        return good
+
+    def come_in(self, query):
+        """The address of the QR code: the key moves into a cookie, and out of the address bar."""
+        given = re.fullmatch(r"k=([\w-]+)", query)
+        if given and self.has_key(given.group(1)):
+            self.send_response(303)
+            self.send_header("Location", "/")
+            self.send_header("Set-Cookie", "tvs=%s; HttpOnly; SameSite=Lax; Max-Age=86400; Path=/" % Phone.key)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        self.answer(403, "text/html; charset=utf-8", CLOSED)
+
+    def answer(self, code, kind="text/plain", body=b""):
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        what, _, query = self.path.lstrip("/").partition("?")
+        if what == "" and self.remote() and (query or not self.ours()):
+            return self.come_in(query)
+        if not self.ours():
+            return self.answer(403)
+        if what in ("phone", "phone.svg") and not self.remote():
+            state = Phone.state()
+            if what == "phone":
+                return self.answer(200, "application/json", json.dumps(state).encode())
+            return self.answer(200, "image/svg+xml", qr.svg(state["url"]).encode()) if state["url"] else self.answer(404)
+        if what == "":
+            return self.answer(200, "text/html", read("view.html"))
+        if what == "font":
+            return self.answer(200, "font/woff2", read("view-font.woff2"))
+        if what == "list":
+            return self.answer(200, "application/json", json.dumps({"tvs": Roster.now(), "phone": None if self.remote() else Phone.state()["on"]}).encode())
+        if what == "feed":
+            return self.feed(query)
+        self.answer(404)
+
+    def feed(self, query):
+        """?<display>.<width>.<rate>,...: each picture as display, length (two 32-bit numbers) and JPEG."""
+        displays = {tv["display"] for tv in Roster.now() if tv["state"] != "off" and "display" in tv}
+        wanted = []
+        for part in query.split(","):
+            numbers = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", part)
+            if numbers:
+                display, width, rate = map(int, numbers.groups())
+                if display in displays and width in WIDTHS and rate in RATES:
+                    wanted.append((display, width, rate))
+        if not wanted or len(wanted) > 20:
+            return self.answer(404)
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        # a phone that went away takes nothing: after this time its pictures stop. And little may wait on the way
+        self.connection.settimeout(15)
+        self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 18)
+        key = Phone.key
+        cameras = [Camera.use(*one) for one in wanted]
+        sent = [0] * len(cameras)
+        try:
+            while not self.remote() or Phone.key == key:
+                if self.remote():
+                    Phone.used = time.time()
+                with fresh:
+                    fresh.wait_for(lambda: any(c.number != n for c, n in zip(cameras, sent)), 2)
+                    new = [(i, c.number, c.display, c.picture) for i, c in enumerate(cameras) if c.number != sent[i]]
+                if not new:
+                    self.wfile.write(struct.pack(">II", 0, 0))  # tells the page, and us, that the other end is there
+                for i, number, display, picture in new:
+                    self.wfile.write(struct.pack(">II", display, len(picture)) + picture)
+                    sent[i] = number
+        except OSError:
+            pass  # the page was closed, or asks for other pictures
+        finally:
+            for camera in cameras:
+                camera.leave()
+
+    def do_POST(self):
+        what, *rest = self.path.split("/")[1:]
+        size = int(self.headers.get("Content-Length") or 0)
+        if what == "phone" and rest in (["on"], ["off"]) and not self.remote() and self.ours() and not size:
+            why = Phone.on() if rest == ["on"] else Phone.off()
+            return self.answer(200, "application/json", json.dumps({**Phone.state(), "why": why}).encode())
+        tv = Roster.find(rest[0]) if self.ours() and rest else None
+        if tv is None or size > LARGEST_APP or (size and what != "install"):
+            self.close_connection = True
+            return self.answer(404)
+        on, version = tv["state"] == "on", tv["version"]
+        done = None
+        if what == "press" and len(rest) == 2 and rest[1] in KEYS and "display" in tv:
+            done = Hand.do(tv["display"], "down " + rest[1])
+        elif what == "release" and "display" in tv:
+            done = Hand.do(tv["display"], "up")
+        elif what == "click" and len(rest) == 3 and rest[1].isdigit() and rest[2].isdigit() and "display" in tv:
+            done = Hand.do(tv["display"], "click %s %s" % (rest[1], rest[2])) and Hand.do(tv["display"], "up")
+        elif what == "start" and tv["state"] == "off":
+            done = True
+            background(version, "Starting", "Ready", "start", version)
+        elif what == "stop" and tv["state"] != "off":
+            done = True
+            background(version, "Stopping", "", "stop", version)
+        elif what == "install" and on and size:
+            app = tempfile.NamedTemporaryFile(suffix=".wgt", delete=False)
+            with app:
+                while size > 0 and (part := self.rfile.read(min(size, 1 << 20))):
+                    app.write(part)
+                    size -= len(part)
+            done = True
+            background(version, "Installing", "Installed and open", "install", app.name, version, after=lambda: os.remove(app.name))
+        self.close_connection = size > 0
+        self.answer(404 if done is None else 204 if done else 502)
+
+
+CLOSED = b"""<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>TV emulators</title>
+<body style="background:#0d0c0b;color:#f6f0ea;font:18px/1.4 system-ui;padding:24px;max-width:36em"><h1 style="font-size:22px">This link does not work any more</h1>
+<p>On the computer, type <b>tvs phone</b> and scan the new code.</p>"""
+PORT = int(sys.argv[1]) if __name__ == "__main__" and len(sys.argv) > 1 else 8790
+
+
+def ask(path, post=False):
+    """What the view on this computer answers, or None when none runs."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d/%s" % (PORT, path), method="POST" if post else "GET"), timeout=5) as answer:
+            return json.loads(answer.read())
+    except (OSError, ValueError):
+        return None
+
+
+def show_phone(state):
+    if not state["url"]:
+        sys.exit("The phone view did not open: " + (state.get("why") or "no network"))
+    print("\n%s\n\nScan this with the phone, in the same network: %s\n" % (qr.terminal(state["url"]), state["url"]))
+    print("Who has this address can see and control the TVs, and install apps on them. Use it in a network that you trust.")
+    print("The phone does not find it? The firewall: sudo firewall-cmd --add-port=%s/tcp   or: sudo ufw allow %s/tcp" % ((state["url"].split(":")[2].split("/")[0],) * 2))
+    print("Close it: tvs phone off. It closes by itself when nobody used it for two hours.", flush=True)
+
+
+def main():
+    """view.py [port] [--open] [--phone | --phone-off]"""
+    url, wants = "http://127.0.0.1:%d/" % PORT, sys.argv[2:]
+    if "--phone-off" in wants:
+        return print("No view runs, so it is closed." if ask("phone/off", True) is None else "Closed. Only this computer can open the view now.")
+    running = ask("phone")
+    if running is not None:
+        if "--phone" in wants:
+            return show_phone(ask("phone/on", True))
+        print("The view runs already: " + url)
+        return "--open" in wants and webbrowser.open(url)
+    try:
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    except OSError:
+        sys.exit("Another program uses port %d. Take another one: tvs view --port <number>" % PORT)
+    server.daemon_threads = True
+    print("TV emulators: %s  (Ctrl-C closes the view, not the TVs)" % url, flush=True)
+    if "--phone" in wants:
+        why = Phone.on()
+        show_phone({**Phone.state(), "why": why})
+    if "--open" in wants:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        Phone.off()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,100 @@
+#!/bin/bash
+# patch-image.sh <Samsung's image> <work folder>: makes <work folder>/disk.raw, a copy of the image with
+#  - this computer's two test root certificates trusted, so that the TV installs apps signed by sign.py.
+#    The distributor's is at "partner" level, which some privileges and app settings need;
+#  - /usr/lib/tizen-extensions-crosswalk{,-service} linked to /usr/lib64 (Tizen 10): the image names the
+#    first and has the second, and without it every web service gets empty tizen.* objects;
+#  - root commands over the second serial port (guest-agent.sh);
+#  - round corners on Tizen 8 to 10, as on a TV;
+#  - with EMU_DNS=1, a name server that answers.
+# The image itself is not changed. images.py calls it, with CERTIFICATES set.
+set -euo pipefail
+export PATH=$PATH:/usr/sbin:/sbin
+E=$(cd "$(dirname "$0")" && pwd); BASE=$1; OUT=$2; mkdir -p "$OUT"; W=$(mktemp -d -p "$OUT"); trap 'rm -rf "$W"' EXIT
+python3 -I "$E/disk.py" split "$BASE" "$W"
+R=$W/p1 P=$W/p2 # the system, and /opt
+# the image ships with a journal that was not written back: without this the TV replays it over our changes
+for p in "$R" "$P"; do e2fsck -fy "$p" >/dev/null 2>&1 || [ $? -le 1 ]; done
+
+FP=/usr/share/ca-certificates/fingerprint/fingerprint_list.xml
+debugfs -R "dump $FP $W/fp.xml" "$R" 2>/dev/null
+fp() { openssl x509 -in "$CERTIFICATES/$1-root.pem" -noout -fingerprint -sha1 | cut -d= -f2; }
+python3 -I - "$W/fp.xml" "$(fp author)" "$(fp distributor)" <<'PY'
+import sys; f,a,d=sys.argv[1:]; x=open(f).read()
+if a not in x:
+    for dom,v in (("tizen-developer",a),("tizen-partner",d)):
+        k='<CertificateDomain name="%s">'%dom; assert k in x, dom
+        x=x.replace(k,k+"\n\t\t<FingerprintSHA1>%s</FingerprintSHA1><!-- tv-harness test root -->"%v,1)
+open(f,"w").write(x)
+PY
+cp "$E/guest-agent.sh" "$W/tsroot-agent.sh"
+cat > "$W/tsroot.service" <<'EOF'
+[Unit]
+Description=Root commands over ttyS1 (tv-harness)
+[Service]
+SmackProcessLabel=System
+ExecStart=/bin/bash /usr/lib/tsroot-agent.sh
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/ttyS1
+Restart=always
+RestartSec=1
+[Install]
+WantedBy=basic.target
+EOF
+{
+  echo "rm $FP"; echo "write $W/fp.xml $FP"; echo "ea_set $FP security.SMACK64 _"; echo "sif $FP uid 0"; echo "sif $FP gid 0"
+  for r in author distributor; do
+    h=$(openssl x509 -in "$CERTIFICATES/$r-root.pem" -noout -subject_hash)
+    t=/usr/share/ca-certificates/tizen/tv-harness-$r-root.pem
+    echo "write $CERTIFICATES/$r-root.pem $t"; echo "ea_set $t security.SMACK64 _"; echo "sif $t uid 0"; echo "sif $t gid 0"
+    echo "write $CERTIFICATES/$r-root.pem /usr/share/ca-certificates/certs/$h.0"
+    echo "ea_set /usr/share/ca-certificates/certs/$h.0 security.SMACK64 _"; echo "sif /usr/share/ca-certificates/certs/$h.0 uid 0"; echo "sif /usr/share/ca-certificates/certs/$h.0 gid 0"
+  done
+  echo "write $W/tsroot-agent.sh /usr/lib/tsroot-agent.sh"; echo "sif /usr/lib/tsroot-agent.sh uid 0"; echo "sif /usr/lib/tsroot-agent.sh gid 0"
+  echo "write $W/tsroot.service /usr/lib/systemd/system/tsroot.service"; echo "sif /usr/lib/systemd/system/tsroot.service uid 0"; echo "sif /usr/lib/systemd/system/tsroot.service gid 0"
+  for d in tizen-extensions-crosswalk tizen-extensions-crosswalk-service; do
+    debugfs -R "stat /usr/lib/$d" "$R" 2>&1 | grep -q "not found" && debugfs -R "stat /usr/lib64/$d" "$R" 2>&1 | grep -q Inode && echo "symlink /usr/lib/$d /usr/lib64/$d"
+  done
+  echo "symlink /usr/lib/systemd/system/basic.target.wants/tsroot.service /usr/lib/systemd/system/tsroot.service"
+  # EMU_DNS=1 (Tizen 3 and 4): the image's connman writes only fec0::3, which this emulator does
+  # not answer. Every process then reads a fixed file naming
+  # QEMU's own DNS, 10.0.2.3, from boot on.
+  if [ "${EMU_DNS:-}" = 1 ]; then
+    echo "nameserver 10.0.2.3" > "$W/resolv.emu"
+    echo "rm /etc/resolv.conf"; echo "write $W/resolv.emu /etc/resolv.emu"; echo "ea_set /etc/resolv.emu security.SMACK64 _"
+    echo "sif /etc/resolv.emu uid 0"; echo "sif /etc/resolv.emu gid 0"; echo "symlink /etc/resolv.conf /etc/resolv.emu"
+  fi
+} > "$W/r.cmd"
+debugfs -w -f "$W/r.cmd" "$R" 2>&1 | grep -iv '^debugfs [0-9]' | grep -v '^$' || true
+# immutable (EXT2_IMMUTABLE_FL 0x10, added to the flags it has): connman writes through the link,
+# and its fec0::3 alone came back over 10.0.2.3
+if [ "${EMU_DNS:-}" = 1 ]; then
+  F=$(debugfs -R "stat /etc/resolv.emu" "$R" 2>/dev/null | grep -oE 'Flags: 0x[0-9a-f]+' | cut -d' ' -f2)
+  debugfs -w -R "set_inode_field /etc/resolv.emu flags $(printf '0x%x' $((F | 0x10)))" "$R" >/dev/null 2>&1
+fi
+{ for r in author distributor; do h=$(openssl x509 -in "$CERTIFICATES/$r-root.pem" -noout -subject_hash)
+  echo "symlink /etc/ssl/certs/$h.0 /usr/share/ca-certificates/certs/$h.0"; done; } > "$W/p.cmd"
+# Samsung's emulator is "local set 1" in the TV's feature settings, where round corners are off: Home of
+# Tizen 8 to 10 then draws its white button and its tiles as hard boxes. Set 0 has them on. The file
+# keeps its mode and label, else the TV shows "FMS Error" and goes back to the defaults.
+F=/data/fconfig/fconfig.db; debugfs -R "dump $F $W/fconfig.db" "$P" 2>/dev/null
+if [ -s "$W/fconfig.db" ] && python3 -I - "$W/fconfig.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+with db:
+    if '1' not in [c[1] for c in db.execute("pragma table_info(fc_table)")]:
+        sys.exit(1)
+    n = db.execute("""update fc_table set "1" = 'true' where key = 'com.samsung/featureconf/uifw.round_corner_support'""").rowcount
+sys.exit(n != 1)
+PY
+then
+  M=$(debugfs -R "stat $F" "$P" 2>/dev/null | grep -oE 'Mode: +[0-9]+' | grep -oE '[0-9]+$'); chmod "$M" "$W/fconfig.db"
+  printf '%s\n' "rm $F" "write $W/fconfig.db $F" "ea_set $F security.SMACK64 System" "sif $F uid 0" "sif $F gid 0" >> "$W/p.cmd"
+fi
+debugfs -w -f "$W/p.cmd" "$P" 2>&1 | grep -iv '^debugfs [0-9]' | grep -v '^$' || true
+for p in "$R" "$P"; do e2fsck -fn "$p" >/dev/null 2>&1 || { echo "fsck failed on $p"; exit 1; }; done
+debugfs -R "cat $FP" "$R" 2>/dev/null | grep -q "tv-harness test root" || { echo "the certificates are not in the image"; exit 1; }
+debugfs -R "stat /usr/lib/systemd/system/basic.target.wants/tsroot.service" "$R" 2>&1 | grep -q Inode || { echo "the root shell is not in the image"; exit 1; }
+python3 -I "$E/disk.py" join "$W" "$OUT/disk.raw"
