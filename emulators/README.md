@@ -17,8 +17,10 @@ cd emulators
 ./tvs stop all                # stop every TV
 ```
 
-The first start asks you to accept Samsung's licence, and downloads the TV from Samsung. Later starts
-take 15 to 40 seconds, and the TV goes on with its own start after that: Home comes some seconds later. `./tvs` alone shows every version and its state.
+The first start asks you to accept Samsung's licence, and downloads the TV from Samsung. The
+first start of a version also saves a TV that has almost finished its start, which takes about half a minute. Later
+starts go on from there: after 3 to 6 seconds you can install an app, and Home is complete after 5 to 15 seconds. This
+takes longer when several TVs start together. `./tvs` alone shows every version and its state.
 
 To use `tvs` from every folder: `ln -s "$PWD/tvs" ~/.local/bin/tvs`.
 
@@ -87,7 +89,7 @@ guest network.
 ## What your computer needs
 
 - Linux on an Intel or AMD processor, with virtualisation (`/dev/kvm`) and Python 3.9 or newer.
-- 2.3 GB of free memory for each TV that runs, and 3 to 5 GB of disk for each version. At most ten TVs run.
+- 2.3 GB of free memory for each TV that runs, and 4 to 6 GB of disk for each version. At most ten TVs run.
 - Some programs. `tvs start` names those that are missing:
 
 | System         | Command                                                                                                                          |
@@ -110,6 +112,7 @@ The graphics card draws the TVs when a test picture on it is correct. If not, th
 - Tizen 3.0 and 4.0 did not play an H.264 test video. Tizen 9 did.
 - On Tizen 3.0 and 4.0 the screen is black until you open an app, and the Home key does nothing. This is
   normal here. With `--live-tv`, Tizen 4.0 shows its Home after about a minute.
+- On Tizen 10, Home comes over an app that you open before Home is complete. The app still runs: open it again.
 - Samsung's Home can show white text on a white button. An arrow key repairs it.
 
 ## What tvs changes, and what it opens
@@ -117,7 +120,7 @@ The graphics card draws the TVs when a test picture on it is correct. If not, th
 - `tvs` makes a copy of Samsung's disk and changes the copy: it adds test certificates that it makes on
   your computer, a root shell that only your computer can reach, and the setting for round corners, which
   Samsung's emulator has off. It also stops the copy of the error log on the serial port, which used much of the
-  processor.
+  processor, and adds a wait before the window manager, for the quick start.
 - The images and the emulator are Samsung's. They come from Samsung's servers, under Samsung's licence, and
   you may not give them to other people. Nothing of them is in this repository.
 - Samsung's emulator opens the TV's developer port (26101 to 26191) on all network cards. Do not run it in a
@@ -130,11 +133,18 @@ The graphics card draws the TVs when a test picture on it is correct. If not, th
 | You see                                                | Do this                                                                                          |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
 | A TV does not start                                    | Read `logs/run.log` in `~/.local/share/tv-harness/emulators/tvs/<version>`                       |
+| "the quick start failed"                               | Nothing: the TV boots as a real one does, and the next start makes a new save                    |
 | `software:` in `tvs list`                              | The text after it gives the reason                                                               |
 | "an app with this id from another author is installed" | Add `--replace`. This also removes the data of that app                                          |
 | You cannot install programs (an immutable system)      | Put `weston`, `Xwayland` and the libraries in `~/.local/share/tv-harness/emulators/programs/usr` |
 
 ## How it works
+
+The quick start: once for each version, `tvs` boots the TV without Samsung's own devices (the screen, OpenGL, the
+remote) and stops it before its window manager starts. QEMU cannot save what these devices hold, and here they hold
+nothing yet. The memory and the disk of this TV go to `images/<version>/saved-*`. Each start loads them into a TV that
+has the devices, sets the clock, and lets the window manager start. `tvs` makes a new save when the disk, the settings
+or your processor change. You can delete a `saved-*` folder at any time.
 
 | File                                                     | What it does                                                   |
 | -------------------------------------------------------- | -------------------------------------------------------------- |

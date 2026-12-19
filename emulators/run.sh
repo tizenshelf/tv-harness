@@ -1,6 +1,6 @@
 #!/bin/bash
 # run.sh <TV folder> <number>: runs Samsung's emulator for one TV on a display that nobody sees, until it
-# gets a signal. tv.py starts it and gives TVS_HOME and TVS_PROGRAM (the emulator's folder).
+# gets a signal. tv.py starts it and gives TVS_HOME, TVS_PROGRAM (the emulator's folder) and TVS_HOLD (patch-image.sh).
 TV=$1; BIN=$TVS_PROGRAM/bin
 . "$(dirname "$0")/display.sh"
 # it ends after the emulator, so that the ports are free for the next one
@@ -15,6 +15,6 @@ CLOCK=clocksource=hpet
 [ "$(cat /sys/devices/system/clocksource/clocksource0/current_clocksource 2>/dev/null)" != tsc ] || CLOCK="clocksource=tsc tsc=reliable"
 ulimit -c 0 # the emulator dumps a 400 MB core at every stop
 cd "$BIN" || exit 1
-nice -n 10 ./emulator-x86_64 --conf "$TV/vm.conf" -q -append "vm_name=${TV##*/} console=ttyS0 video=LVDS-1:1920x1080-32@60 dpi=254 host_ip=10.0.2.2 ip=10.0.2.15:10.0.2.2:10.0.2.2:255.255.255.0::eth0:none:10.0.2.3 $CLOCK consoleblank=0" &
+nice -n 10 ./emulator-x86_64 --conf "$TV/vm.conf" -q -append "vm_name=${TV##*/} console=ttyS0 video=LVDS-1:1920x1080-32@60 dpi=254 host_ip=10.0.2.2 ip=10.0.2.15:10.0.2.2:10.0.2.2:255.255.255.0::eth0:none:10.0.2.3 $CLOCK consoleblank=0 $TVS_HOLD" &
 EMULATOR=$!
 wait $EMULATOR

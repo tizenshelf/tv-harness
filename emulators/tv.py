@@ -1,5 +1,5 @@
 """One emulated TV: start it, know what runs, run a command in it, install an app, stop it."""
-import ctypes.util, fcntl, http.server, os, re, secrets, shutil, signal, socket, subprocess, tempfile, threading, time, zipfile
+import ctypes.util, fcntl, glob, hashlib, http.server, os, re, secrets, shutil, signal, socket, subprocess, tempfile, threading, time, zipfile
 
 import devtools, images, rootsh, sign
 from images import HERE, HOME, Problem
@@ -34,8 +34,14 @@ vm_name={version}
 -device isa-serial,chardev=con0
 -chardev socket,path={folder}/root.sock,server,nowait,id=con1
 -device isa-serial,chardev=con1
+-monitor unix:{folder}/monitor.sock,server,nowait
 -device virtio-serial
--device vigs,backend=gl,wsi=vigs_wsi,vram_size=268435456
+{devices}-display maru_qt,rendering=onscreen,resolution=1920x1080,dpi=254
+-L {program}/data/bios
+-kernel {kernel}
+"""
+# Samsung's own devices: the screen, OpenGL, the remote. QEMU cannot save what they hold.
+DEVICES = """-device vigs,backend=gl,wsi=vigs_wsi,vram_size=268435456
 -device yagl,wsi=vigs_wsi
 -device virtio-maru-evdi-pci
 -device virtio-maru-esm-pci
@@ -46,10 +52,21 @@ vm_name={version}
 -device virtio-maru-sensor-pci
 -device virtio-maru-jack-pci
 -device codec-pci
--display maru_qt,rendering=onscreen,resolution=1920x1080,dpi=254
--L {program}/data/bios
--kernel {kernel}
 """
+# Run in a TV that is held before its window manager: ends when the same jobs wait and the processor is idle, 4 times in a row.
+QUIET = """same=0; last=; for n in $(seq 200); do
+jobs=$(systemctl list-jobs --no-legend --no-pager | grep running | sort); a=$(head -n 1 /proc/stat); sleep 0.25; b=$(head -n 1 /proc/stat)
+set -- $a; idle=$5; all=$(($2+$3+$4+$5+$6+$7+$8)); set -- $b; idle=$(($5-idle)); all=$(($2+$3+$4+$5+$6+$7+$8-all))
+if [ "$jobs" = "$last" ] && [ $((idle*100)) -ge $((all*88)) ]; then same=$((same+1)); else same=0; fi; last=$jobs
+[ $same -lt 4 ] || exit 0; done; exit 1"""
+# Run in a TV that came back from disk: its clock, other random numbers than the last time, Samsung's devices, which it
+# now sees for the first time, and the window manager. Tizen 3.0 draws only on the card that the firmware switched on
+# (boot_vga), and no firmware has seen this one. The loaders, from which each app starts, and the media server looked for
+# the screen when there was none: when the window manager is up they are ended, and the TV starts new ones.
+GO = """date -s @%d >/dev/null; echo %s > /dev/urandom; echo 1 > /sys/bus/pci/rescan
+echo 1 > /run/tvs.vga; mount --bind /run/tvs.vga /sys/bus/pci/devices/0000:00:06.0/boot_vga
+touch /run/tvs.go; for n in $(seq 300); do [ ! -e /run/.wm_ready ] || break; sleep 0.1; done; [ -e /run/.wm_ready ] || exit 1
+kill -9 $(pidof wrt-loader launchpad-loader volt-loader dotnet-loader dotnet-launcher muse-server) 2>/dev/null; exit 0"""
 
 
 def read(path):
@@ -128,8 +145,22 @@ def boot_turn(say):
 
 
 def start(version, say, graphics="auto", live_tv=False):
-    """Boots a TV and returns when an app can be installed on it."""
+    """Returns when an app can be installed on the TV.
+
+    Once per version, the TV is booted without Samsung's devices, held before its window manager, and saved to disk.
+    A start loads that save into a whole TV. When that does not work, the TV boots as a real one does."""
     files = images.prepare(version, say)
+    save = saved(version, files[0])
+    try:
+        if not os.path.exists(save):
+            keep(version, files, save, say, graphics)
+        if boot(version, files, say, graphics, live_tv, save):
+            return
+        shutil.rmtree(save)
+    except (Problem, OSError, TimeoutError, subprocess.CalledProcessError) as error:
+        shutil.rmtree(save, ignore_errors=True)
+        tell, reason = say, (str(error).splitlines() or [type(error).__name__])[0]
+        say = lambda text: tell("%s (the quick start failed: %s)" % (text, reason))
     if boot(version, files, say, graphics, live_tv):
         return
     # a driver can pass the test picture and still fail under a whole TV: one more start, without the card
@@ -137,46 +168,124 @@ def start(version, say, graphics="auto", live_tv=False):
         raise Problem("the emulator of Tizen %s ended:\n%s" % (version, read(folder(version) + "/logs/run.log")[-1500:]))
 
 
-def boot(version, files, say, graphics, live_tv):
-    """One start. False when the emulator ended by itself."""
+def saved(version, disk):
+    """Where the save of a version is. The name changes with all that a save depends on: the disk, the machine, the processor."""
+    mark = hashlib.sha1((disk + CONFIG + QUIET + read(os.path.join(HERE, "run.sh"))).encode())
+    mark.update("".join(sorted(set(re.findall(r"^(?:model name|flags)\s*:.*$", read("/proc/cpuinfo"), re.M)))).encode())
+    mark.update(read("/sys/devices/system/clocksource/clocksource0/current_clocksource").encode())
+    return os.path.join(HOME, "images", version, "saved-" + mark.hexdigest()[:10])
+
+
+def keep(version, files, save, say, graphics):
+    """Boots a TV up to its window manager and saves it: the memory, the disk and the swap disk."""
+    here, new = folder(version), save + ".new"
+    with boot_turn(say):
+        say("preparing the quick start, once")
+        for old in glob.glob(os.path.join(os.path.dirname(save), "saved-*")):
+            shutil.rmtree(old)
+        os.makedirs(new)
+        run = launch(version, files, graphics, held=True)
+        try:
+            wait_ready(here + "/root.sock", run, 240)
+            if rootsh.run(here + "/root.sock", QUIET, 90)[1]:
+                raise Problem("the held TV did not become quiet")
+            # not stopped first: a TV that is saved while it is stopped comes back stopped. QEMU stops it at the end
+            for command in ("migrate_set_speed 8G", 'migrate "exec:cat > %s/state"' % new):
+                monitor(here + "/monitor.sock", command)
+            if "completed" not in monitor(here + "/monitor.sock", "info migrate"):
+                raise Problem("the TV could not be saved")
+            subprocess.run(["cp", "--reflink=auto", "--sparse=always", here + "/disk.raw", here + "/swap.img", new], check=True)
+            os.replace(new, save)
+        finally:
+            run.terminate()
+            run.wait()
+
+
+def monitor(path, command):
+    """Sends one command to QEMU's monitor and returns its answer."""
+    with socket.socket(socket.AF_UNIX) as link:
+        link.settimeout(120)
+        link.connect(path)
+        for line in (b"", command.encode() + b"\n"):
+            link.sendall(line)
+            heard = b""
+            while not heard.endswith(b"(qemu) "):
+                part = link.recv(65536)
+                if not part:
+                    raise Problem("the emulator ended")
+                heard += part
+    return heard.decode(errors="replace")
+
+
+def launch(version, files, graphics, held=False, save=None):
+    """Runs the emulator, and returns when its ports are open or when it has ended."""
     disk, kernel, skin = files
     here = folder(version)
-    with boot_turn(say):
-        say("booting")
-        shutil.rmtree(here, ignore_errors=True)
-        os.makedirs(here + "/logs")
-        # The emulator draws the first remote that it finds, in the order of the disk: give it one only (keys.py).
-        shutil.copytree(skin, here + "/skin", ignore=lambda path, names: [n for n in names if path.endswith("/controller") and n != "Smart(2016)"])
-        # a copy that shares its data with the first one where the file system can (btrfs, xfs)
-        subprocess.run(["cp", "--reflink=auto", "--sparse=always", disk, here + "/disk.raw"], check=True)
+    shutil.rmtree(here, ignore_errors=True)
+    os.makedirs(here + "/logs")
+    # The emulator draws the first remote that it finds, in the order of the disk: give it one only (keys.py).
+    shutil.copytree(skin, here + "/skin", ignore=lambda path, names: [n for n in names if path.endswith("/controller") and n != "Smart(2016)"])
+    # a copy that shares its data with the first one where the file system can (btrfs, xfs)
+    subprocess.run(["cp", "--reflink=auto", "--sparse=always", save + "/disk.raw" if save else disk, here + "/disk.raw"], check=True)
+    if save:
+        subprocess.run(["cp", "--reflink=auto", "--sparse=always", save + "/swap.img", here], check=True)
+    else:
         # The images wait 90 seconds for a swap disk with this name.
         with open(here + "/swap.img", "wb") as file:
             file.truncate(1 << 30)
         subprocess.run([shutil.which("mkswap", path=os.environ["PATH"] + ":/usr/sbin:/sbin"), "-q", "-L", "emulator-swap", here + "/swap.img"], check=True)
-        with open(here + "/vm.conf", "w") as file:
-            file.write(CONFIG.format(skin=here + "/skin", tvs=TVS, version=version, folder=here, program=images.PROGRAM, kernel=kernel))
-        with images.Lock("ports"):  # the emulator takes the first free port by itself, so one starts at a time
-            slot = next((n for n in range(MOST) if not taken(26101 + 10 * n)), None)
-            if slot is None:
-                raise Problem("ten TVs run already, and the emulator has ports for ten. Stop one")
-            with open(here + "/logs/run.log", "w") as log:
-                run = subprocess.Popen([os.path.join(HERE, "run.sh"), here, str(slot)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
-                                       env=dict(os.environ, TVS_HOME=HOME, TVS_PROGRAM=images.PROGRAM, TVS_GRAPHICS=graphics))
-            while run.poll() is None and not (version in running() and taken(26101 + 10 * slot)):
-                time.sleep(0.1)
+    with open(here + "/vm.conf", "w") as file:
+        file.write(CONFIG.format(skin=here + "/skin", tvs=TVS, version=version, folder=here, program=images.PROGRAM, kernel=kernel, devices="" if held else DEVICES))
+        if save:
+            file.write("-incoming exec:cat<%s/state\n" % save)
+    with images.Lock("ports"):  # the emulator takes the first free port by itself, so one starts at a time
+        slot = next((n for n in range(MOST) if not taken(26101 + 10 * n)), None)
+        if slot is None:
+            raise Problem("ten TVs run already, and the emulator has ports for ten. Stop one")
+        with open(here + "/logs/run.log", "w") as log:
+            run = subprocess.Popen([os.path.join(HERE, "run.sh"), here, str(slot)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+                                   env=dict(os.environ, TVS_HOME=HOME, TVS_PROGRAM=images.PROGRAM, TVS_GRAPHICS=graphics, TVS_HOLD="tvs_hold" if held else ""))
+        while run.poll() is None and not (version in running() and taken(26101 + 10 * slot)):
+            time.sleep(0.05)
+    return run
+
+
+def boot(version, files, say, graphics, live_tv, save=None):
+    """One start, from a save or from nothing. False when the emulator ended by itself."""
+    root = folder(version) + "/root.sock"
+    with boot_turn(say):
+        say("starting" if save else "booting")
+        run = launch(version, files, graphics, save=save)
         try:
-            if run.poll() is None:
-                wait_ready(here + "/root.sock", run, 240)
+            if save:
+                wake(root, run)
+            elif run.poll() is None:
+                wait_ready(root, run, 240)
         except BaseException:
             run.terminate()
             run.wait()
             raise
         if run.poll() is not None:
             return False
-        settle(here + "/root.sock", live_tv)
-        with open(here + "/ready", "w") as file:
+        settle(root, live_tv)
+        with open(folder(version) + "/ready", "w") as file:
             file.write(str(running()[version]["pid"]))
         return True
+
+
+def wake(path, run):
+    """Waits until a TV is back from disk, gives it its devices and lets it go on."""
+    end = time.time() + 30
+    while run.poll() is None:
+        try:
+            rootsh.run(path, "true", 0.3)  # what is sent before the save is loaded is lost, so each try is short
+            if rootsh.run(path, GO % (time.time(), secrets.token_hex(64)), 40)[1]:
+                raise Problem("the window manager did not start")
+            return
+        except (OSError, TimeoutError):
+            if time.time() > end:
+                raise
+            time.sleep(0.05)
 
 
 def wait_ready(path, run, seconds):
