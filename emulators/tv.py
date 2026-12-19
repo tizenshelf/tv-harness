@@ -324,14 +324,13 @@ def open_with_devtools(version, app):
         file.write(str(inside))
     # the TV shows an empty page first: wait for the app's own
     end = time.time() + 30
-    with devtools.Developer(running()[version]["port"]) as tv:
-        while time.time() < end:
-            try:
-                if devtools.Page(tv, inside).evaluate("document.readyState=='complete'&&location.protocol!='about:'"):
-                    return inside
-            except (OSError, Problem):
-                pass  # it went from the empty page to the app's
-            time.sleep(0.2)
+    while time.time() < end:
+        try:
+            if evaluate(version, "document.readyState=='complete'&&location.protocol!='about:'"):
+                return inside
+        except (OSError, Problem):
+            pass  # it went from the empty page to the app's
+        time.sleep(0.2)
     raise Problem("%s did not load in 30 seconds on Tizen %s" % (app, version))
 
 
@@ -339,5 +338,21 @@ def evaluate(version, expression):
     inside = read(folder(version) + "/devtools")
     if not inside:
         raise Problem("no app was opened with DevTools on Tizen %s\n       Open one: tvs open --devtools <app id> %s" % (version, version))
-    with devtools.Developer(running()[version]["port"]) as tv:
-        return devtools.Page(tv, int(inside)).evaluate(expression)
+    # The developer port serves one client at a time. An app that uses it too, such as a store, ends our
+    # connection: try again until the page has the expression, never after that.
+    end = time.time() + 20
+    while True:
+        tv = page = None
+        try:
+            tv = devtools.Developer(running()[version]["port"])
+            page = devtools.Page(tv, int(inside))
+            page.ask("Runtime.evaluate", expression="1")
+            break
+        except OSError:
+            if tv:
+                tv.close()
+            if time.time() > end:
+                raise
+            time.sleep(0.3)
+    with tv:
+        return page.evaluate(expression)
