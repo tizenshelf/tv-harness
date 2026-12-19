@@ -3,7 +3,8 @@
 # gets a signal. tv.py starts it and gives TVS_HOME and TVS_PROGRAM (the emulator's folder).
 TV=$1; BIN=$TVS_PROGRAM/bin
 . "$(dirname "$0")/display.sh"
-trap 'kill $EMULATOR 2>/dev/null; hide_display' EXIT; trap 'exit 143' INT TERM
+# it ends after the emulator, so that the ports are free for the next one
+trap '[ -z "$EMULATOR" ] || { kill $EMULATOR 2>/dev/null; wait $EMULATOR; }; hide_display' EXIT; trap 'exit 143' INT TERM
 EMULATOR=; GRAPHICS=; show_display $((77 + $2)) "$TV" || exit 1
 export LD_LIBRARY_PATH=$BIN:$TVS_HOME/programs/usr/lib VIGS_SYNC_READ_PIXELS=1 # as Samsung's emulator.sh
 # The window at full size in the corner: the TV's screen is 1920x1080 at 12,12 (keys.py, view.py).
