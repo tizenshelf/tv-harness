@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { evaluateOnTv, pressOnTv, shotOfTv, startOnTv, stopOnTv } from "./emulators.mjs";
 import { listProfiles } from "./profiles.mjs";
 import { evaluate, key, marks, perf, shotBytes } from "./remote.mjs";
 
@@ -18,11 +19,16 @@ const TOOLS = [
   {
     name: "start_app",
     description:
-      "Start a TV app (a .wgt or an app folder) headless on a TV profile and wait until it runs. A second call stops the first app.",
+      "Start a TV app (a .wgt or an app folder) and wait until it runs: in the fast browser stand-in for a TV, or with tizen on Samsung's own TV system in an emulator (slower to start, and true for that year). A second call stops the first app.",
     properties: {
       app: { type: "string", description: "Path of the .wgt or the app folder." },
       profile: { type: "string", description: "TV profile, default tizen-9 (see list_profiles)." },
-      full_speed: { type: "boolean", description: "Run at laptop speed, not the TV's." }
+      full_speed: { type: "boolean", description: "Run at laptop speed, not the TV's." },
+      tizen: {
+        type: "string",
+        description:
+          "Emulator to use instead: 3.0, 4.0, 5.0, 5.5, 6.0, 6.5, 7, 8, 9 or 10. Signs and installs the .wgt there. No profile or full_speed."
+      }
     },
     required: ["app"]
   },
@@ -36,7 +42,7 @@ const TOOLS = [
   {
     name: "press_key",
     description:
-      "Press a remote key (ArrowUp, Enter, Back, ...). Enter acts on whatever has focus, so it is refused unless expect is given: a CSS selector that matches only while the right element has focus; if nothing matches, nothing is sent.",
+      "Press a remote key (ArrowUp, Enter, Back, ...; on an emulator also Home). Enter acts on whatever has focus, so it is refused unless expect is given: a CSS selector that matches only while the right element has focus; if nothing matches, nothing is sent.",
     properties: {
       key: { type: "string" },
       times: { type: "integer", description: "Repeat count, default 1." },
@@ -83,6 +89,7 @@ const TOOLS = [
   ...(readOnly && { annotations: { readOnlyHint: true } })
 }));
 
+const BROWSER_ONLY = ["measure_keys", "performance_marks"];
 const TYPES = { string: "a string", integer: "an integer", boolean: "true or false" };
 
 function check(tool, args) {
@@ -112,11 +119,12 @@ const text = (value) => ({ content: [{ type: "text", text: value }] });
 const json = (value) => text(JSON.stringify(value ?? null, null, 2));
 
 export function serve(input = process.stdin, output = process.stdout) {
-  let app = null; // { child, instance, exited }
+  let app = null; // { child, instance, exited } in the browser, { tv } on an emulator
   const stopApp = async () => {
-    if (!app) return;
-    const { child, exited } = app;
+    if (!app) return undefined;
+    const { child, exited, tv } = app;
     app = null;
+    if (tv) return stopOnTv(tv);
     child.kill("SIGTERM");
     await exited;
   };
@@ -151,7 +159,12 @@ export function serve(input = process.stdin, output = process.stdout) {
   const handlers = {
     start_app: async (args) => {
       await stopApp();
-      return startApp(args);
+      if (args.tizen === undefined) return startApp(args);
+      if (args.profile !== undefined || args.full_speed !== undefined) {
+        throw new Error("profile and full_speed are for the browser, not for an emulator");
+      }
+      app = { tv: await startOnTv(args.app, args.tizen) };
+      return text(`${app.tv.id} on Tizen ${app.tv.version}, in an emulator`);
     },
     stop_app: async () => {
       const was = Boolean(app);
@@ -163,15 +176,19 @@ export function serve(input = process.stdin, output = process.stdout) {
         {
           type: "image",
           mimeType: "image/png",
-          data: (await shotBytes(instance)).toString("base64")
+          data: (instance ? await shotBytes(instance) : await shotOfTv(app.tv)).toString("base64")
         }
       ]
     }),
     press_key: async ({ key: name, times = 1, expect, instance }) => {
-      await key(name, times, instance, expect);
+      if (instance) await key(name, times, instance, expect);
+      else await pressOnTv(app.tv, name, times, expect);
       return text(`pressed ${name} x${times}`);
     },
-    evaluate: async ({ expression, instance }) => json(await evaluate(expression, instance)),
+    evaluate: async ({ expression, instance }) =>
+      json(
+        instance ? await evaluate(expression, instance) : await evaluateOnTv(app.tv, expression)
+      ),
     measure_keys: async ({ keys, render, instance }) =>
       json(await perf(keys, { render: Boolean(render) }, instance)),
     performance_marks: async ({ instance }) => json(await marks(instance)),
@@ -183,7 +200,13 @@ export function serve(input = process.stdin, output = process.stdout) {
     if (!tool) return { error: { code: -32602, message: `Unknown tool "${name}"` } };
     try {
       check(tool, args);
-      const instance = args.instance ?? app?.instance ?? "default";
+      // No instance: the app is on an emulator.
+      const instance = args.instance ?? (app?.tv ? undefined : (app?.instance ?? "default"));
+      if (!instance && BROWSER_ONLY.includes(name)) {
+        throw new Error(
+          `${name} works in the browser only: the speed of an emulator says nothing about a TV`
+        );
+      }
       return { result: await handlers[name]({ ...args, instance }) };
     } catch (error) {
       return { result: { ...text(error.message), isError: true } };

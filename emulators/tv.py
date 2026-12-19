@@ -1,7 +1,7 @@
 """One emulated TV: start it, know what runs, run a command in it, install an app, stop it."""
 import ctypes.util, fcntl, http.server, os, re, secrets, shutil, signal, socket, subprocess, tempfile, threading, time, zipfile
 
-import images, rootsh, sign
+import devtools, images, rootsh, sign
 from images import HERE, HOME, Problem
 
 TVS = os.path.join(HOME, "tvs")
@@ -310,3 +310,34 @@ def install(app, names, replace=False, launch=True):
             for thread in threads:
                 thread.join()
     return ident, results
+
+
+def close(version, app):
+    shell(version, "wascmd -t {0} >/dev/null 2>&1; app_launcher -k {0} >/dev/null 2>&1; for i in $(seq 20); do app_launcher -S | grep -qF {0} || break; sleep 0.2; done".format(app))
+
+
+def open_with_devtools(version, app):
+    """Opens an app, new, with DevTools, and keeps for evaluate() where they are. Returns their port inside the TV."""
+    close(version, app)
+    inside = devtools.start(running()[version]["port"], version, app)
+    with open(folder(version) + "/devtools", "w") as file:
+        file.write(str(inside))
+    # the TV shows an empty page first: wait for the app's own
+    end = time.time() + 30
+    with devtools.Developer(running()[version]["port"]) as tv:
+        while time.time() < end:
+            try:
+                if devtools.Page(tv, inside).evaluate("document.readyState=='complete'&&location.protocol!='about:'"):
+                    return inside
+            except (OSError, Problem):
+                pass  # it went from the empty page to the app's
+            time.sleep(0.2)
+    raise Problem("%s did not load in 30 seconds on Tizen %s" % (app, version))
+
+
+def evaluate(version, expression):
+    inside = read(folder(version) + "/devtools")
+    if not inside:
+        raise Problem("no app was opened with DevTools on Tizen %s\n       Open one: tvs open --devtools <app id> %s" % (version, version))
+    with devtools.Developer(running()[version]["port"]) as tv:
+        return devtools.Page(tv, int(inside)).evaluate(expression)

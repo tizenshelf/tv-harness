@@ -19,6 +19,10 @@ Two ways, with the same functions:
   }
   ```
 
+  `start_app` with `tizen: "9"` runs the app on Samsung's own system in an emulator
+  (Tizen 3.0 to 10) in place of the browser. The other calls stay the same. Build in
+  the browser, then prove the app on the versions that it supports.
+
 - **Commands**: start with `run --headless --instance <name> --port 0
 --cdp-port 0` in the background, wait for the line `<app> on <TV> at <address>`,
   then use `shot`, `key`, `eval` and `perf` with the same `--instance`.

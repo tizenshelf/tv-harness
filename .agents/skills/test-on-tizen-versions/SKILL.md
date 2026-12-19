@@ -16,7 +16,10 @@ description: Use when an app must be tried on a real Tizen system (Tizen 3.0 to 
 4. `emulators/tvs install app.wgt <versions>` signs, installs and opens the app.
 5. `emulators/tvs shot <versions> --folder <folder>`, and look at each picture. "installed and open" is not a
    proof that the app works.
-6. Drive it with `emulators/tvs key <version> Right OK`, and take a picture after each step.
+6. Drive it with `emulators/tvs key <version> Right`, and take a picture after each step. Before OK, say what
+   must have the focus: `--expect '<selector>'`. This needs an app that was installed with `--devtools`.
+   `emulators/tvs eval <version> '<javascript>'` reads the page. The MCP server does the same: `start_app`
+   with `tizen`.
 7. If it fails on one version: `emulators/tvs log <version> --only '<package id>|ConsoleMessage'`.
 8. Stop the TVs that you started: `emulators/tvs stop <versions>`.
 

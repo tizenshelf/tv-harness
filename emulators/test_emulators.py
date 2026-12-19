@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Tests that need no TV: python3 emulators/test_emulators.py"""
-import base64, hashlib, http.client, http.server, io, json, os, re, socket, subprocess, sys, tempfile, threading, unittest, zipfile
+import base64, hashlib, http.client, http.server, io, json, os, re, socket, struct, subprocess, sys, tempfile, threading, unittest, urllib.request, zipfile
 from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import images, qr, rootsh, sign, tv, view
+import devtools, images, qr, rootsh, sign, tv, view
 
 HERE = images.HERE
 CONFIG = '<widget xmlns:tizen="http://tizen.org/ns/widgets"><tizen:application id="AbCdEfGhIj.App" package="AbCdEfGhIj"/></widget>'
@@ -326,6 +326,98 @@ class View(unittest.TestCase):
     def test_the_qr_code_is_the_one_a_reader_read(self):
         code = str(qr.matrix("http://192.0.2.10:8790/?k=example"))  # checked with jsQR on 19 December 2026
         self.assertEqual(hashlib.sha256(code.encode()).hexdigest()[:16], "5762fb06f7c23c81")
+
+
+class FakeTv(threading.Thread):
+    """The developer port of a TV with one open app, as far as devtools.py needs it: the adb protocol, /json and a page."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.server, self.asked = socket.create_server(("127.0.0.1", 0)), []
+        self.port = self.server.getsockname()[1]
+        self.start()
+
+    def run(self):
+        while True:
+            try:
+                client = self.server.accept()[0]
+            except OSError:
+                return
+            threading.Thread(target=self.serve, args=(client,), daemon=True).start()
+
+    def serve(self, client):
+        came, kinds = {}, {}
+
+        def say(kind, stream, data=b""):
+            for at in range(0, max(len(data), 1), 4096):
+                client.sendall(devtools.packet(kind, stream, stream, data[at:at + 4096]))
+        try:
+            while True:
+                head = devtools.exactly(client.recv, 24)
+                kind, (stream, _, size) = head[:4], struct.unpack("<3I", head[4:16])
+                data = devtools.exactly(client.recv, size)
+                if kind == b"CNXN":
+                    say(b"CNXN", 0, b"device::\0")
+                elif kind == b"OPEN":
+                    came[stream], kinds[stream] = b"", data.rstrip(b"\0").decode()
+                    say(b"OKAY", stream)
+                    if kinds[stream].startswith("shell:"):
+                        self.asked.append(kinds[stream])
+                        say(b"WRTE", stream, b"Failed open device: No such file or directory\r\n")
+                        say(b"WRTE", stream, b"... successfully launched pid = 7 with debug 1 port: 4711\r\n")
+                        say(b"CLSE", stream)
+                elif kind == b"WRTE":
+                    say(b"OKAY", stream)
+                    came[stream] = self.answer(came[stream] + data, lambda out, stream=stream: say(b"WRTE", stream, out))
+        except OSError:
+            client.close()
+
+    def answer(self, data, send):
+        if data.startswith(b"GET ") and data.endswith(b"\r\n\r\n"):
+            if b"Upgrade: websocket" in data:
+                send(b"HTTP/1.1 101 Switching\r\n\r\n")
+            else:
+                pages = json.dumps([{"type": "page", "webSocketDebuggerUrl": "ws://127.0.0.1:4711/devtools/page/1"}]).encode()
+                send(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(pages) + pages)
+            return b""
+        if len(data) < 2 or data.startswith(b"GET "):
+            return data
+        size, at = data[1] & 127, 2
+        if size == 126:
+            size, at = struct.unpack(">H", data[2:4])[0], 4
+        if len(data) < at + 4 + size:
+            return data
+        ask = json.loads(bytes(b ^ data[at + n % 4] for n, b in enumerate(data[at + 4:at + 4 + size])))
+        self.asked.append(ask["params"]["expression"])
+        said = json.dumps({"ok": "x" * 70000}) if "returnByValue" in ask["params"] else None
+        out = json.dumps({"id": ask["id"], "result": {"result": {"value": said}}}).encode()
+        note = json.dumps({"method": "Runtime.somethingElse"}).encode()
+        send(bytes([0x81, len(note)]) + note)  # an event in between is not the answer
+        send((bytes([0x81, 126]) + struct.pack(">H", len(out)) if len(out) < 65536 else bytes([0x81, 127]) + struct.pack(">Q", len(out))) + out if len(out) > 125 else bytes([0x81, len(out)]) + out)
+        return data[at + 4 + size:]
+
+
+class DevTools(unittest.TestCase):
+    def setUp(self):
+        self.tv = FakeTv()
+        self.addCleanup(self.tv.server.close)
+
+    def test_an_app_opens_with_devtools(self):
+        self.assertEqual(devtools.start(self.tv.port, "9", "Abcdefghij.App"), 4711)
+        self.assertEqual(devtools.start(self.tv.port, "3.0", "Abcdefghij.App"), 4711)
+        self.assertEqual(self.tv.asked, ["shell:0 debug Abcdefghij.App", "shell:0 debug Abcdefghij.App 0"], "Tizen 3.0 wants a time")
+
+    def test_an_expression_gives_its_value_also_a_long_one(self):
+        with devtools.Developer(self.tv.port) as tv:
+            self.assertEqual(devtools.Page(tv, 4711).evaluate("long('\\'\"')"), "x" * 70000)
+        self.assertIn(json.dumps("long('\\'\"')"), self.tv.asked[0])
+
+    def test_chrome_reaches_the_app_through_a_port_of_this_computer(self):
+        with devtools.Developer(self.tv.port) as tv:
+            server = devtools.forward(tv, 4711)
+            with urllib.request.urlopen("http://127.0.0.1:%d/json" % server.getsockname()[1], timeout=5) as answer:
+                self.assertEqual(json.load(answer)[0]["type"], "page")
+            server.close()
 
 
 class Commands(unittest.TestCase):

@@ -2,7 +2,7 @@
 """tvs: real Samsung TV systems on this computer, from Tizen 3.0 (2017) to Tizen 10 (2026)."""
 import argparse, concurrent.futures, json, os, re, subprocess, sys, time
 
-import images, keys, tv
+import devtools, images, keys, tv
 from images import HERE, HOME, YEARS, Problem
 
 EXAMPLES = """start here:
@@ -127,7 +127,9 @@ def status(args=None):
 
 
 def install(args):
-    app, results = tv.install(args.wgt, targets(args.version), args.replace, not args.no_open)
+    app, results = tv.install(args.wgt, targets(args.version), args.replace, not args.no_open and not args.devtools)
+    for v in [v for v in results if args.devtools and not results[v]]:
+        tv.open_with_devtools(v, app)
     for v, problem in results.items():
         print("Tizen %-4s %s  %s" % (v, paint("31" if problem else "32", app), problem or ("installed" if args.no_open else "installed and open")))
     sys.exit(1 if any(results.values()) else 0)
@@ -150,8 +152,37 @@ def ident(text):
 
 def open_app(args):
     for v in targets(args.version):
-        tv.shell(v, "wascmd -r " + ident(args.app))
+        if args.devtools:
+            tv.open_with_devtools(v, ident(args.app))
+        else:
+            tv.shell(v, "wascmd -r " + ident(args.app))
         print("Tizen %s: asked to open %s" % (v, args.app))
+
+
+def close(args):
+    for v in targets(args.version):
+        tv.close(v, ident(args.app))
+        print("Tizen %s: closed %s" % (v, args.app))
+
+
+def inspect(args):
+    v, t = next(iter(targets([args.version]).items()))
+    inside = tv.open_with_devtools(v, ident(args.app))
+    with devtools.Developer(t["port"]) as developer:
+        server = devtools.forward(developer, inside, args.port)
+        port = server.getsockname()[1]
+        print("DevTools of %s on Tizen %s: http://127.0.0.1:%d" % (args.app, v, port))
+        print("In Chrome, open chrome://inspect, press Configure, add 127.0.0.1:%d, then press inspect.\nCtrl-C ends it. The app stays open." % port, flush=True)
+        try:
+            developer.listener.join()
+            raise Problem("the TV closed the connection")
+        except KeyboardInterrupt:
+            pass
+
+
+def evaluate(args):
+    v = next(iter(targets([args.version])))
+    print(json.dumps(tv.evaluate(v, args.javascript), ensure_ascii=False, indent=2))
 
 
 def remove(args):
@@ -168,7 +199,11 @@ def key(args):
             raise Problem("no key %s\n       Keys: %s" % (word, " ".join(sorted(keys.REMOTE))))
     if not given:
         raise Problem("which key?\n       For example: tvs key 9 Right OK")
-    for t in targets([w for w in args.key if w not in given]).values():
+    up = targets([w for w in args.key if w not in given])
+    for v in up if args.expect else ():
+        if not tv.evaluate(v, "document.querySelector(%s)!==null" % json.dumps(args.expect)):
+            raise Problem("not pressed: nothing on Tizen %s matches %s" % (v, args.expect))
+    for t in up.values():
         subprocess.run([sys.executable, os.path.join(HERE, "keys.py"), str(t["display"]), *(by_name[w.lower()] for w in given)], check=True)
 
 
@@ -220,11 +255,16 @@ def main():
     command("share", share, "open the view to a phone or another computer in the same network, or close it: tvs share off",
             (("what",), dict(nargs="?", choices=("on", "off"), default="on")), (("--port",), dict(type=int, default=8790)))
     command("install", install, "sign a .wgt, install it on running TVs and open it", (("wgt",), dict(help="the app, signed or not")), some,
-            (("--no-open",), dict(action="store_true", help="do not open it")), (("--replace",), dict(action="store_true", help="remove an app with the same id from another author first, with its data")))
-    command("open", open_app, "open an installed app", (("app",), dict(help="app id, as AbCdEfGhIj.App")), some)
+            (("--no-open",), dict(action="store_true", help="do not open it")), (("--replace",), dict(action="store_true", help="remove an app with the same id from another author first, with its data")),
+            (("--devtools",), dict(action="store_true", help="open it with DevTools, for tvs eval")))
+    command("open", open_app, "open an installed app", (("app",), dict(help="app id, as AbCdEfGhIj.App")), some, (("--devtools",), dict(action="store_true", help="open it with DevTools, for tvs eval")))
+    command("close", close, "close an app", (("app",), dict(help="app id")), some)
+    command("devtools", inspect, "open an app and inspect it with Chrome", (("version",), {}), (("app",), dict(help="app id")), (("--port",), dict(type=int, default=0, help="port on this computer (default: a free one)")))
+    command("eval", evaluate, "run JavaScript in the app that was opened with DevTools", (("version",), {}), (("javascript",), {}))
     command("apps", apps, "the apps on a TV", some, (("--system",), dict(action="store_true", help="also Samsung's own")))
     command("remove", remove, "remove an app and its data", (("package",), dict(help="package id, as tvs apps lists it")), some)
-    command("key", key, "press keys of the remote: tvs key 9 Right Right OK", (("key",), dict(nargs="+", help="a version first, then keys")))
+    command("key", key, "press keys of the remote: tvs key 9 Right Right OK", (("key",), dict(nargs="+", help="a version first, then keys")),
+            (("--expect",), dict(metavar="SELECTOR", help="press only if this matches something in the app (opened with --devtools)")))
     command("shot", shot, "save a 1920x1080 picture of the screen", some, (("--folder",), dict(default=".", help="where to (default: here)")))
     command("shell", root_shell, "run a command as root inside a TV", (("version",), {}), (("command",), dict(nargs="+")), (("--seconds",), dict(type=int, default=60, help="longest time it may take")))
     command("log", log, "the TV's system log", (("version",), dict(nargs="?")), (("--only",), dict(help="lines that match this pattern")), (("--lines",), dict(type=int, default=60)))
