@@ -3,3 +3,4 @@ package-lock.json
 coverage/
 *.sarif
 emulators/view.html
+emulators/enter.html

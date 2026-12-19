@@ -9,7 +9,7 @@ EXAMPLES = """start here:
   tvs start 9                  boot a Tizen 9 TV (the first time it downloads it)
   tvs view                     see and control the running TVs in the browser
   tvs install app.wgt 9        sign an app, install it and open it
-  tvs phone                    the same on your phone: scan the code
+  tvs share                    the same on your phone or another computer
   tvs stop all                 stop every TV
 
 A version can be left out when one TV runs. "all" means every version.
@@ -196,7 +196,7 @@ def view(args):
     os.execv(sys.executable, [sys.executable, os.path.join(HERE, "view.py"), str(args.port)] + ([] if args.no_browser else ["--open"]))
 
 
-def phone(args):
+def share(args):
     os.execv(sys.executable, [sys.executable, os.path.join(HERE, "view.py"), str(args.port), "--phone-off" if args.what == "off" else "--phone"])
 
 
@@ -217,7 +217,7 @@ def main():
     command("stop", stop, "stop TVs: a version, or all", some)
     command("list", status, "every version and its state", (("--json",), dict(action="store_true", help="for a program")))
     command("view", view, "see and control the running TVs in the browser", (("--port",), dict(type=int, default=8790)), (("--no-browser",), dict(action="store_true", help="only print the address")))
-    command("phone", phone, "open the view to a phone in the same network, or close it: tvs phone off",
+    command("share", share, "open the view to a phone or another computer in the same network, or close it: tvs share off",
             (("what",), dict(nargs="?", choices=("on", "off"), default="on")), (("--port",), dict(type=int, default=8790)))
     command("install", install, "sign a .wgt, install it on running TVs and open it", (("wgt",), dict(help="the app, signed or not")), some,
             (("--no-open",), dict(action="store_true", help="do not open it")), (("--replace",), dict(action="store_true", help="remove an app with the same id from another author first, with its data")))

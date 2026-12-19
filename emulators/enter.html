@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d0c0b">
+<title>TV emulators</title>
+<style>
+@font-face{font-family:Overpass;src:url(/font) format("woff2");font-weight:400 900}
+body{margin:0;min-height:100dvh;display:grid;place-content:center;padding:24px;box-sizing:border-box;background:#0d0c0b;color:#f6f0ea;font:400 17px/1.4 Overpass,system-ui,sans-serif;color-scheme:dark}
+form{width:min(340px,calc(100vw - 48px))}
+h1{margin:0 0 8px;font-size:24px}
+p{margin:0 0 20px;color:#b9aea4}
+input,button{box-sizing:border-box;width:100%;border:0;border-radius:10px;font:inherit}
+input{padding:14px 16px;background:#26211e;color:inherit;font-size:30px;font-weight:700;letter-spacing:.12em;text-align:center;font-variant-numeric:tabular-nums}
+button{height:52px;margin-top:12px;background:#ff8a4c;color:#26110a;font-weight:700;cursor:pointer}
+button:hover{background:#ffa06d}
+:focus-visible{outline:2px solid #ff8a4c;outline-offset:2px}
+[role=alert]{margin:14px 0 0;color:#ffb4a6}
+</style>
+<form method="post" action="/enter" enctype="text/plain">
+  <h1>TV emulators</h1>
+  <p>Type the code that the other computer shows. There, press <b>Share</b> in the view, or type <b>tvs share</b>.</p>
+  <input name="code" aria-label="Code, six digits" inputmode="numeric" autocomplete="one-time-code" pattern="\s*\d{3}\s?\d{3}\s*" maxlength="9" required autofocus>
+  <button>Connect</button>
+  <p role="alert">{why}</p>
+</form>
+<script>
+// the sixth digit sends it
+const box = document.querySelector('input')
+box.oninput = () => { if (/^\d{6}$/.test(box.value.replace(/\s/g, ''))) box.form.requestSubmit() }
+</script>
+</html>

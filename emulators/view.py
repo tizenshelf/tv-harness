@@ -6,7 +6,7 @@
 # All pictures go over one connection (feed), each TV in the size the page shows it: a browser opens
 # only six connections to one address, and one per TV left none for the keys. A picture that did not
 # change is not sent, and a page that falls behind gets the newest one, never a queue.
-# It listens on 127.0.0.1 only, and takes no request that another web page sends. "tvs phone" opens it
+# It listens on 127.0.0.1 only, and takes no request that another web page sends. "tvs share" opens it
 # to the network as well, for who has the key (Phone).
 import hmac, http.server, ipaddress, json, os, re, secrets, socket, struct, subprocess, sys, tempfile, threading, time, urllib.request, webbrowser
 
@@ -127,12 +127,14 @@ class Hand:
 
 
 class Phone:
-    """The same page for a phone in the same network, off until somebody turns it on.
+    """The same page for a phone or another computer in the same network, off until somebody turns it on.
 
-    It gets a server of its own, on this computer's address in the network. Who comes in needs the key in the
-    address, which is new each time; a cookie keeps it. It goes off by itself when nobody used it for IDLE."""
-    IDLE = 2 * 3600
-    lock, server, key, address, used = threading.Lock(), None, "", "", 0
+    It gets a server of its own, on this computer's address in the network. Who comes in needs the key: it is in the
+    address of the QR code, and a computer without a camera gets it for the six digits of the code. Both are new each
+    time; a cookie keeps the key. After WRONG wrong codes, only the QR code opens it. It goes off by itself when nobody
+    used it for IDLE."""
+    IDLE, WRONG = 2 * 3600, 10
+    lock, server, key, address, used, code, wrong = threading.Lock(), None, "", "", 0, "", 0
 
     @staticmethod
     def where():
@@ -157,6 +159,7 @@ class Phone:
             if ipaddress.ip_address(address).is_global:
                 return "this computer is on the internet directly (%s), and not behind a router: everybody could reach the TVs" % address
             cls.key, cls.used = secrets.token_urlsafe(16), time.time()
+            cls.code, cls.wrong = "%06d" % secrets.randbelow(10 ** 6), 0
             why = cls.listen(address)
             if not why:
                 threading.Thread(target=cls.watch, args=(cls.key,), daemon=True).start()
@@ -209,9 +212,21 @@ class Phone:
                         cls.listen(address)
 
     @classmethod
+    def right(cls, code):
+        with cls.lock:
+            if not cls.key or cls.wrong >= cls.WRONG:
+                return False
+            good = hmac.compare_digest(re.sub(r"\D", "", code), cls.code)
+            cls.wrong = 0 if good else cls.wrong + 1
+            return good
+
+    @classmethod
     def state(cls):
         server = cls.server
-        return {"on": bool(cls.key), "url": "http://%s:%d/?k=%s" % (*server.server_address[:2], cls.key) if server and cls.key else ""}
+        if not server or not cls.key:
+            return {"on": bool(cls.key), "url": "", "at": "", "code": ""}
+        at = "%s:%d" % server.server_address[:2]
+        return {"on": True, "url": "http://%s/?k=%s" % (at, cls.key), "at": at, "code": cls.code if cls.wrong < cls.WRONG else ""}
 
 
 def background(version, text, done, *command, after=None):
@@ -265,15 +280,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return good
 
     def come_in(self, query):
-        """The address of the QR code: the key moves into a cookie, and out of the address bar."""
+        """Who has no cookie yet: the key of the QR code or the code of the form moves into one, and out of the address bar."""
         given = re.fullmatch(r"k=([\w-]+)", query)
         if given and self.has_key(given.group(1)):
-            self.send_response(303)
-            self.send_header("Location", "/")
-            self.send_header("Set-Cookie", "tvs=%s; HttpOnly; SameSite=Lax; Max-Age=86400; Path=/" % Phone.key)
-            self.send_header("Content-Length", "0")
-            return self.end_headers()
-        self.answer(403, "text/html; charset=utf-8", CLOSED)
+            return self.let_in()
+        page = read("enter.html").replace(b"{why}", b"That link is an old one." if given else b"")
+        self.answer(403, "text/html; charset=utf-8", page)
+
+    def let_in(self):
+        self.send_response(303)
+        self.send_header("Location", "/")
+        self.send_header("Set-Cookie", "tvs=%s; HttpOnly; SameSite=Lax; Max-Age=86400; Path=/" % Phone.key)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def enter(self, size):
+        """The code from the form. The form is ours: another page in the same browser cannot send it."""
+        hosts = ["%s:%d" % self.server.server_address[:2]]
+        if self.headers.get("Host") not in hosts or self.headers.get("Origin") not in [None] + ["http://" + h for h in hosts] or size > 100:
+            self.close_connection = True
+            return self.answer(404)
+        if Phone.right(self.rfile.read(size).decode(errors="replace")):
+            Phone.used = time.time()
+            return self.let_in()
+        why = "That code is not right. Look at the other computer again." if Phone.wrong < Phone.WRONG else "Too many wrong codes. On the other computer, turn the sharing off and on for a new one."
+        self.answer(403, "text/html; charset=utf-8", read("enter.html").replace(b"{why}", why.encode()))
 
     def answer(self, code, kind="text/plain", body=b""):
         self.send_response(code)
@@ -287,6 +318,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         what, _, query = self.path.lstrip("/").partition("?")
         if what == "" and self.remote() and (query or not self.ours()):
             return self.come_in(query)
+        if what == "font" and self.remote():
+            return self.answer(200, "font/woff2", read("view-font.woff2"))  # the page that asks for the code has it too
         if not self.ours():
             return self.answer(403)
         if what in ("phone", "phone.svg") and not self.remote():
@@ -349,6 +382,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         what, *rest = self.path.split("/")[1:]
         size = int(self.headers.get("Content-Length") or 0)
+        if what == "enter" and self.remote():
+            return self.enter(size)
         if what == "phone" and rest in (["on"], ["off"]) and not self.remote() and self.ours() and not size:
             why = Phone.on() if rest == ["on"] else Phone.off()
             return self.answer(200, "application/json", json.dumps({**Phone.state(), "why": why}).encode())
@@ -382,9 +417,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.answer(404 if done is None else 204 if done else 502)
 
 
-CLOSED = b"""<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>TV emulators</title>
-<body style="background:#0d0c0b;color:#f6f0ea;font:18px/1.4 system-ui;padding:24px;max-width:36em"><h1 style="font-size:22px">This link does not work any more</h1>
-<p>On the computer, type <b>tvs phone</b> and scan the new code.</p>"""
 PORT = int(sys.argv[1]) if __name__ == "__main__" and len(sys.argv) > 1 else 8790
 
 
@@ -399,11 +431,12 @@ def ask(path, post=False):
 
 def show_phone(state):
     if not state["url"]:
-        sys.exit("The phone view did not open: " + (state.get("why") or "no network"))
-    print("\n%s\n\nScan this with the phone, in the same network: %s\n" % (qr.terminal(state["url"]), state["url"]))
-    print("Who has this address can see and control the TVs, and install apps on them. Use it in a network that you trust.")
-    print("The phone does not find it? The firewall: sudo firewall-cmd --add-port=%s/tcp   or: sudo ufw allow %s/tcp" % ((state["url"].split(":")[2].split("/")[0],) * 2))
-    print("Close it: tvs phone off. It closes by itself when nobody used it for two hours.", flush=True)
+        sys.exit("It did not open: " + (state.get("why") or "no network"))
+    print("\n%s\n" % qr.terminal(state["url"]))
+    print("On a phone, scan this. On another computer, open  http://%s  and type the code  %s" % (state["at"], state["code"] or "(turn it off and on for a new one)"))
+    print("\nWho has the code can see and control the TVs, and install apps on them. Use it in a network that you trust.")
+    print("It is not found? The firewall: sudo firewall-cmd --add-port=%s/tcp   or: sudo ufw allow %s/tcp" % ((state["at"].split(":")[1],) * 2))
+    print("Close it: tvs share off. It closes by itself when nobody used it for two hours.", flush=True)
 
 
 def main():

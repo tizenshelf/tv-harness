@@ -266,6 +266,32 @@ class View(unittest.TestCase):
         self.assertIn("HttpOnly", headers["Set-Cookie"])
         self.assertEqual(self.ask(there, "/", Cookie=headers["Set-Cookie"].split(";")[0])[0], 200)
 
+    def type_code(self, there, code, **headers):
+        link = http.client.HTTPConnection(*there, timeout=5)
+        link.request("POST", "/enter", "code=%s\r\n" % code, headers)
+        answer = link.getresponse()
+        answer.read()
+        link.close()
+        return answer.status, answer.headers["Set-Cookie"] or ""
+
+    def test_a_computer_comes_in_with_the_six_digits(self):
+        there, key = self.phone()
+        code = json.loads(self.ask(self.here, "/phone")[2])["code"]
+        self.assertRegex(code, r"^\d{6}$")
+        for typed in (code, code[:3] + " " + code[3:]):
+            status, cookie = self.type_code(there, typed)
+            self.assertEqual((status, cookie.split(";")[0]), (303, "tvs=" + key))
+        self.assertEqual(self.type_code(there, code, Origin="http://evil.example"), (404, ""))
+        self.assertEqual(self.ask(self.here, "/enter", "POST")[0], 404)
+
+    def test_nobody_can_try_every_code(self):
+        there, key = self.phone()
+        code = json.loads(self.ask(self.here, "/phone")[2])["code"]
+        for _ in range(view.Phone.WRONG):
+            self.assertEqual(self.type_code(there, "x" if code == "000000" else "000000"), (403, ""))
+        self.assertEqual(self.type_code(there, code), (403, ""), "the right code is dead too")
+        self.assertEqual(self.ask(there, "/?k=" + key)[0], 303, "the QR code still opens it")
+
     def test_nobody_comes_in_without_the_key(self):
         there, key = self.phone()
         for cookie in ("", "tvs=", "tvs=wrong", "x=" + key):
