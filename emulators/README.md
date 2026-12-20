@@ -10,7 +10,7 @@ works on the real system of each year.
 ## What your computer needs
 
 - Linux on an Intel or AMD processor, with virtualisation (`/dev/kvm`) and Python 3.9 or newer.
-- 2.3 GB of free memory for each TV that you start, and 3 GB more for your other programs. 4 to 6 GB of disk for each
+- 1.8 GB of free memory for each TV that you start, and 3 GB more for your other programs. 4 to 6 GB of disk for each
   version. At most ten TVs run.
 - Some programs, which `tvs start` names when they are missing.
   [The commands to install them](when-it-fails.md#a-program-is-missing).

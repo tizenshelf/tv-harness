@@ -7,7 +7,7 @@ from images import HERE, HOME, Problem
 TVS = os.path.join(HOME, "tvs")
 MOST = 10  # the emulator has ports for ten
 TV_MB = 2048  # the memory that a TV has
-MEMORY_MB = 2300  # what one TV takes
+MEMORY_MB = 1800  # what one TV takes: 1510 with nothing open and 1675 with video (Tizen 9 and 10); an older TV takes 800 to 1100
 KEEP_MB = 3000  # what stays free for the person's own programs
 SPARE_MB = 600  # what a TV keeps free when it gives memory back: its next app does not have to wait for it
 INSTALL = {
