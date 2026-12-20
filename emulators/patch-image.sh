@@ -12,6 +12,8 @@
 #    processor in the first 40 of Tizen 9. "tvs log" reads another file;
 #  - no AV1 in the TV's table of decoders (Tizen 6.0 to 10): the table is the one of a real TV's chip, the image has
 #    no AV1 decoder, and a website that asks first, as YouTube does, got a yes and sent a film that stayed black;
+#  - Tizen 10 plays a WebM file again: it has two programs that read WebM, and took the one that ends the file at
+#    once. What a real TV with Tizen 10 does is not known;
 #  - with EMU_DNS=1, a name server that answers.
 # The image itself is not changed. images.py calls it, with CERTIFICATES set.
 set -euo pipefail
@@ -88,6 +90,12 @@ EOF
     echo "rm $T"; echo "write $W/table.xml $T"; echo "sif $T uid 0"; echo "sif $T gid 0"; echo "ea_set $T security.SMACK64 _"
     break
   done
+  # The player reads this when it starts: 63 is one under the rank of the other program that reads WebM.
+  U=/usr/lib/systemd/system/muse-server.service
+  if debugfs -R "stat $U" "$R" 2>&1 | grep -q Inode; then
+    printf '[Service]\nEnvironment=GST_PLUGIN_FEATURE_RANK=ffdemux_dash_webm_tiny:63\n' > "$W/webm.conf"
+    echo "mkdir $U.d"; echo "write $W/webm.conf $U.d/tvs.conf"; echo "sif $U.d/tvs.conf uid 0"; echo "sif $U.d/tvs.conf gid 0"; echo "ea_set $U.d/tvs.conf security.SMACK64 _"
+  fi
   # EMU_DNS=1 (Tizen 3 and 4): the image's connman writes only fec0::3, which this emulator does
   # not answer. Every process then reads a fixed file naming
   # QEMU's own DNS, 10.0.2.3, from boot on.
