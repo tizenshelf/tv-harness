@@ -1,5 +1,5 @@
 """tvs check: starts an app again and again on a TV, looks at every picture, and names who failed: the app, the TV or this tool."""
-import operator, os, re, statistics, struct, subprocess, sys, threading, time, zlib
+import operator, os, re, statistics, struct, subprocess, sys, threading, time, uuid, zlib
 
 import tv
 from images import HERE, Problem
@@ -57,6 +57,8 @@ def blame(start):
     """None for a good start. Else (who, why): "app", "TV" or "tool"."""
     if start.get("tool"):
         return "tool", start["tool"]
+    if start.get("home") is False:
+        return "TV", "Home did not take the screen, so the return was not tested"
     crashed = ", ".join("%s got %s" % (program, signal) for signal, _, program in start["crashes"])
     crashed = ", ".join(filter(None, [crashed, start["dumps"] and "crash reports: " + " ".join(start["dumps"])]))
     if not start["pid"]:
@@ -119,52 +121,66 @@ def home(display):
     return still(display)
 
 
+def since(kernel_log, mark):
+    """What the kernel said after the mark of this start. None when the mark is gone: its log is a ring, and a TV fills it."""
+    found = kernel_log.find(mark)
+    return None if found < 0 else kernel_log[found:]
+
+
+def in_front(version, pid):
+    """The app's window has the keys, by the TV's window manager."""
+    said, _ = tv.shell(version, "enlightenment_info -topvwins 2>/dev/null | awk '$4 == %d { for (i = 5; i < NF; i++) if ($i == \"O\") print \"front\" }'" % pid)
+    return "front" in said
+
+
 def one(version, app, back, watch, folder):
     """One start. back: the app runs, Home is pressed, and the app is opened again. Else the app is closed first, and the
     start is from Home: a TV that shows black after an app has ended gets the Home key."""
     display, start, pictures = tv.running()[version]["display"], {"crashes": [], "dumps": [], "pid": None, "alive": False, "first": None}, []
     find = "P=$(grep -ls 'bin/[%s]%s' /proc/[0-9]*/cmdline | head -n 1); P=${P#/proc/}; echo ${P%%/*}" % (app[0], app[1:])
-    screen = None
+    mark, screen, log = "tvs-mark-" + uuid.uuid4().hex, None, ""
     try:
         if back:
             start["was"] = int(tv.shell(version, find)[0].strip() or 0)
-            front = still(display)
-            home(display)
+            for _ in range(2):  # Home comes late on some TVs, and a key that was lost is pressed again
+                if in_front(version, start["was"]):
+                    home(display)
+            start["home"] = not in_front(version, start["was"])
         else:
             tv.close(version, app)
             if max(still(display)) < 16:
-                home(display)
-        mark = tv.shell(version, "dlogutil -c >/dev/null 2>&1; dmesg | wc -l; " + DUMPS)[0].split()
-        screen = Screen(display)
-        before = screen.picture()
-        answer = []
-        ask = threading.Thread(target=lambda: answer.append(tv.shell(version, "su owner -c 'app_launcher -s %s' 2>&1 | tail -n 1" % app)[0].strip()), daemon=True)
-        begun, seen, last = time.time(), [], None
-        ask.start()
-        shown = 0 if back and same(front, before) else None  # a TV without a Home: the app stayed in front
-        while time.time() - begun < (LONGEST_S if shown is None else shown + watch):
-            picture = screen.picture()
-            at = time.time() - begun
-            what = seen[-1][1] if picture == last else kind(picture, before)
-            if not seen or seen[-1][1] != what:
-                seen.append((round(at, 2), what))
-                pictures.append(picture)
-            if shown is None and what == "app":
-                shown = at
-            last = picture
-        seen.append((round(time.time() - begun, 2), "end"))
-        screen.close()
-        ask.join(60)
-        start.update(read(seen, kind(before, before)), seen=seen, answer=answer[0] if answer else "")
-        if shown == 0:
-            start["first"] = 0
-        if "not avai" in start["answer"]:
-            raise Problem("%s is not installed on Tizen %s\n       tvs apps %s lists what is" % (app, version, version))
-        pid = re.search(r"pid = (\d+)", start["answer"])
-        start["pid"] = int(pid.group(1)) if pid else None
-        after, _ = tv.shell(version, "[ -d /proc/%d ] && echo alive; dmesg | tail -n +%d; echo ==; %s" % (start["pid"] or 0, int(mark[0]) + 1, DUMPS))
-        kernel_log, dumps = after.split("\n==\n") if "\n==\n" in after else (after, "")
-        start.update(alive=after.startswith("alive"), crashes=crashes(kernel_log), dumps=[name for name in dumps.split() if name not in mark[1:]])
+                start["dark"] = max(home(display)) < 16
+        if start.get("home", True):
+            dumps = tv.shell(version, "dlogutil -c >/dev/null 2>&1; echo %s > /dev/kmsg; %s" % (mark, DUMPS))[0].split()
+            screen = Screen(display)
+            before = screen.picture()
+            answer = []
+            ask = threading.Thread(target=lambda: answer.append(tv.shell(version, "su owner -c 'app_launcher -s %s' 2>&1 | tail -n 1" % app)[0].strip()), daemon=True)
+            begun, seen, last, shown = time.time(), [], None, None
+            ask.start()
+            while time.time() - begun < (LONGEST_S if shown is None else shown + watch):
+                picture = screen.picture()
+                at = time.time() - begun
+                what = seen[-1][1] if picture == last else kind(picture, before)
+                if not seen or seen[-1][1] != what:
+                    seen.append((round(at, 2), what))
+                    pictures.append(picture)
+                if shown is None and what == "app":
+                    shown = at
+                last = picture
+            seen.append((round(time.time() - begun, 2), "end"))
+            screen.close()
+            ask.join(60)
+            start.update(read(seen, kind(before, before)), seen=seen, answer=answer[0] if answer else "")
+            if "not avai" in start["answer"]:
+                raise Problem("%s is not installed on Tizen %s\n       tvs apps %s lists what is" % (app, version, version))
+            pid = re.search(r"pid = (\d+)", start["answer"])
+            start["pid"] = int(pid.group(1)) if pid else None
+            after, _ = tv.shell(version, "[ -d /proc/%d ] && echo alive; dmesg | sed -n '/%s/,$p'; echo ==; %s" % (start["pid"] or 0, mark, DUMPS))
+            log, new = after.split("\n==\n") if "\n==\n" in after else (after, "")
+            if since(log, mark) is None:
+                raise OSError("the kernel's log lost the mark of this start: a crash would not be seen")
+            start.update(alive=after.startswith("alive"), crashes=crashes(since(log, mark)), dumps=[name for name in new.split() if name not in dumps])
     except (OSError, TimeoutError, subprocess.CalledProcessError, ValueError) as error:
         start["tool"] = str(error) or type(error).__name__
     finally:
@@ -178,9 +194,9 @@ def one(version, app, back, watch, folder):
         png(os.path.join(folder, "%02d-%05.2fs-%s.png" % (n, seen[n][0], seen[n][1])), picture)
     if failed:
         try:  # the TV's own log of this start, and what the kernel said
-            log = tv.shell(version, "dlogutil -v time -d 2>/dev/null | cut -c1-300 | tail -n 8000; echo; dmesg | tail -n +%s" % (int(mark[0]) + 1), 120)[0]
-        except (OSError, TimeoutError, NameError, ValueError) as error:
-            log = "the TV gave no log: %s" % error
+            log = tv.shell(version, "dlogutil -v time -d 2>/dev/null | cut -c1-300 | tail -n 8000", 120)[0] + "\n" + log
+        except (OSError, TimeoutError) as error:
+            log = "the TV gave no log: %s\n%s" % (error, log)
         with open(os.path.join(folder, "tv.log"), "w") as file:
             file.write(log)
     start["folder"] = folder
@@ -191,6 +207,9 @@ def check(version, app, count, watch, folder):
     """Cold starts, then returns from Home. {"version", "starts": [...], "returns": [...]}"""
     result = {"version": version, "starts": [], "returns": []}
     for back, name, seconds in ((False, "starts", watch), (True, "returns", 3)):
+        if back and all(start.get("dark") for start in result["starts"]):
+            result["no_home"] = True  # black also after the Home key, each time: nothing to return from
+            break
         for n in range(count):
             try:
                 tv.shell(version, WATCH)
@@ -213,6 +232,7 @@ def line(result):
     for name in ("starts", "returns"):
         runs = result[name]
         if not runs:
+            parts += ["returns not tested: this TV has no Home"] if name == "returns" and result.get("no_home") else []
             continue
         times = [run["first"] for run in runs if run["first"] is not None and "who" not in run]
         text = "%d %s: %d good" % (len(runs), name, sum("who" not in run for run in runs))
