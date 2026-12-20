@@ -271,7 +271,7 @@ def log(args):
 
 
 def view(args):
-    os.execv(sys.executable, [sys.executable, os.path.join(HERE, "view.py"), str(args.port)] + ([] if args.no_browser else ["--open"]))
+    os.execv(sys.executable, [sys.executable, os.path.join(HERE, "view.py"), str(args.port)] + (["--off"] if args.what else [] if args.no_browser else ["--open"]))
 
 
 def share(args):
@@ -294,7 +294,7 @@ def main():
             (("--live-tv",), dict(action="store_true", help="keep the TV's own live TV on, for an app that uses tizen.tvwindow")))
     command("stop", stop, "stop TVs: a version, or all", some)
     command("list", status, "every version and its state", (("--json",), dict(action="store_true", help="for a program")))
-    command("view", view, "see and control the running TVs in the browser", (("--port",), dict(type=int, default=8790)), (("--no-browser",), dict(action="store_true", help="only print the address")))
+    command("view", view, "see and control the running TVs in the browser, or close the view: tvs view off", (("what",), dict(nargs="?", choices=("off",))), (("--port",), dict(type=int, default=8790)), (("--no-browser",), dict(action="store_true", help="only print the address")))
     command("share", share, "open the view to a phone or another computer in the same network, or close it: tvs share off",
             (("what",), dict(nargs="?", choices=("on", "off"), default="on")), (("--port",), dict(type=int, default=8790)))
     command("install", install, "sign a .wgt, install it on running TVs and open it", (("wgt",), dict(help="the app, signed or not")), some,
