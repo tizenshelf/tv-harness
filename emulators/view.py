@@ -188,7 +188,7 @@ class Phone:
     time, and the code is new after each use. Each device gets a cookie of its own, so that one can be removed. After
     WRONG wrong codes, only the QR code opens it. It goes off by itself when nobody used it for IDLE."""
     IDLE, WRONG = 2 * 3600, 10
-    lock, server, key, address, used, code, wrong, guests = threading.Lock(), None, "", "", 0, "", 0, {}
+    lock, server, key, address, name, used, code, wrong, guests = threading.Lock(), None, "", "", "", 0, "", 0, {}
 
     @classmethod
     def renew(cls):
@@ -226,6 +226,17 @@ class Phone:
             found = ipaddress.ip_address(probe.getsockname()[0])
         return None if found.is_loopback else str(found)
 
+    @staticmethod
+    def named(address):
+        """This computer's name in the network (NAME.local, which Avahi or systemd-resolved answers), when it leads to
+        the address. It is easier to type than the numbers. "" when the network does not know it."""
+        name = socket.gethostname().split(".")[0].lower() + ".local"
+        try:
+            found = {info[4][0] for info in socket.getaddrinfo(name, None, socket.AF_INET)}
+        except OSError:
+            return ""
+        return name if address in found and re.fullmatch(r"[a-z0-9-]{1,63}\.local", name) else ""
+
     @classmethod
     def on(cls):
         """Turns it on. Returns why not, or None."""
@@ -255,8 +266,11 @@ class Phone:
         else:
             return why
         server.daemon_threads = server.phone = True
-        cls.server, cls.address = server, address
+        cls.server, cls.address, cls.name = server, address, ""
         threading.Thread(target=server.serve_forever, daemon=True).start()
+        naming = threading.Thread(target=cls.find_name, args=(address,), daemon=True)
+        naming.start()
+        naming.join(1)  # a known name is there in milliseconds; a slow answer comes later
         return None
 
     @classmethod
@@ -273,6 +287,12 @@ class Phone:
         if server:
             server.shutdown()
             server.server_close()
+
+    @classmethod
+    def find_name(cls, address):
+        name = cls.named(address)
+        if cls.address == address:  # not moved to another network meanwhile
+            cls.name = name
 
     @classmethod
     def watch(cls, key):
@@ -308,9 +328,16 @@ class Phone:
         server = cls.server
         if not server or not cls.key:
             return {"on": bool(cls.key), "url": "", "at": "", "code": "", "guests": []}
-        at, now = "%s:%d" % server.server_address[:2], time.time()
+        numbers, now = "%s:%d" % server.server_address[:2], time.time()
         guests = [{**guest, "since": int(now - guest["since"]), "seen": int(now - guest["seen"])} for guest in cls.guests.values()]
-        return {"on": True, "url": "http://%s/?k=%s" % (at, cls.key), "at": at, "code": cls.code if cls.wrong < cls.WRONG else "", "guests": guests}
+        return {"on": True, "url": "http://%s/?k=%s" % (numbers, cls.key), "at": "%s:%d" % (cls.name, server.server_address[1]) if cls.name else numbers,
+                "numbers": numbers, "code": cls.code if cls.wrong < cls.WRONG else "", "guests": guests}
+
+    @classmethod
+    def hosts(cls, server):
+        """The Host headers that a page of ours sends: no other name, as a web page could point one here."""
+        names = [server.server_address[0]] + ([cls.name] if cls.name else []) if getattr(server, "phone", False) else ["127.0.0.1", "localhost"]
+        return ["%s:%d" % (name, server.server_address[1]) for name in names]
 
 
 def background(version, text, done, *command, after=None):
@@ -349,8 +376,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def ours(self):
         """Is this our own page that asks? On the network it also needs the key."""
-        names = [self.server.server_address[0]] + ([] if self.remote() else ["localhost"])
-        hosts = ["%s:%d" % (name, self.server.server_address[1]) for name in names]  # no other name: a web page could point one here
+        hosts = Phone.hosts(self.server)
         origin = self.headers.get("Origin")
         if self.headers.get("Host") not in hosts or (origin is not None and origin not in ["http://" + h for h in hosts]):
             return False
@@ -384,7 +410,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def enter(self, size):
         """The code from the form. The form is ours: another page in the same browser cannot send it."""
-        hosts = ["%s:%d" % self.server.server_address[:2]]
+        hosts = Phone.hosts(self.server)
         if self.headers.get("Host") not in hosts or self.headers.get("Origin") not in [None] + ["http://" + h for h in hosts] or size > 100:
             self.close_connection = True
             return self.answer(404)
@@ -554,6 +580,8 @@ def show_phone(state):
         sys.exit("It did not open: " + (state.get("why") or "no network"))
     print("\n%s\n" % qr.terminal(state["url"]))
     print("On a phone, scan this. On another computer, open  http://%s  and type the code  %s" % (state["at"], state["code"] or "(turn it off and on for a new one)"))
+    if state["at"] != state["numbers"]:
+        print("The name is not found there? Open  http://%s" % state["numbers"])
     print("Or send this link to the other device:  " + state["url"])
     print("\nWho has the code or the link can see and control the TVs, and install apps on them. Use it in a network that you trust.")
     print("It is not found? " + firewall(state["at"].split(":")[1]))
