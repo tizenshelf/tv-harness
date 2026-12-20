@@ -27,9 +27,9 @@ vm_name={version}
 -rtc base=utc
 -usb
 -vga none
--drive file={folder}/disk.raw,format=raw,if=none,index=0,id=drive
+-drive file={disk},format=raw,if=none,index=0,id=drive{kept}
 -device virtio-blk-pci,drive=drive
--drive file={folder}/swap.img,format=raw,if=none,index=1,id=swap
+-drive file={swap},format=raw,if=none,index=1,id=swap{kept}
 -device virtio-blk-pci,drive=swap
 -netdev user,id=net0
 -device virtio-net-pci,netdev=net0
@@ -236,7 +236,8 @@ def keep(version, files, save, say, graphics):
                 monitor(here + "/monitor.sock", command)
             if "completed" not in monitor(here + "/monitor.sock", "info migrate"):
                 raise Problem("the TV could not be saved")
-            subprocess.run(["cp", "--reflink=auto", "--sparse=always", here + "/disk.raw", here + "/swap.img", new], check=True)
+            for name in ("disk.raw", "swap.img"):
+                os.replace(os.path.join(here, name), os.path.join(new, name))
             os.replace(new, save)
         finally:
             end(run)
@@ -292,17 +293,21 @@ def launch(version, files, graphics, held=False, save=None):
     os.makedirs(here + "/logs")
     # The emulator draws the first remote that it finds, in the order of the disk: give it one only (keys.py).
     shutil.copytree(skin, here + "/skin", ignore=lambda path, names: [n for n in names if path.endswith("/controller") and n != "Smart(2016)"])
-    # a copy that shares its data with the first one where the file system can (btrfs, xfs)
-    subprocess.run(["cp", "--reflink=auto", "--sparse=always", save + "/disk.raw" if save else disk, here + "/disk.raw"], check=True)
+    # A TV writes what it changes to a file that QEMU removes at the end, so a start copies nothing. Only the TV
+    # that becomes the save has a disk of its own (a copy that shares its data where the file system can: btrfs, xfs).
+    swap = here + "/swap.img"
     if save:
-        subprocess.run(["cp", "--reflink=auto", "--sparse=always", save + "/swap.img", here], check=True)
-    else:
+        disk, swap = save + "/disk.raw", save + "/swap.img"
+    elif held:
+        subprocess.run(["cp", "--reflink=auto", "--sparse=always", disk, here + "/disk.raw"], check=True)
+        disk = here + "/disk.raw"
+    if not save:
         # The images wait 90 seconds for a swap disk with this name.
         with open(here + "/swap.img", "wb") as file:
             file.truncate(1 << 30)
         subprocess.run([shutil.which("mkswap", path=os.environ["PATH"] + ":/usr/sbin:/sbin"), "-q", "-L", "emulator-swap", here + "/swap.img"], check=True)
     with open(here + "/vm.conf", "w") as file:
-        file.write(CONFIG.format(skin=here + "/skin", tvs=TVS, version=version, memory=TV_MB, folder=here, program=images.PROGRAM, kernel=kernel, devices="" if held else DEVICES))
+        file.write(CONFIG.format(skin=here + "/skin", tvs=TVS, version=version, memory=TV_MB, folder=here, disk=disk, swap=swap, kept="" if held else ",snapshot=on", program=images.PROGRAM, kernel=kernel, devices="" if held else DEVICES))
         if save:
             file.write("-incoming exec:cat<%s/state\n" % save)
     with ports():  # the emulator takes the first free port by itself, so one starts at a time
@@ -433,7 +438,7 @@ def stop(version):
                 if time.time() > late:
                     raise Problem("Tizen %s did not stop" % version)
                 time.sleep(0.05)
-    for name in ("disk.raw", "swap.img", "ready"):
+    for name in ("swap.img", "ready"):
         if os.path.exists(os.path.join(folder(version), name)):
             os.remove(os.path.join(folder(version), name))
 

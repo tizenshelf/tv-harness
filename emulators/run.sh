@@ -15,7 +15,7 @@ CLOCK=clocksource=hpet
 [ "$(cat /sys/devices/system/clocksource/clocksource0/current_clocksource 2>/dev/null)" != tsc ] || CLOCK="clocksource=tsc tsc=reliable"
 ulimit -c 0 # the emulator dumps a 400 MB core at every stop
 cd "$BIN" || exit 1
-nice -n 10 ./emulator-x86_64 --conf "$TV/vm.conf" -q -append "vm_name=${TV##*/} console=ttyS0 video=LVDS-1:1920x1080-32@60 dpi=254 host_ip=10.0.2.2 ip=10.0.2.15:10.0.2.2:10.0.2.2:255.255.255.0::eth0:none:10.0.2.3 $CLOCK consoleblank=0 $TVS_HOLD" &
+TMPDIR=$TV nice -n 10 ./emulator-x86_64 --conf "$TV/vm.conf" -q -append "vm_name=${TV##*/} console=ttyS0 video=LVDS-1:1920x1080-32@60 dpi=254 host_ip=10.0.2.2 ip=10.0.2.15:10.0.2.2:10.0.2.2:255.255.255.0::eth0:none:10.0.2.3 $CLOCK consoleblank=0 $TVS_HOLD" &
 EMULATOR=$!
 # Each minute that less than a third of this computer's memory is free, the TV gives back what it does not use (tv.py).
 (trap 'kill $!' TERM; while sleep 60 & wait $!; do
