@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tvs: real Samsung TV systems on this computer, from Tizen 3.0 (2017) to Tizen 10 (2026)."""
-import argparse, concurrent.futures, difflib, json, os, re, subprocess, sys, tempfile, time
+import argparse, concurrent.futures, difflib, json, os, re, shutil, subprocess, sys, tempfile, time
 
 import check, devtools, images, keys, tv
 from images import HERE, HOME, YEARS, Problem
@@ -49,6 +49,15 @@ def targets(given):
     return {v: up[v] for v in names}
 
 
+def in_words(error):
+    """An error for a person: a program that failed is named, and a full disk is the first thing to say."""
+    if isinstance(error, (OSError, subprocess.CalledProcessError)) and os.path.isdir(HOME) and shutil.disk_usage(HOME).free < 3 << 30:
+        return "the disk is nearly full: %d MB are free in %s, and a version needs 4 to 6 GB" % (shutil.disk_usage(HOME).free >> 20, HOME)
+    if isinstance(error, subprocess.CalledProcessError):
+        return "%s ended with code %d" % (os.path.basename(str(error.cmd[0] if isinstance(error.cmd, (list, tuple)) else error.cmd)), error.returncode)
+    return str(error)
+
+
 def side_by_side(names, work):
     """Runs work(version, say) for each version at once and shows one line for each. Returns those that failed."""
     begun, now, shown, drawn = time.time(), {v: "waiting" for v in names}, {}, 0
@@ -61,7 +70,7 @@ def side_by_side(names, work):
                 error = job.exception()
                 if error and not isinstance(error, (Problem, OSError, TimeoutError, subprocess.CalledProcessError)):
                     raise error
-                now[v] = paint("31", "failed: ") + str(error) if error else paint("32", "ready")
+                now[v] = paint("31", "failed: ") + in_words(error) if error else paint("32", "ready")
         if COLOUR:
             sys.stdout.write("\033[%dF" % drawn if drawn and alive else "\033[%dF\033[J" % drawn if drawn else "")
             for v, text in now.items():

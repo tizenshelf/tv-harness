@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests that need no TV: python3 emulators/test_emulators.py"""
-import base64, hashlib, http.client, http.server, io, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
+import base64, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -711,6 +711,17 @@ class Commands(unittest.TestCase):
         wrong = run("strat", "9")
         self.assertEqual((wrong.returncode, "Did you mean: tvs start" in wrong.stderr), (1, True))
         self.assertEqual(run("help").returncode, 0)
+
+    def test_a_full_disk_and_a_failed_program_are_said_in_words(self):
+        loader = importlib.machinery.SourceFileLoader("tvs_command", HERE + "/tvs")
+        command = importlib.util.module_from_spec(importlib.util.spec_from_loader("tvs_command", loader))
+        loader.exec_module(command)
+        failed = subprocess.CalledProcessError(1, ["cp", "--reflink=auto", "a", "b"])
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(command, "HOME", home):
+            with mock.patch.object(command.shutil, "disk_usage", lambda path: mock.Mock(free=200 << 20)):
+                self.assertIn("the disk is nearly full: 200 MB are free", command.in_words(failed))
+            with mock.patch.object(command.shutil, "disk_usage", lambda path: mock.Mock(free=50 << 30)):
+                self.assertEqual(command.in_words(failed), "cp ended with code 1")
 
     def test_the_scripts_have_no_syntax_error(self):
         for name in ("run.sh", "display.sh", "patch-image.sh", "guest-agent.sh"):
