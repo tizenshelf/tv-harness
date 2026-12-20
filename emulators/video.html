@@ -1,0 +1,101 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>tvs check --video</title>
+<body style="margin: 0; background: #123">
+  <script>
+    // Plays each film in turn and keeps in window.result what the TV said it can play and what it
+    // played. Written for the oldest TV browser (Chromium 47): no promises, no arrow functions.
+    var FILMS = [
+      ["MP4 H.264", "h264.mp4", 'video/mp4; codecs="avc1.42E01E"', false],
+      ["WebM VP9", "vp9.webm", 'video/webm; codecs="vp9"', false],
+      ["adaptive H.264", "h264-parts.mp4", 'video/mp4; codecs="avc1.42E01E"', true],
+      ["adaptive VP9", "vp9-parts.webm", 'video/webm; codecs="vp9"', true],
+      [
+        "adaptive H.264 with sound",
+        "sound-parts.mp4",
+        'video/mp4; codecs="avc1.42E01E,mp4a.40.2"',
+        true
+      ],
+      ["adaptive AV1", "av1-parts.mp4", 'video/mp4; codecs="av01.0.00M.08"', true]
+    ];
+    var LONGEST_MS = 10000;
+    var rows = [];
+
+    function next() {
+      var film = FILMS[rows.length];
+      if (!film) {
+        window.result = rows;
+        return;
+      }
+      var video = document.createElement("video");
+      var adaptive = film[3];
+      var row = {
+        film: film[0],
+        says: adaptive
+          ? Boolean(window.MediaSource && MediaSource.isTypeSupported(film[2]))
+          : video.canPlayType(film[2]) !== "",
+        plays: false,
+        why: ""
+      };
+      var watch;
+      function done(why) {
+        clearInterval(watch);
+        clearTimeout(limit);
+        row.why = row.plays ? "" : why;
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+        document.body.removeChild(video);
+        rows.push(row);
+        setTimeout(next, 300);
+      }
+      var limit = setTimeout(function () {
+        done("no picture moved in " + LONGEST_MS / 1000 + " s");
+      }, LONGEST_MS);
+      video.muted = true;
+      video.style.cssText = "position:fixed;left:0;top:0;width:100%;height:100%";
+      video.onerror = function () {
+        done("the video element's error " + (video.error ? video.error.code : ""));
+      };
+      watch = setInterval(function () {
+        if (video.currentTime > 0.5 && video.videoWidth > 0) {
+          row.plays = true;
+          done("");
+        }
+      }, 100);
+      document.body.appendChild(video);
+      if (!adaptive) {
+        video.src = film[1];
+      } else if (!window.MediaSource) {
+        done("no MediaSource in this browser");
+        return;
+      } else {
+        var source = new MediaSource();
+        source.addEventListener("sourceopen", function () {
+          var request = new XMLHttpRequest();
+          request.open("GET", film[1]);
+          request.responseType = "arraybuffer";
+          request.onload = function () {
+            try {
+              var buffer = source.addSourceBuffer(film[2]);
+              buffer.addEventListener("updateend", function () {
+                if (source.readyState === "open") source.endOfStream();
+              });
+              buffer.appendBuffer(request.response);
+            } catch (error) {
+              done(String(error));
+            }
+          };
+          request.onerror = function () {
+            done("the film's file could not be read");
+          };
+          request.send();
+        });
+        video.src = URL.createObjectURL(source);
+      }
+      var playing = video.play();
+      if (playing && playing.catch) playing.catch(function () {});
+    }
+    next();
+  </script>
+</body>

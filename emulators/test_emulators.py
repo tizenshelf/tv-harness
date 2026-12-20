@@ -591,6 +591,30 @@ class Check(unittest.TestCase):
         finally:
             check.still, check.in_front, check.subprocess.run = kept
 
+    def test_a_film_that_the_tv_claims_and_does_not_play_is_told_apart(self):
+        films = [{"film": "MP4 H.264", "says": True, "plays": True, "why": ""}, {"film": "adaptive AV1", "says": True, "plays": False, "why": "error 4"},
+                 {"film": "adaptive VP9", "says": False, "plays": False, "why": "unsupported"}]
+        line = check.video_line({"version": "9", "films": films})
+        self.assertIn("MP4 H.264: plays", line)
+        self.assertIn("adaptive AV1: says yes, does not play (error 4)", line)
+        self.assertIn("adaptive VP9: refused (unsupported)", line)
+        self.assertIn("tool: no answer", check.video_line({"version": "9", "tool": "no answer"}))
+        self.assertIn("a video plays", check.video_line({"version": "9", "site": "a video plays (1920x1080) 30 s after the app opened"}))
+        page = open(HERE + "/video.html").read()
+        self.assertEqual(sorted(check.FILMS), sorted(re.findall(r'"([a-z0-9-]+\.(?:mp4|webm))"', page)))
+
+    def test_a_website_in_a_frame_of_the_app_is_told_no_to_av1_and_its_video_is_found(self):
+        page = """const site = (videos) => ({ document: { body: {}, querySelectorAll: () => videos }, frames: [], navigator: {},
+          MediaSource: { isTypeSupported: () => true }, HTMLMediaElement: class { canPlayType() { return "probably" } } });
+        const frame = site([{ currentTime: 3, videoWidth: 1920, videoHeight: 1080, paused: false }]);
+        const other = { get document() { throw new Error("another origin") } };
+        globalThis.window = Object.assign(site([]), { frames: [other, frame] });
+        eval(process.argv[1]); eval(process.argv[1]);
+        const says = (type) => [frame.MediaSource.isTypeSupported(type), new frame.HTMLMediaElement().canPlayType(type)];
+        console.log(JSON.stringify([says("video/mp4; codecs=av01.0.08M.08"), says("video/webm; codecs=vp9"), JSON.parse(eval(process.argv[2]))]))"""
+        said = subprocess.run(["node", "-e", page, check.NO_AV1, check.PLAYING], capture_output=True, text=True)
+        self.assertEqual(json.loads(said.stdout or "null"), [[False, ""], [True, "probably"], {"plays": "1920x1080"}], said.stderr)
+
 
 class Commands(unittest.TestCase):
     def test_every_command_explains_itself(self):

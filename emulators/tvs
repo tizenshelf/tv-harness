@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tvs: real Samsung TV systems on this computer, from Tizen 3.0 (2017) to Tizen 10 (2026)."""
-import argparse, concurrent.futures, json, os, re, subprocess, sys, time
+import argparse, concurrent.futures, json, os, re, subprocess, sys, tempfile, time
 
 import check, devtools, images, keys, tv
 from images import HERE, HOME, YEARS, Problem
@@ -215,7 +215,31 @@ def shot(args):
         print(path)
 
 
+def check_video(args):
+    """With no app: the films of this tool. With the id of an installed app: a video of that app's website."""
+    site = args.app if args.app and not re.fullmatch(r"\d+(\.\d+)?|all", args.app) else None
+    up = targets(args.version if site or not args.app else [args.app] + args.version)
+    if site:
+        print("AV1 is answered \"no\" in the app's page. Choose a video on each TV (tvs view, or tvs key): %d seconds." % args.wait, flush=True)
+        with concurrent.futures.ThreadPoolExecutor(len(up)) as pool:
+            results = list(pool.map(lambda v: check.video_site(v, ident(site), args.wait), up))
+    else:
+        with tempfile.TemporaryDirectory() as work:
+            check.video_app(work + "/video.wgt")
+            _, installed = tv.install(work + "/video.wgt", up, replace=True, launch=False)
+        results = [{"version": v, "tool": "not installed: " + installed[v]} for v in up if installed[v]]
+        with concurrent.futures.ThreadPoolExecutor(len(up)) as pool:
+            results += pool.map(check.video, [v for v in up if not installed[v]])
+    results.sort(key=lambda result: float(result["version"]))
+    print(json.dumps(results) if args.json else "\n".join(map(check.video_line, results)))
+    sys.exit(1 if any("tool" in result for result in results) else 0)
+
+
 def check_app(args):
+    if args.video:
+        return check_video(args)
+    if not args.app:
+        raise Problem("which app?\n       For example: tvs check app.wgt 9, or tvs check --video 9")
     up, app = targets(args.version), args.app
     if app.endswith(".wgt"):
         app, results = tv.install(app, up, launch=False)
@@ -289,7 +313,9 @@ def main():
     command("shell", root_shell, "run a command as root inside a TV", (("version",), {}), (("command",), dict(nargs="+")), (("--seconds",), dict(type=int, default=60, help="longest time it may take")))
     command("log", log, "the TV's system log", (("version",), dict(nargs="?")), (("--only",), dict(help="lines that match this pattern")), (("--lines",), dict(type=int, default=60)))
     command("check", check_app, "start an app again and again, look at every picture, and name who failed: the app, the TV or the tool",
-            (("app",), dict(help="a .wgt, or the id of an installed app")), some, (("--starts",), dict(type=int, default=20, help="cold starts, and as many returns from Home (default 20)")),
+            (("app",), dict(nargs="?", help="a .wgt, or the id of an installed app")), some,
+            (("--video",), dict(action="store_true", help="instead: play small films (MP4 H.264, WebM VP9, adaptive streaming) and say what each TV plays. With an app id: wait for a video of that app's website")),
+            (("--wait",), dict(type=int, default=120, help="with --video and an app id: seconds to wait for a video (default 120)")), (("--starts",), dict(type=int, default=20, help="cold starts, and as many returns from Home (default 20)")),
             (("--watch",), dict(type=float, default=8, help="seconds that the app must stay alive after its first picture (default 8)")),
             (("--folder",), dict(default="tvs-check", help="where pictures and logs go (default: tvs-check)")), (("--json",), dict(action="store_true", help="for a program")))
     command("get", get, "download versions now, to start them later without waiting", some, licence)
