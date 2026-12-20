@@ -41,6 +41,7 @@ To use `tvs` from every folder: `ln -s "$PWD/tvs" ~/.local/bin/tvs`.
 | `tvs shot [version ...]`                                                         | Saves a picture of the screen, 1920x1080                    |
 | `tvs shell <version> '<command>'`                                                | Runs a command as root in the TV                            |
 | `tvs log [version] --only <text>`                                                | Shows the system log of the TV                              |
+| `tvs check <app.wgt or app id> [version ...]`                                    | Starts an app again and again, and names what fails         |
 | `tvs get [version ...]`                                                          | Downloads versions now, so that a later start does not wait |
 
 `all` means every version. When one TV runs, you can leave out the version (not in `key` and `shell`).
@@ -57,6 +58,35 @@ To use `tvs` from every folder: `ln -s "$PWD/tvs" ~/.local/bin/tvs`.
 
 This works on every version. The app starts again when it opens with DevTools. `tvs devtools` keeps the TV's
 developer port for itself: an app that uses this port, such as a store, waits until you end it.
+
+## Check that an app starts every time
+
+```sh
+./tvs check my-app.wgt 5.0 9 --starts 20       # or the id of an app that is installed
+```
+
+For each TV, `tvs check` starts the app 20 times from nothing, then 20 times from Home while it runs. It reads the
+screen 20 times a second and prints one line for each TV:
+
+```
+Tizen 9    20 starts: 19 good, first picture 1.4 s (1.1 to 2.0), black in 2 (up to 0.15 s) | 20 returns: 20 good, first picture 0.3 s (0.2 to 0.4)
+    start 7: TV: its process ended: the TV's browser got SIGILL  tvs-check/tizen-9-start-07
+```
+
+- **first picture**: the time from the launch to the first picture that is not the TV's own, not black and not white.
+  The TV's own fade to the app counts as the app.
+- **black**, **white**: in how many starts the whole screen was black or white after the TV's own picture went, and
+  for how long. Compare with an app that only shows a colour: some TVs show black between Home and each app.
+- A start fails when the app has no picture after 30 seconds, when its process ends in the 8 seconds after its
+  first picture (`--watch`), or when a return gets another process. The line names who failed:
+  - **app**: the process ended without a fault in the TV, or it ran and showed nothing.
+  - **TV**: the kernel ended the TV's browser for a fault (the signal is named), the TV did not start the app, or
+    another program of the TV crashed and nothing came to the screen.
+  - **tool**: `tvs` could not reach the TV or read its screen.
+- The pictures of a start that failed or showed black or white, and the TV's log of a start that failed (`tv.log`),
+  are in `tvs-check/` (`--folder`). `--json` prints everything for a program. The exit code is 1 when a start failed.
+
+`tvs check` closes the app and presses Home. Do not use the TV for other work while it runs.
 
 ## The view
 
@@ -159,6 +189,7 @@ each TV also has a memory group of its own with a limit: when memory ends, a TV 
 | `images.py`                                              | Downloads from Samsung, and prepares the disk of a version     |
 | `patch-image.sh`, `disk.py`, `guest-agent.sh`            | The changes to the copy of the disk                            |
 | `tv.py`, `rootsh.py`                                     | Start and stop a TV, run a command in it, install an app       |
+| `check.py`                                               | `tvs check`: starts an app many times and names what fails     |
 | `run.sh`, `display.sh`, `gpu-probe.py`                   | Run the emulator on a hidden display, and choose who draws     |
 | `devtools.py`                                            | Reaches the DevTools of an app through the TV's developer port |
 | `sign.py`                                                | Signs an app                                                   |

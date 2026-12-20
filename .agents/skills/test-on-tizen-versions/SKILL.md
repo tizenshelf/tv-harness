@@ -23,7 +23,10 @@ description: Use when an app must be tried on a real Tizen system (Tizen 3.0 to 
 7. If it fails, or the screen is black, read the log before you try again:
    `emulators/tvs log <version> --only '<package id>|ConsoleMessage' --lines 40` (MCP: `tv_log`). A fault that comes
    only sometimes: compare the log of a good start with the log of a bad one.
-8. Stop the TVs that you started: `emulators/tvs stop <versions>`.
+8. A fault that comes only sometimes, or "does it start every time?": `emulators/tvs check <app.wgt or app id>
+<versions> --starts 20`. It prints one line for each TV, and names each failed start **app**, **TV** or **tool**
+   with a folder of pictures and the TV's log. Fix what is named app; report what is named TV with its line.
+9. Stop the TVs that you started: `emulators/tvs stop <versions>`.
 
 An emulator shows about 30 pictures a second, so it says nothing about smoothness. Use the skill
 find-a-slow-screen for that.

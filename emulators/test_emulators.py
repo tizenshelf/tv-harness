@@ -5,7 +5,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import devtools, images, qr, rootsh, sign, tv, view
+import check, devtools, images, qr, rootsh, sign, tv, view
 
 HERE = images.HERE
 CONFIG = '<widget xmlns:tizen="http://tizen.org/ns/widgets"><tizen:application id="AbCdEfGhIj.App" package="AbCdEfGhIj"/></widget>'
@@ -528,6 +528,27 @@ class DevTools(unittest.TestCase):
             with urllib.request.urlopen("http://127.0.0.1:%d/json" % server.getsockname()[1], timeout=5) as answer:
                 self.assertEqual(json.load(answer)[0]["type"], "page")
             server.close()
+
+
+class Check(unittest.TestCase):
+    def test_black_counts_from_the_first_other_picture_before_and_after_the_app(self):
+        seen = [(0.05, "black"), (1, "white"), (1.25, "app"), (3, "black"), (3.5, "app"), (9, "end")]
+        self.assertEqual(check.read(seen, "black"), {"first": 1.25, "black": [0, 0.5], "white": [0.25, 0]})
+        self.assertEqual(check.read([(0.05, "tv"), (1, "black"), (1.5, "tv"), (30, "end")], "tv"), {"first": None, "black": [0.5, 0], "white": [0, 0]})
+
+    def test_a_failed_start_is_named_from_what_the_tv_says(self):
+        log = "[ 1.0] yagl: 10 closed\n[ 1.1] tvs-crash 4260 4 Chrome_InProcRe\n"
+        self.assertEqual(check.crashes(log), [("SIGILL", 4260, "Chrome_InProcRe")])
+        good = {"pid": 4260, "alive": True, "first": 1.2, "crashes": [], "dumps": [], "answer": ""}
+        self.assertIsNone(check.blame(good))
+        self.assertIsNone(check.blame(dict(good, crashes=[("SIGABRT", 9, "other")])), "another program's crash is not this start's")
+        self.assertEqual(check.blame(dict(good, alive=False))[0], "app")
+        self.assertEqual(check.blame(dict(good, alive=False, crashes=check.crashes(log)))[0], "TV")
+        self.assertEqual(check.blame(dict(good, was=77, crashes=[("SIGTRAP", 77, "Abc.App")]))[0], "TV")
+        self.assertEqual(check.blame(dict(good, first=None))[0], "app")
+        self.assertEqual(check.blame(dict(good, first=None, dumps=["home_1_2"]))[0], "TV")
+        self.assertEqual(check.blame(dict(good, pid=None))[0], "TV")
+        self.assertEqual(check.blame(dict(good, tool="the TV did not answer in 60 seconds"))[0], "tool")
 
 
 class Commands(unittest.TestCase):
