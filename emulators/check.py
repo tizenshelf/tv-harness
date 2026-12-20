@@ -304,6 +304,7 @@ def video_app(path):
 def video(version):
     """What the video app says on a TV where it is installed: per film, what the TV says it plays and what played."""
     try:
+        tv.wait_for_video(version)
         tv.open_with_devtools(version, VIDEO_APP)
         end = time.time() + 90
         while time.time() < end:
@@ -340,6 +341,7 @@ said='a video element with '+(v.error?'error '+v.error.code:v.currentSrc?'a sour
 def video_site(version, app, seconds):
     """Opens a website's app and waits until one of its videos plays: a person, or tvs key, chooses it."""
     try:
+        tv.wait_for_video(version)
         tv.open_with_devtools(version, app)
         begun, said = time.time(), {}
         while time.time() - begun < seconds:
