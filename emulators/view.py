@@ -8,7 +8,7 @@
 # change is not sent, and a page that falls behind gets the newest one, never a queue.
 # It listens on 127.0.0.1 only, and takes no request that another web page sends. "tvs share" opens it
 # to the network as well, for who has the key (Phone).
-import hmac, http.server, ipaddress, json, os, re, secrets, socket, struct, subprocess, sys, tempfile, threading, time, urllib.request, webbrowser
+import hmac, http.server, ipaddress, json, os, re, secrets, shutil, socket, struct, subprocess, sys, tempfile, threading, time, urllib.request, webbrowser
 
 import qr
 from tv import listing
@@ -455,13 +455,22 @@ def ask(path, post=False):
         return None
 
 
+def firewall(port):
+    """How to open the port, for the firewall that this computer has."""
+    for program, command in (("firewall-cmd", "sudo firewall-cmd --add-port=%s/tcp"), ("ufw", "sudo ufw allow %s/tcp")):
+        if shutil.which(program, path=os.environ.get("PATH", "") + ":/usr/sbin:/sbin"):
+            return "Open the port in the firewall: " + command % port
+    return "Allow TCP port %s in this computer's firewall, and check that the Wi-Fi is not a guest network." % port
+
+
 def show_phone(state):
     if not state["url"]:
         sys.exit("It did not open: " + (state.get("why") or "no network"))
     print("\n%s\n" % qr.terminal(state["url"]))
     print("On a phone, scan this. On another computer, open  http://%s  and type the code  %s" % (state["at"], state["code"] or "(turn it off and on for a new one)"))
-    print("\nWho has the code can see and control the TVs, and install apps on them. Use it in a network that you trust.")
-    print("It is not found? The firewall: sudo firewall-cmd --add-port=%s/tcp   or: sudo ufw allow %s/tcp" % ((state["at"].split(":")[1],) * 2))
+    print("Or send this link to the other device:  " + state["url"])
+    print("\nWho has the code or the link can see and control the TVs, and install apps on them. Use it in a network that you trust.")
+    print("It is not found? " + firewall(state["at"].split(":")[1]))
     print("Close it: tvs share off. It closes by itself when nobody used it for two hours.", flush=True)
 
 
@@ -476,7 +485,7 @@ def main():
     if running is not None:
         if "--phone" in wants:
             return show_phone(ask("phone/on", True))
-        print("The view runs already: %s\nClose it: tvs view off" % url)
+        print("The view runs already: %s\nClose it: tvs view off%s" % (url, "" if PORT == 8790 else " --port %d" % PORT))
         return "--open" in wants and webbrowser.open(url)
     try:
         server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
