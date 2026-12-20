@@ -1,0 +1,51 @@
+# How tvs works
+
+For a person who wants to know what `tvs` does to Samsung's images and to the computer, or who changes
+`tvs`: what it changes and opens, the quick start, the memory, and what each file does.
+
+## What tvs changes, and what it opens
+
+- `tvs` makes a copy of Samsung's disk and changes the copy: it adds test certificates that it makes on
+  your computer, a root shell that only your computer can reach, and the setting for round corners, which
+  Samsung's emulator has off. It also stops the copy of the error log on the serial port, which used much of the
+  processor, and adds a wait before the window manager, for the quick start.
+- When a TV starts, `tvs` repairs two faults of Samsung's images. It removes from the TV's list the DRM systems
+  (Widevine, PlayReady, on some versions ClearKey) whose library is not in the image: the browser crashed when a
+  page used one, which ended YouTube in some of its starts. Now the TV refuses them, so no video with DRM plays. On
+  Tizen 9 and 10 it lets every program read the file with the emulator's model name, as on Tizen 6.0: Home's side bar
+  ended at each start without it.
+- The images and the emulator are Samsung's. They come from Samsung's servers, under Samsung's licence, and
+  you may not give them to other people. Nothing of them is in this repository.
+- Samsung's emulator opens the TV's developer port (26101 to 26191) on all network cards. Do not run it in a
+  network that you do not trust, or close these ports in the firewall.
+- Everything is in `~/.local/share/tv-harness/emulators`. `TVS_HOME` names another folder. Delete a folder in
+  `images` to remove a version.
+
+## The quick start
+
+Once for each version, `tvs` boots the TV without Samsung's own devices (the screen, OpenGL, the
+remote) and stops it before its window manager starts. QEMU cannot save what these devices hold, and here they hold
+nothing yet. The memory and the disk of this TV go to `images/<version>/saved-*`. Each start loads them into a TV that
+has the devices, sets the clock, and lets the window manager start. `tvs` makes a new save when the disk, the settings
+or your processor change. You can delete a `saved-*` folder at any time.
+
+## Memory
+
+A TV has 2 GB, and uses about 0.6 GB of it. The emulator keeps each page that the TV ever touched. When your
+computer has less than a third of its memory free, each TV gives back what it does not use, once a minute. With systemd,
+each TV also has a memory group of its own with a limit: when memory ends, a TV stops, and not your terminal.
+
+## The files
+
+| File                                                     | What it does                                                   |
+| -------------------------------------------------------- | -------------------------------------------------------------- |
+| `tvs`                                                    | The command                                                    |
+| `images.py`                                              | Downloads from Samsung, and prepares the disk of a version     |
+| `patch-image.sh`, `disk.py`, `guest-agent.sh`            | The changes to the copy of the disk                            |
+| `tv.py`, `rootsh.py`                                     | Start and stop a TV, run a command in it, install an app       |
+| `check.py`                                               | `tvs check`: starts an app many times and names what fails     |
+| `run.sh`, `display.sh`, `gpu-probe.py`                   | Run the emulator on a hidden display, and choose who draws     |
+| `devtools.py`                                            | Reaches the DevTools of an app through the TV's developer port |
+| `sign.py`                                                | Signs an app                                                   |
+| `keys.py`, `view.py`, `view.html`, `enter.html`, `qr.py` | The remote and the live view                                   |
+| `test_emulators.py`                                      | Tests that need no TV: `python3 emulators/test_emulators.py`   |
