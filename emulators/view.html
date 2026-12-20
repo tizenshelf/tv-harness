@@ -104,23 +104,36 @@ code{font:600 14px/1.3 ui-monospace,monospace;background:var(--ground);border-ra
 .power{min-width:84px;min-height:44px;margin-right:6px;padding:6px 10px;border-radius:22px;background:var(--rule);font-weight:600}
 .power.sure{color:var(--on-action);background:var(--action)}
 .power:disabled{visibility:hidden}
-dialog{border:0;border-radius:14px;padding:28px;background:var(--panel);color:var(--ink);width:min(620px,calc(100vw - 32px))}
+dialog{border:0;border-radius:14px;padding:24px;background:var(--panel);color:var(--ink);width:min(540px,calc(100vw - 32px))}
 dialog::backdrop{background:rgba(5,4,4,.72)}
-dialog h2{margin:0 0 20px;font-size:21px}
-dialog h3{margin:0 0 12px;font-size:15px}
-dialog p{margin:0 0 8px;color:var(--ink2);text-wrap:pretty}
-dialog .ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:28px}
-dialog img{display:block;width:200px;height:200px;margin:0 0 12px;border-radius:8px;background:#fff}
-.copy{display:block;margin:0 0 20px;padding:10px 14px;border-radius:8px;background:var(--ground);font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
-.copy:hover{background:var(--raised)}
-#lan-code{display:block;font-size:40px;line-height:1.2;font-weight:700;letter-spacing:.06em;font-variant-numeric:tabular-nums;user-select:all}
-#lan-code.gone{font-size:15px;font-weight:400;letter-spacing:0;color:var(--ink2)}
-dialog .fine{margin:20px 0;font-size:14px}
-dialog .ends{display:flex;gap:10px;justify-content:flex-end}
-.plain{height:44px;padding:0 22px;border-radius:22px;border:1px solid var(--rule);font-weight:600}
-.plain:hover{background:var(--raised)}
+dialog h2{margin:0 0 16px;font-size:19px}
+dialog p{margin:0 0 4px;color:var(--ink2);text-wrap:pretty}
+.ways{display:grid;grid-template-columns:176px 1fr;gap:8px 24px}
+dialog img{display:block;width:176px;height:176px;border-radius:8px;background:#fff}
+.copy{display:block;margin:2px 0 14px;font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;text-align:left}
+.copy:hover{color:var(--action)}
+.copy small{display:block;font-size:14px;font-weight:400;color:var(--ink2)}
+#lan-code{display:block;font-size:34px;line-height:1.1;font-weight:700;letter-spacing:.06em;font-variant-numeric:tabular-nums;user-select:all}
+#lan-code.gone{font-size:15px;line-height:1.35;font-weight:400;letter-spacing:0;color:var(--ink2)}
+#lan-who{margin-top:16px;padding-top:14px;border-top:1px solid var(--rule)}
+#lan-who ul{margin:0;padding:0;list-style:none}
+#lan-who li{display:flex;gap:10px;align-items:baseline;padding:5px 0}
+#lan-who span{color:var(--ink2)}
+#lan-who button{margin-left:auto;color:var(--ink2);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+#lan-who button:hover{color:var(--ink)}
+dialog .ends{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin-top:16px}
+dialog .ends p{flex:1 1 100%;margin:0 0 6px;font-size:14px}
+/* what another device sees when it has lost the TVs */
+#door{position:fixed;inset:0;z-index:3;display:grid;place-content:center;padding:24px;background:var(--ground);font-size:17px;line-height:1.4}
+#door div{width:min(340px,calc(100vw - 48px))}
+#door h2{margin:0 0 8px;font-size:24px}
+#door p,#door ul{margin:0 0 20px;color:var(--ink2)}
+#door ul{padding-left:20px}
+#door li{margin:0 0 6px}
+#door .main{width:100%;height:52px;border-radius:10px}
 /* a narrow window, a tablet, a phone: one bar row, the versions in a sheet, the remote below */
 @media (max-width:900px){
+  .ways{grid-template-columns:1fr}
   body{height:100dvh;grid-template:auto auto minmax(0,1fr) auto/minmax(0,1fr);grid-template-areas:"bar" "lost" "tvs" "remote"}
   #bar{height:auto;gap:8px;padding:8px 12px}
   h1,#versions,#toall,.caps{display:none}
@@ -225,12 +238,18 @@ dialog .ends{display:flex;gap:10px;justify-content:flex-end}
 <dialog id="lan" aria-labelledby="lan-title">
   <h2 id="lan-title">Use the TVs on another device</h2>
   <div class="ways">
-    <section><h3>Phone or tablet</h3><img alt="QR code with the address of this view"><p>Scan it with the camera.</p></section>
-    <section><h3>Another computer</h3><p>Open this address there:</p><button class="copy" id="lan-at"></button><p>Then type this code:</p><output id="lan-code"></output></section>
+    <img alt="QR code with the address of this view">
+    <div><p>Phone: scan the code.</p><p style="margin-top:14px">Another computer: open</p><button class="copy" id="lan-at" title="Copy the address"></button><p>and type</p><output id="lan-code"></output></div>
   </div>
-  <p class="fine">The device must be in the same network. Who has the code can control the TVs and install apps on them.</p>
-  <div class="ends"><button class="plain" id="lan-off">Turn off</button><button class="main" id="lan-close">Done</button></div>
+  <div id="lan-who" hidden><p>Connected</p><ul></ul></div>
+  <div class="ends"><p>Who has the code or the link controls the TVs. Only in this network, and not encrypted. It closes after two hours without use.</p>
+    <button class="small" id="lan-link">Copy link</button><button class="small" id="lan-off">Stop sharing</button><button class="small main" id="lan-close" autofocus>Done</button></div>
 </dialog>
+<div id="door" role="alert" hidden><div>
+  <h2></h2><p></p>
+  <ul><li>Is this device in the same Wi-Fi as the computer, and not in a guest network?</li><li>Is the computer awake?</li><li>On the computer, <code>tvs share</code> says if its firewall is closed, and how to open it.</li></ul>
+  <button class="main">Try again</button>
+</div></div>
 <script>
 'use strict'
 const KEYS = { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Enter: 'OK', Escape: 'Back', Backspace: 'Back', h: 'Home', ' ': 'Play', '+': 'VolumeUp', '=': 'VolumeUp', '-': 'VolumeDown' }
@@ -279,6 +298,7 @@ async function read(me, want) {
       const head = new DataView(have.buffer), last = {}
       while (size - at >= 8 && size - at - 8 >= head.getUint32(at + 4)) {
         const n = head.getUint32(at + 4)
+        if (head.getUint32(at) === 0xFFFFFFFF) door('off')
         if (n) last[head.getUint32(at)] = have.slice(at + 8, at + 8 + n)
         at += 8 + n
       }
@@ -499,13 +519,14 @@ function offer() {
   acts.hidden = !can
   if (!$('#stop', acts).classList.contains('sure')) $('#stop', acts).lastChild.textContent = 'Stop'
 }
-let was = '', far = false
+let was = '', far = false, missed = 0
 async function look() {
   setTimeout(look, 1000)
   const answer = await fetch('/list').catch(() => null)
-  if (answer && answer.status === 403) return location.reload() // the sharing was turned off
+  if (answer && answer.status === 403) return door('off') // this device was removed, or the sharing was turned off and on
   const heard = answer && answer.ok ? await answer.json() : null
-  lost(!heard)
+  missed = heard ? 0 : missed + 1
+  if (far) door(missed > 2 ? 'net' : null); else lost(!heard)
   if (!heard) return
   tvs = heard.tvs
   far = heard.phone === null
@@ -518,10 +539,16 @@ async function look() {
   else if (now !== was) layout()
   was = now
 }
-function lost(now) {
-  if (far && now) say('The computer does not answer. Is the phone in the same network?')
-  $('#lost').hidden = far || !now; room.classList.toggle('dim', now)
+function lost(now) { $('#lost').hidden = !now; room.classList.toggle('dim', now) }
+// Another device: the sharing ended ('off'), or the computer is not reached ('net'). The page comes back by itself
+const DOOR = { off: ['The sharing is off', 'It was turned off on the other computer, this device was removed there, or nobody used it for two hours. To use the TVs again, press Share there, or type tvs share. Then scan the new code.'], net: ['The computer does not answer', ''] }
+function door(kind) {
+  $('#door').hidden = !kind
+  if (!kind) return
+  $('#door h2').textContent = DOOR[kind][0]; $('#door p').textContent = DOOR[kind][1]
+  $('#door p').hidden = kind === 'net'; $('#door ul').hidden = kind !== 'net'
 }
+$('#door button').onclick = () => fetch('/list').then(() => location.reload(), () => door('net'))
 
 // ---- keys
 function press(k) {
@@ -558,19 +585,39 @@ picker.onchange = () => { install(picker.files[0], toAll ? up().filter(t => t.st
 $('#shot', acts).onclick = () => Object.assign(make('a'), { href: '/picture/' + chosen, download: '' }).click()
 $('#stop', acts).onclick = () => sure($('#stop', acts), () => post('/stop/' + chosen))
 const lan = $('#lan')
+let link = '', who = ''
+const since = s => s < 60 ? 'now' : s < 5400 ? Math.round(s / 60) + ' minutes' : Math.round(s / 3600) + ' hours'
 async function phone(want) {
-  const s = await (await fetch('/phone/' + want, { method: 'POST' })).json()
+  const s = await (await fetch('/phone' + want, { method: want ? 'POST' : 'GET' })).json()
   if (!s.on) { lan.close(); if (s.why) say('Not opened: ' + s.why); return }
-  $('img', lan).src = '/phone.svg?' + Date.now()
-  $('#lan-at').textContent = s.at
-  $('#lan-code').textContent = s.code ? s.code.slice(0, 3) + ' ' + s.code.slice(3) : 'Somebody typed ten wrong codes. Turn it off and share again for a new one.'
+  if (link !== s.url) $('img', lan).src = '/phone.svg?' + Date.now()
+  link = s.url
+  if ($('#lan-at').textContent !== 'Copied') $('#lan-at').textContent = s.at
+  $('#lan-code').textContent = s.code ? s.code.slice(0, 3) + ' ' + s.code.slice(3) : 'Somebody typed ten wrong codes. Stop sharing and share again for a new one.'
   $('#lan-code').classList.toggle('gone', !s.code)
+  $('#lan-who').hidden = !s.guests.length
+  const now = s.guests.map(g => g.id).join()
+  if (now !== who) {
+    $('#lan-who ul').replaceChildren(...s.guests.map(g => {
+      const row = make('li'), remove = make('button', '', 'Remove')
+      remove.setAttribute('aria-label', `Remove ${g.kind}, ${g.what}`)
+      remove.onclick = () => phone('/remove/' + g.id)
+      row.append(make('b', '', g.kind), make('span'), remove)
+      return row
+    }))
+  }
+  who = now
+  s.guests.forEach((g, i) => { $('#lan-who ul').children[i].children[1].textContent = `${g.what}, ${since(g.since)}` })
   if (!lan.open) lan.showModal()
 }
-$('#phone').onclick = () => phone('on')
-$('#lan-at').onclick = e => navigator.clipboard.writeText('http://' + e.target.textContent).then(() => { const b = e.target, at = b.textContent; b.textContent = 'Copied'; setTimeout(() => { b.textContent = at }, 1200) })
-$('#lan-off').onclick = () => phone('off')
+const copied = (b, text) => navigator.clipboard.writeText(text).then(() => { const was = b.textContent; b.textContent = 'Copied'; setTimeout(() => { b.textContent = was }, 1200) })
+$('#phone').onclick = () => phone('/on')
+$('#lan-at').onclick = e => copied(e.target, 'http://' + e.target.textContent)
+$('#lan-link').onclick = e => copied(e.target, link)
+$('#lan-off').onclick = () => phone('/off')
 $('#lan-close').onclick = () => { lan.close(); room.focus() }
+lan.onclick = e => { if (e.target === lan) lan.close() } // a click beside it
+setInterval(() => { if (lan.open) phone('') }, 2000) // who is connected, and the next code
 addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => e.preventDefault())
 document.addEventListener('visibilitychange', () => { feedKey = ''; wantFeed() })
 new ResizeObserver(layout).observe(room)

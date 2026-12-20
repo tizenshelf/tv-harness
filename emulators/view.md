@@ -24,14 +24,18 @@ Only your computer can open the view, until you say otherwise.
 
 - **Phone or tablet**: scan the QR code. **All** is a page of TVs: pinch for more or fewer of them, tap one to
   open it. There, swipe on the picture for an arrow key and tap it for OK. The button with the remote hides it.
-- **Another computer**: open the address that `tvs share` shows, and type the six digits.
+- **Another computer**: open the address that `tvs share` shows, and type the six digits. A code opens the view
+  once. The next device gets a new code.
 
-Who has the code can control the TVs and install apps on them. Use it only in a network that you trust: the
-connection is not encrypted. After ten wrong codes, only the QR code opens it.
+**Share** in the view shows who is connected. **Remove** takes one device out: its picture stops at once, and
+the QR code and the digits change. **Copy link** gives the link of the QR code, to send to your other device.
 
-`tvs share off` closes it at once, also for a device that is connected. It closes by itself when nobody used it
-for two hours. The next time there are new codes. It does not open on a computer that is on the internet
-without a router.
+Who has the code or the link can control the TVs and install apps on them. Use it only in a network that you
+trust: the connection is not encrypted. After ten wrong codes, only the QR code opens it.
+
+`tvs share off` closes it at once, also for a device that is connected: that device then shows "The sharing
+is off". It closes by itself when nobody used it for two hours. The next time there are new codes. It does not
+open on a computer that is on the internet without a router.
 
 The device does not reach it: allow TCP port 8790 in your computer's firewall, and check that the Wi-Fi is not a
 guest network.

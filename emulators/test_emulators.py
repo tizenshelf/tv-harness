@@ -404,18 +404,22 @@ class View(unittest.TestCase):
         host, port = address.split(":")
         return (host, int(port)), key
 
+    def guest(self, there, key):
+        """A device that came in with the key: its cookie."""
+        return self.ask(there, "/?k=" + key)[1]["Set-Cookie"].split(";")[0]
+
     def test_the_pictures_of_a_still_tv_end_at_once_when_it_is_turned_off(self):
         film = ["bash", "-c", "printf 'content-length: 3\\r\\n\\r\\nabc'; exec sleep 60"]
         start = subprocess.Popen
         with mock.patch.object(view, "screen", lambda display: "one"), mock.patch.object(view.subprocess, "Popen", lambda command, **more: start(film, **more)):
             there, key = self.phone()
             link = http.client.HTTPConnection(*there, timeout=10)
-            link.request("GET", "/feed?77.480.8", headers={"Cookie": "tvs=" + key})
+            link.request("GET", "/feed?77.480.8", headers={"Cookie": self.guest(there, key)})
             answer = link.getresponse()
             self.assertEqual(answer.read(11), struct.pack(">II", 77, 3) + b"abc")
             began = time.time()
             self.ask(self.here, "/phone/off", "POST")
-            self.assertEqual(answer.read(8), b"")
+            self.assertEqual(answer.read(), struct.pack(">II", view.GONE, 0), "the page hears that it is over")
             self.assertLess(time.time() - began, 1)
             link.close()
 
@@ -425,7 +429,7 @@ class View(unittest.TestCase):
         serving = threading.Thread(target=server.serve_forever, daemon=True)
         serving.start()
         there, key = self.phone()
-        self.assertEqual(self.ask(there, "/quit", "POST", Cookie="tvs=" + key)[0], 404)
+        self.assertEqual(self.ask(there, "/quit", "POST", Cookie=self.guest(there, key))[0], 404)
         self.assertEqual(self.ask(server.server_address, "/quit", "POST")[0], 200)
         serving.join(5)
         self.assertFalse(serving.is_alive())
@@ -433,10 +437,11 @@ class View(unittest.TestCase):
     def test_it_is_closed_until_somebody_turns_it_on_and_after_it_is_turned_off(self):
         self.assertEqual(json.loads(self.ask(self.here, "/phone")[2])["on"], False)
         there, key = self.phone()
-        self.assertEqual(self.ask(there, "/list", Cookie="tvs=" + key)[0], 200)
+        cookie = self.guest(there, key)
+        self.assertEqual(self.ask(there, "/list", Cookie=cookie)[0], 200)
         self.ask(self.here, "/phone/off", "POST")
         with self.assertRaises(OSError):
-            self.ask(there, "/list", Cookie="tvs=" + key)
+            self.ask(there, "/list", Cookie=cookie)
         self.assertNotEqual(self.phone()[1], key, "a new key each time")
 
     def test_the_key_becomes_a_cookie_and_leaves_the_address(self):
@@ -458,9 +463,12 @@ class View(unittest.TestCase):
         there, key = self.phone()
         code = json.loads(self.ask(self.here, "/phone")[2])["code"]
         self.assertRegex(code, r"^\d{6}$")
-        for typed in (code, code[:3] + " " + code[3:]):
-            status, cookie = self.type_code(there, typed)
-            self.assertEqual((status, cookie.split(";")[0]), (303, "tvs=" + key))
+        status, cookie = self.type_code(there, code)
+        self.assertEqual((status, self.ask(there, "/list", Cookie=cookie.split(";")[0])[0]), (303, 200))
+        self.assertEqual(self.type_code(there, code)[0], 403, "a code opens it once")
+        code = json.loads(self.ask(self.here, "/phone")[2])["code"]
+        self.assertEqual(self.type_code(there, code[:3] + " " + code[3:])[0], 303)
+        code = json.loads(self.ask(self.here, "/phone")[2])["code"]
         self.assertEqual(self.type_code(there, code, Origin="http://evil.example"), (404, ""))
         self.assertEqual(self.ask(self.here, "/enter", "POST")[0], 404)
 
@@ -474,7 +482,7 @@ class View(unittest.TestCase):
 
     def test_nobody_comes_in_without_the_key(self):
         there, key = self.phone()
-        for cookie in ("", "tvs=", "tvs=wrong", "x=" + key):
+        for cookie in ("", "tvs=", "tvs=wrong", "tvs=" + key, "x=" + self.guest(there, key)[4:]):
             for method, path in (("GET", "/"), ("GET", "/list"), ("GET", "/feed?77.480.8"), ("GET", "/phone"), ("GET", "/phone.svg"),
                                  ("POST", "/press/9/OK"), ("POST", "/install/9"), ("POST", "/stop/9")):
                 self.assertIn(self.ask(there, path, method, Cookie=cookie)[0], (403, 404), (cookie, path))
@@ -483,15 +491,27 @@ class View(unittest.TestCase):
 
     def test_a_phone_cannot_read_the_key_or_turn_the_view_on_or_off(self):
         there, key = self.phone()
-        for method, path in (("GET", "/phone"), ("GET", "/phone.svg"), ("POST", "/phone/off"), ("POST", "/phone/on")):
-            self.assertEqual(self.ask(there, path, method, Cookie="tvs=" + key)[0], 404, path)
+        cookie = self.guest(there, key)
+        for method, path in (("GET", "/phone"), ("GET", "/phone.svg"), ("POST", "/phone/off"), ("POST", "/phone/on"), ("POST", "/phone/remove/x")):
+            self.assertEqual(self.ask(there, path, method, Cookie=cookie)[0], 404, path)
+
+    def test_one_device_is_removed_and_the_other_stays(self):
+        there, key = self.phone()
+        phone, computer = self.guest(there, key), self.guest(there, key)
+        guests = json.loads(self.ask(self.here, "/phone")[2])["guests"]
+        self.assertEqual([guest["what"] for guest in guests], ["A browser", "A browser"])
+        after = json.loads(self.ask(self.here, "/phone/remove/" + guests[0]["id"], "POST")[2])
+        self.assertEqual((self.ask(there, "/list", Cookie=phone)[0], self.ask(there, "/list", Cookie=computer)[0]), (403, 200))
+        self.assertEqual(self.ask(there, "/?k=" + key)[0], 403, "the link that it had is an old one")
+        self.assertEqual(len(after["guests"]), 1)
 
     def test_another_web_page_cannot_use_it(self):
         there, key = self.phone()
         name = "%s:%d" % there
-        self.assertEqual(self.ask(there, "/press/9/OK", "POST", Cookie="tvs=" + key, Origin="http://" + name)[0], 204)
+        cookie = self.guest(there, key)
+        self.assertEqual(self.ask(there, "/press/9/OK", "POST", Cookie=cookie, Origin="http://" + name)[0], 204)
         for headers in (dict(Origin="http://evil.example"), dict(Host="evil.example:%d" % there[1])):
-            self.assertEqual(self.ask(there, "/press/9/OK", "POST", Cookie="tvs=" + key, **headers)[0], 404)
+            self.assertEqual(self.ask(there, "/press/9/OK", "POST", Cookie=cookie, **headers)[0], 404)
             self.assertEqual(self.ask(self.here, "/press/9/OK", "POST", **headers)[0], 404)
             self.assertEqual(self.ask(self.here, "/phone/on", "POST", **headers)[0], 404)
         self.assertEqual(len(self.pressed), 1)

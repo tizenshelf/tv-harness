@@ -16,7 +16,7 @@ from tv import listing
 E = os.path.dirname(os.path.realpath(__file__))
 TVS = [sys.executable, os.path.join(E, "tvs")]
 KEYS = ("Up", "Down", "Left", "Right", "OK", "Back", "Home", "Play", "VolumeUp", "VolumeDown", "ChannelUp", "ChannelDown")
-WIDTHS, RATES = (480, 960, 1920), (8, 25)
+WIDTHS, RATES, GONE = (480, 960, 1920), (8, 25), 0xFFFFFFFF
 LARGEST_APP = 1 << 30
 fresh = threading.Condition()
 
@@ -147,11 +147,36 @@ class Phone:
     """The same page for a phone or another computer in the same network, off until somebody turns it on.
 
     It gets a server of its own, on this computer's address in the network. Who comes in needs the key: it is in the
-    address of the QR code, and a computer without a camera gets it for the six digits of the code. Both are new each
-    time; a cookie keeps the key. After WRONG wrong codes, only the QR code opens it. It goes off by itself when nobody
-    used it for IDLE."""
+    address of the QR code, and a computer without a camera gets in with the six digits of the code. Both are new each
+    time, and the code is new after each use. Each device gets a cookie of its own, so that one can be removed. After
+    WRONG wrong codes, only the QR code opens it. It goes off by itself when nobody used it for IDLE."""
     IDLE, WRONG = 2 * 3600, 10
-    lock, server, key, address, used, code, wrong = threading.Lock(), None, "", "", 0, "", 0
+    lock, server, key, address, used, code, wrong, guests = threading.Lock(), None, "", "", 0, "", 0, {}
+
+    @classmethod
+    def renew(cls):
+        cls.key, cls.code, cls.wrong = secrets.token_urlsafe(16), "%06d" % secrets.randbelow(10 ** 6), 0
+
+    @classmethod
+    def admit(cls, browser):
+        """A device came in with the key or the code. Returns its cookie."""
+        words = lambda names: next((word for name, word in names if name in browser), "")
+        program = words((("Firefox", "Firefox"), ("Edg", "Edge"), ("Chrome", "Chrome"), ("Safari", "Safari"))) or "A browser"
+        system = words((("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Windows", "Windows"), ("Mac OS", "Mac"), ("Linux", "Linux")))
+        token = secrets.token_urlsafe(16)
+        cls.guests[token] = {"id": secrets.token_hex(4), "kind": "Phone" if system in ("Android", "iPhone") else "Tablet" if system == "iPad" else "Computer",
+                             "what": program + (" on " + system if system else ""), "since": time.time(), "seen": time.time()}
+        return token
+
+    @classmethod
+    def remove(cls, ident):
+        """Takes one device out. The link and the code that it may still have end with it."""
+        with cls.lock:
+            cls.guests = {token: guest for token, guest in cls.guests.items() if guest["id"] != ident}
+            if cls.key:
+                cls.renew()
+        with fresh:
+            fresh.notify_all()  # its pictures end now
 
     @staticmethod
     def where():
@@ -175,8 +200,8 @@ class Phone:
                 return "this computer is in no network"
             if ipaddress.ip_address(address).is_global:
                 return "this computer is on the internet directly (%s), and not behind a router: everybody could reach the TVs" % address
-            cls.key, cls.used = secrets.token_urlsafe(16), time.time()
-            cls.code, cls.wrong = "%06d" % secrets.randbelow(10 ** 6), 0
+            cls.used = time.time()
+            cls.renew()
             why = cls.listen(address)
             if not why:
                 threading.Thread(target=cls.watch, args=(cls.key,), daemon=True).start()
@@ -200,7 +225,7 @@ class Phone:
     @classmethod
     def off(cls):
         with cls.lock:
-            cls.key = ""  # an open page gets no more pictures
+            cls.key, cls.guests = "", {}  # an open page gets no more pictures
             cls.drop()
         with fresh:
             fresh.notify_all()  # also a page that waits for a still TV ends now
@@ -221,7 +246,7 @@ class Phone:
                 if cls.key != key:
                     return
                 if time.time() - cls.used > cls.IDLE:
-                    cls.key = ""
+                    cls.key, cls.guests = "", {}
                     return cls.drop()
                 address = cls.where()
                 if address != cls.address or not cls.server:
@@ -236,16 +261,19 @@ class Phone:
             if not cls.key or cls.wrong >= cls.WRONG:
                 return False
             good = hmac.compare_digest(re.sub(r"\D", "", code), cls.code)
-            cls.wrong = 0 if good else cls.wrong + 1
+            cls.wrong += 1
+            if good:
+                cls.code, cls.wrong = "%06d" % secrets.randbelow(10 ** 6), 0  # a code opens it once
             return good
 
     @classmethod
     def state(cls):
         server = cls.server
         if not server or not cls.key:
-            return {"on": bool(cls.key), "url": "", "at": "", "code": ""}
-        at = "%s:%d" % server.server_address[:2]
-        return {"on": True, "url": "http://%s/?k=%s" % (at, cls.key), "at": at, "code": cls.code if cls.wrong < cls.WRONG else ""}
+            return {"on": bool(cls.key), "url": "", "at": "", "code": "", "guests": []}
+        at, now = "%s:%d" % server.server_address[:2], time.time()
+        guests = [{**guest, "since": int(now - guest["since"]), "seen": int(now - guest["seen"])} for guest in cls.guests.values()]
+        return {"on": True, "url": "http://%s/?k=%s" % (at, cls.key), "at": at, "code": cls.code if cls.wrong < cls.WRONG else "", "guests": guests}
 
 
 def background(version, text, done, *command, after=None):
@@ -292,18 +320,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self.remote():
             return True
         given = re.search(r"(?:^|;\s*)tvs=([\w-]+)", self.headers.get("Cookie") or "")
-        return self.has_key(given.group(1) if given else "")
+        self.guest = given.group(1) if given else ""
+        return self.here()
 
-    def has_key(self, given):
-        good = bool(Phone.key) and hmac.compare_digest(given, Phone.key)
-        if good:
-            Phone.used = time.time()
-        return good
+    def here(self):
+        """Is the device of this request still let in? Notes that it is in use."""
+        guest = Phone.guests.get(self.guest)
+        if guest:
+            guest["seen"] = Phone.used = time.time()
+        return bool(guest)
 
     def come_in(self, query):
         """Who has no cookie yet: the key of the QR code or the code of the form moves into one, and out of the address bar."""
         given = re.fullmatch(r"k=([\w-]+)", query)
-        if given and self.has_key(given.group(1)):
+        if given and Phone.key and hmac.compare_digest(given.group(1), Phone.key):
             return self.let_in()
         page = read("enter.html").replace(b"{why}", b"That link is an old one." if given else b"")
         self.answer(403, "text/html; charset=utf-8", page)
@@ -311,7 +341,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def let_in(self):
         self.send_response(303)
         self.send_header("Location", "/")
-        self.send_header("Set-Cookie", "tvs=%s; HttpOnly; SameSite=Lax; Max-Age=86400; Path=/" % Phone.key)
+        self.send_header("Set-Cookie", "tvs=%s; HttpOnly; SameSite=Lax; Max-Age=86400; Path=/" % Phone.admit(self.headers.get("User-Agent") or ""))
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -324,7 +354,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if Phone.right(self.rfile.read(size).decode(errors="replace")):
             Phone.used = time.time()
             return self.let_in()
-        why = "That code is not right. Look at the other computer again." if Phone.wrong < Phone.WRONG else "Too many wrong codes. On the other computer, turn the sharing off and on for a new one."
+        left = Phone.WRONG - Phone.wrong
+        why = "That code is not right. %s left." % ("1 try is" if left == 1 else "%d tries are" % left) if left > 0 else "Too many wrong codes. On the other computer, turn the sharing off and on for a new one."
         self.answer(403, "text/html; charset=utf-8", read("enter.html").replace(b"{why}", why.encode()))
 
     def answer(self, code, kind="text/plain", body=b""):
@@ -389,16 +420,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # a phone that went away takes nothing: after this time its pictures stop. And little may wait on the way
         self.connection.settimeout(15)
         self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 18)
-        key = Phone.key
 
-        def shut():  # the sharing was turned off, or off and on
-            return self.remote() and Phone.key != key
+        def shut():  # the sharing was turned off, or this device was removed
+            return self.remote() and self.guest not in Phone.guests
         cameras = [Camera.use(*one) for one in wanted]
         sent = [0] * len(cameras)
         try:
             while all(c.works() for c in cameras) and not shut():
                 if self.remote():
-                    Phone.used = time.time()
+                    self.here()
                 with fresh:
                     fresh.wait_for(lambda: shut() or any(c.number != n for c, n in zip(cameras, sent)), 2)
                     new = [(i, c.number, c.display, c.picture) for i, c in enumerate(cameras) if c.number != sent[i]]
@@ -407,6 +437,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 for i, number, display, picture in new:
                     self.wfile.write(struct.pack(">II", display, len(picture)) + picture)
                     sent[i] = number
+            if shut():
+                self.wfile.write(struct.pack(">II", GONE, 0))  # the page says so, and does not ask again
         except OSError:
             pass  # the page was closed, or asks for other pictures
         # (a TV that stopped or started again ends the loop too: the page then asks for the pictures again)
@@ -422,6 +454,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if what == "phone" and rest in (["on"], ["off"]) and not self.remote() and self.ours() and not size:
             why = Phone.on() if rest == ["on"] else Phone.off()
             return self.answer(200, "application/json", json.dumps({**Phone.state(), "why": why}).encode())
+        if what == "phone" and rest[:1] == ["remove"] and len(rest) == 2 and not self.remote() and self.ours() and not size:
+            Phone.remove(rest[1])
+            return self.answer(200, "application/json", json.dumps(Phone.state()).encode())
         if what == "quit" and not rest and not self.remote() and self.ours() and not size:  # tvs view off
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return self.answer(200, "application/json", b"{}")
