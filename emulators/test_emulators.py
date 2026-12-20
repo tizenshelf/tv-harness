@@ -566,7 +566,30 @@ class Check(unittest.TestCase):
         self.assertEqual(check.blame(good)[0], "TV")
         line = check.line({"version": "4.0", "starts": [dict(good, home=True, first=1.0, dark=True)], "returns": [], "no_home": True})
         self.assertIn("1 starts: 1 good", line)
-        self.assertIn("returns not tested: this TV has no Home", line)
+        self.assertIn("returns not tested: Home does not take the screen on this TV", line)
+
+    def test_three_returns_without_home_end_the_returns(self):
+        kept, asked = (check.one, check.tv.shell, check.tv.close), []
+        def one(version, app, back, watch, folder):
+            asked.append(back)
+            return {"alive": True, "first": 1.0, "home": False, "who": "TV", "why": "Home did not take the screen"} if back else {"alive": True, "first": 1.0}
+        check.one, check.tv.shell, check.tv.close = one, lambda *a, **k: ("", 0), lambda *a: None
+        try:
+            result = check.check("6.0", "Abc.App", 5, 8, "/nonexistent")
+        finally:
+            check.one, check.tv.shell, check.tv.close = kept
+        self.assertEqual(asked.count(True), 3)
+        self.assertEqual((len(result["starts"]), result["returns"], result["no_home"]), (5, [], True))
+
+    def test_home_that_takes_the_keys_and_leaves_the_apps_picture_is_no_return(self):
+        kept = (check.still, check.in_front, check.subprocess.run)
+        pictures = iter([b"\x40" * 600, b"\x40" * 600, b"\x40" * 600, b"\xc0" * 600])
+        check.still, check.in_front, check.subprocess.run = lambda display: next(pictures), lambda version, pid: False, lambda *a, **k: None
+        try:
+            self.assertFalse(check.left("6.0", 77, 7))  # the picture after Home is the app's
+            self.assertTrue(check.left("9", 77, 7))  # Home covers it
+        finally:
+            check.still, check.in_front, check.subprocess.run = kept
 
 
 class Commands(unittest.TestCase):
