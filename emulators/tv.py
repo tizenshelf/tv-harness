@@ -445,7 +445,7 @@ def stop(version):
                 if time.time() > late:
                     raise Problem("Tizen %s did not stop" % version)
                 time.sleep(0.05)
-    for name in ("swap.img", "ready"):
+    for name in ("swap.img", "ready", "monitor.sock", "root.sock", "vm.lock"):
         if os.path.exists(os.path.join(folder(version), name)):
             os.remove(os.path.join(folder(version), name))
 
