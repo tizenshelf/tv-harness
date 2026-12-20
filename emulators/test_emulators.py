@@ -259,6 +259,15 @@ class Starts(unittest.TestCase):
                 self.assertEqual(self.boots, ["save", "cold"])
                 self.assertFalse(os.path.exists(self.save))
 
+    def test_a_start_copies_no_disk(self):
+        ran, here = [], self.folder.name
+        os.mkdir(here + "/skin")
+        with mock.patch.multiple(tv, folder=lambda version: here + "/tv", own_group=lambda: [], running=lambda: {}), mock.patch.object(tempfile, "tempdir", here), \
+                mock.patch.object(tv.subprocess, "run", lambda command, **_: ran.append(command[0])), mock.patch.object(tv.subprocess, "Popen"):
+            tv.launch("9", ("disk", "kernel", here + "/skin"), "auto", save=self.save)
+        self.assertEqual(ran, [])
+        self.assertIn("file=%s/disk.raw,format=raw,if=none,index=0,id=drive,snapshot=on\n" % self.save, tv.read(here + "/tv/vm.conf"))
+
     def test_a_tv_that_cannot_be_saved_boots(self):
         def keep(*_):
             raise images.Problem("the TV could not be saved")
