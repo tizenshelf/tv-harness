@@ -420,6 +420,10 @@ def wait_ready(path, run, seconds):
         raise Problem("the TV did not finish its start in %d seconds" % seconds)
 
 
+# Until Live TV is stopped it holds the video scaler, and the first video of an app can wait for it longer than a test waits.
+LIVE_TV_GONE = "/run/tvs.live-tv-gone"
+
+
 def settle(live_tv):
     """What a TV needs after each start, as one script."""
     # The clock (some images start in the past, and then no certificate is valid), the log and the name server.
@@ -443,7 +447,9 @@ def settle(live_tv):
         # time when an app plays a video: the TV then shows "Resource Allocation Failure". Home needs it while the
         # TV boots, so it goes when that is over.
         steps.append("(while [ \"$(systemctl is-system-running)\" = starting ]; do sleep 1; done; sleep 10; "
-                     "systemctl stop tvs_deamon; systemctl stop aaa_tvs_deamon) >/dev/null 2>&1 &")
+                     "systemctl stop tvs_deamon; systemctl stop aaa_tvs_deamon; touch %s) >/dev/null 2>&1 &" % LIVE_TV_GONE)
+    else:
+        steps.append("touch " + LIVE_TV_GONE)
     return "\n".join(steps)
 
 
@@ -460,6 +466,11 @@ def stop(version):
     for name in ("swap.img", "ready", "monitor.sock", "root.sock", "vm.lock"):
         if os.path.exists(os.path.join(folder(version), name)):
             os.remove(os.path.join(folder(version), name))
+
+
+def wait_for_video(version):
+    """Returns when a video can have the scaler: a start returns before Live TV is stopped, so that it is fast."""
+    shell(version, "i=0; while [ ! -e %s ] && [ $i -lt 300 ]; do sleep 0.2; i=$((i+1)); done" % LIVE_TV_GONE, 90)
 
 
 def shell(version, command, seconds=60):
