@@ -591,6 +591,14 @@ class Check(unittest.TestCase):
         finally:
             check.still, check.in_front, check.subprocess.run = kept
 
+    def test_home_that_comes_minutes_late_is_waited_for(self):
+        clock, pictures = [0], iter([b"\x40" * 600, b"\xc0" * 600])
+        with mock.patch.object(check, "still", lambda display: next(pictures)), mock.patch.object(check.subprocess, "run"), \
+                mock.patch.object(check, "in_front", lambda version, pid: clock[0] < 120), \
+                mock.patch.object(check.time, "time", lambda: clock[0]), mock.patch.object(check.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s)):
+            self.assertTrue(check.left("6.5", 77, 7))
+        self.assertLess(clock[0], 121)  # and not longer than it takes
+
     def test_a_film_that_the_tv_claims_and_does_not_play_is_told_apart(self):
         films = [{"film": "MP4 H.264", "says": True, "plays": True, "why": ""}, {"film": "adaptive AV1", "says": True, "plays": False, "why": "error 4"},
                  {"film": "adaptive VP9", "says": False, "plays": False, "why": "unsupported"}]
