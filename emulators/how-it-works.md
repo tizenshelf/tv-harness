@@ -33,7 +33,8 @@ or your processor change. You can delete a `saved-*` folder at any time.
 
 ## Memory
 
-A TV has 2 GB, and uses about 0.6 GB of it. The emulator keeps each page that the TV ever touched. When your
+A TV has 2 GB. Of your computer's memory, a TV that does nothing takes 0.8 to 1 GB up to Tizen 6.0 and about 1.5 GB on
+Tizen 9 and 10. The emulator keeps each page that the TV ever touched, so a TV grows when an app uses memory. When your
 computer has less than a third of its memory free, each TV gives back what it does not use, once a minute. With systemd,
 each TV also has a memory group of its own with a limit: when memory ends, a TV stops, and not your terminal.
 
