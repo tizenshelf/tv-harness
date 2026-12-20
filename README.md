@@ -1,14 +1,11 @@
 # tv-harness
 
-![The Settings screen of the TizenShelf store on a TV, rendered by the harness's Chromium at the TV's 1920x1080.](https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/hero.jpg)
-
 Build, test and measure apps for Samsung TVs on your computer, without a TV.
 
+![The TizenShelf store, a TV app, as the harness runs it: its Home screen at the TV's 1920x1080, with the focus on TizenTube. The picture is from the command `shot`.](https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/hero.jpg)
+
 [![CI](https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/ci.yml?branch=main&label=CI)](https://github.com/tizenshelf/tv-harness/actions/workflows/ci.yml)
-[![CodeQL](https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/codeql.yml?branch=main&label=CodeQL)](https://github.com/tizenshelf/tv-harness/actions/workflows/codeql.yml)
-[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/tizenshelf/tv-harness?label=OpenSSF%20Scorecard)](https://scorecard.dev/viewer/?uri=github.com/tizenshelf/tv-harness)
 [![Licence: MIT](https://img.shields.io/github/license/tizenshelf/tv-harness?label=licence)](LICENSE)
-[![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-informational)](https://www.conventionalcommits.org/en/v1.0.0/)
 
 ## Start
 
@@ -68,10 +65,10 @@ emulators/tvs install path/to/App.wgt 9
 Run only apps that you trust: an app has a TV's freedoms here, not a
 browser's. [What the harness trusts](SECURITY.md#what-the-harness-trusts).
 
-Parts of this project are written with AI tools. A maintainer decides what
-merges; tests and real TVs check it.
-
 ## Licence
 
 MIT ([LICENSE](LICENSE)). Not affiliated with Samsung. tv-harness builds on
 [Playwright](https://playwright.dev) and Chromium.
+
+Parts of this project are written with AI tools. A maintainer decides what
+merges; tests and real TVs check it.
