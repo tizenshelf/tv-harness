@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tvs: real Samsung TV systems on this computer, from Tizen 3.0 (2017) to Tizen 10 (2026)."""
-import argparse, concurrent.futures, json, os, re, subprocess, sys, tempfile, time
+import argparse, concurrent.futures, difflib, json, os, re, subprocess, sys, tempfile, time
 
 import check, devtools, images, keys, tv
 from images import HERE, HOME, YEARS, Problem
@@ -318,6 +318,12 @@ def main():
             (("--watch",), dict(type=float, default=8, help="seconds that the app must stay alive after its first picture (default 8)")),
             (("--folder",), dict(default="tvs-check", help="where pictures and logs go (default: tvs-check)")), (("--json",), dict(action="store_true", help="for a program")))
     command("get", get, "download versions now, to start them later without waiting", some, licence)
+    word = next(iter(sys.argv[1:]), "")
+    if word == "help":
+        sys.argv[1] = "--help"
+    elif word and not word.startswith("-") and word not in commands.choices:
+        near = ["list"] if word in ("status", "ls", "ps") else difflib.get_close_matches(word, commands.choices, 1)
+        raise Problem("there is no command %s\n       %s" % (word, "Did you mean: tvs %s" % near[0] if near else "The commands: tvs --help"))
     args = parser.parse_args()
     if not hasattr(args, "does"):
         status()
