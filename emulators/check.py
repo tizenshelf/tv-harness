@@ -5,9 +5,11 @@ import tv
 from images import HERE, Problem
 
 W, H, RATE = 320, 180, 20  # the pictures that are read: size, and how many a second
+HOME_S = 6  # how long Home may take to come after its key
 STILL_S = 1  # the TV's own picture stands still when it did not change for this long
 LONGEST_S = 30  # a start that shows nothing for this long has failed
 DUMPS = "ls /opt/usr/share/crash/dump /opt/share/crash/dump 2>/dev/null | grep _"
+DARK, LIGHT = bytes(value >= 16 for value in range(256)), bytes(value <= 235 for value in range(256))
 SIGNALS = {4: "SIGILL", 5: "SIGTRAP", 6: "SIGABRT", 7: "SIGBUS", 8: "SIGFPE", 11: "SIGSEGV"}
 
 
@@ -17,11 +19,16 @@ def same(a, b):
     return sum(map(abs, map(operator.sub, a, b))) < 6 * len(a)
 
 
+def dark(picture):
+    """Black, but for a mark of the TV's own, such as the sign for no sound: under 1 % of it is not."""
+    return picture.translate(DARK).count(1) * 100 < len(picture)
+
+
 def kind(picture, before):
     """black, white, tv (what the TV showed before the launch) or app (anything else)."""
-    if max(picture) < 16:
+    if dark(picture):
         return "black"
-    if min(picture) > 235:
+    if picture.translate(LIGHT).count(1) * 100 < len(picture):
         return "white"
     return "tv" if same(picture, before) else "app"
 
@@ -133,6 +140,20 @@ def in_front(version, pid):
     return "front" in said
 
 
+def left(version, display, pid):
+    """Presses Home until the app no longer has the keys. Home comes seconds late on some TVs, and loses a key on others:
+    each press gets HOME_S, and there are two."""
+    for _ in range(2):
+        subprocess.run([sys.executable, os.path.join(HERE, "keys.py"), str(display), "Home"], check=True)
+        late = time.time() + HOME_S
+        while time.time() < late:
+            if not in_front(version, pid):
+                still(display)
+                return True
+            time.sleep(0.3)
+    return False
+
+
 def one(version, app, back, watch, folder):
     """One start. back: the app runs, Home is pressed, and the app is opened again. Else the app is closed first, and the
     start is from Home: a TV that shows black after an app has ended gets the Home key."""
@@ -142,14 +163,11 @@ def one(version, app, back, watch, folder):
     try:
         if back:
             start["was"] = int(tv.shell(version, find)[0].strip() or 0)
-            for _ in range(2):  # Home comes late on some TVs, and a key that was lost is pressed again
-                if in_front(version, start["was"]):
-                    home(display)
-            start["home"] = not in_front(version, start["was"])
+            start["home"] = left(version, display, start["was"])
         else:
             tv.close(version, app)
-            if max(still(display)) < 16:
-                start["dark"] = max(home(display)) < 16
+            if dark(still(display)):
+                start["dark"] = dark(home(display))
         if start.get("home", True):
             dumps = tv.shell(version, "dlogutil -c >/dev/null 2>&1; echo %s > /dev/kmsg; %s" % (mark, DUMPS))[0].split()
             screen = Screen(display)
