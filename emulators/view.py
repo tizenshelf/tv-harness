@@ -65,8 +65,12 @@ def screen(display):
 
 
 class Camera:
-    """The pictures of one TV at one size and rate, taken while somebody looks."""
-    all, lock = {}, threading.Lock()
+    """The pictures of one TV at one size and rate, taken while somebody looks.
+
+    A screen that nobody uses is read RATES[0] times a second, whatever the rate: reading it costs the same when
+    nothing moves. A key or a change brings the full rate, until the screen was still for STILL seconds. The full rate
+    needs 0.15 s to come, so STILL is long: a person who uses the TV never waits for it."""
+    all, lock, STILL = {}, threading.Lock(), 30
 
     @classmethod
     def use(cls, display, width, rate):
@@ -77,11 +81,21 @@ class Camera:
             camera.users += 1
             return camera
 
+    @classmethod
+    def stir(cls, display):
+        """A key goes to this TV: its picture will change."""
+        with cls.lock:
+            for camera in cls.all.values():
+                if camera.display == display:
+                    camera.lively = time.time() + cls.STILL
+                    camera.pace()
+
     def leave(self):
         with self.lock:
             self.users -= 1
             if not self.users:
-                self.process.kill()
+                for process in filter(None, (self.process, self.next)):
+                    process.kill()
                 if self.all.get(self.key) is self:
                     del self.all[self.key]
 
@@ -91,27 +105,50 @@ class Camera:
 
     def __init__(self, display, width, rate):
         self.key, self.users, self.number, self.picture, self.display = (display, width, rate), 0, 0, None, display
-        self.screen = screen(display)
-        scale = [] if width == 1920 else ["-vf", "scale=%d:-2:flags=area" % width]
-        self.process = subprocess.Popen(["nice", "ffmpeg", "-loglevel", "quiet", "-fflags", "nobuffer", "-analyzeduration", "0", "-probesize", "32",
-                                         "-f", "x11grab", "-draw_mouse", "0", "-framerate", str(rate), "-video_size", "1920x1080",
-                                         "-i", ":%d+12,12" % display, *scale, "-fps_mode", "passthrough", "-c:v", "mjpeg", "-q:v", "3", "-threads", "1",
-                                         "-flags", "+bitexact", "-f", "mpjpeg", "-flush_packets", "1", "-"], stdout=subprocess.PIPE)
-        threading.Thread(target=self.read, daemon=True).start()
+        self.screen, self.next, self.lively, self.rate = screen(display), None, time.time() + self.STILL, rate
+        self.film("process", self.rate)
 
-    def read(self):
-        out = self.process.stdout
+    def film(self, name, rate):
+        scale = [] if self.key[1] == 1920 else ["-vf", "scale=%d:-2:flags=area" % self.key[1]]
+        process = subprocess.Popen(["nice", "ffmpeg", "-loglevel", "quiet", "-fflags", "nobuffer", "-analyzeduration", "0", "-probesize", "32",
+                                    "-f", "x11grab", "-draw_mouse", "0", "-framerate", str(rate), "-video_size", "1920x1080",
+                                    "-i", ":%d+12,12" % self.display, *scale, "-fps_mode", "passthrough", "-c:v", "mjpeg", "-q:v", "3", "-threads", "1",
+                                    "-flags", "+bitexact", "-f", "mpjpeg", "-flush_packets", "1", "-"], stdout=subprocess.PIPE)
+        setattr(self, name, process)
+        threading.Thread(target=self.read, args=(process,), daemon=True).start()
+
+    def pace(self):
+        """Starts the reader for the rate that the screen needs now. It takes over with its first picture."""
+        rate = self.key[2] if time.time() < self.lively else RATES[0]
+        if rate != self.rate and not self.next and self.users:
+            self.rate = rate
+            self.film("next", rate)
+
+    def read(self, process):
+        out = process.stdout
         while line := out.readline():
             if line.lower().startswith(b"content-length:"):
                 size = int(line.split(b":")[1])
                 while out.readline().strip():
                     pass
                 picture = out.read(size)
-                if picture != self.picture:
+                with self.lock:
+                    if process is self.next:
+                        self.process.kill()
+                        self.process, self.next = process, None
+                    elif process is not self.process:
+                        break
+                    moved = picture != self.picture
+                    if moved and self.picture is not None:
+                        self.lively = time.time() + self.STILL
+                    self.pace()
+                if moved:
                     with fresh:
                         self.picture, self.number = picture, self.number + 1
                         fresh.notify_all()
-        self.process.wait()
+        process.kill()
+        process.wait()
+        out.close()
 
 
 class Hand:
@@ -467,10 +504,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         on, version = tv["state"] == "on", tv["version"]
         done = None
         if what == "press" and len(rest) == 2 and rest[1] in KEYS and "display" in tv:
+            Camera.stir(tv["display"])
             done = Hand.do(tv["display"], "down " + rest[1])
         elif what == "release" and "display" in tv:
             done = Hand.do(tv["display"], "up")
         elif what == "click" and len(rest) == 3 and rest[1].isdigit() and rest[2].isdigit() and "display" in tv:
+            Camera.stir(tv["display"])
             done = Hand.do(tv["display"], "click %s %s" % (rest[1], rest[2])) and Hand.do(tv["display"], "up")
         elif what == "start" and tv["state"] == "off":
             done = True
