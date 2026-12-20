@@ -11,6 +11,7 @@
 import hmac, http.server, ipaddress, json, os, re, secrets, socket, struct, subprocess, sys, tempfile, threading, time, urllib.request, webbrowser
 
 import qr
+from tv import listing
 
 E = os.path.dirname(os.path.realpath(__file__))
 TVS = [sys.executable, os.path.join(E, "tvs")]
@@ -26,14 +27,14 @@ def read(name):
 
 
 class Roster:
-    """What "tvs list" says, looked up at most twice a second, and the starts and installs under way."""
+    """Every version and its state, looked up at most twice a second, and the starts and installs under way."""
     lock, at, tvs, notes = threading.Lock(), 0, [], {}
 
     @classmethod
     def now(cls):
         with cls.lock:
             if time.time() - cls.at > 0.5:
-                cls.tvs = json.loads(subprocess.run(TVS + ["list", "--json"], capture_output=True, text=True).stdout or "[]")
+                cls.tvs = listing()
                 cls.at = time.time()
             for tv in cls.tvs:
                 note = cls.notes.get(tv["version"])
