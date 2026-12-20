@@ -198,9 +198,9 @@ def accept_licence(given):
 class Lock:
     """One process at a time, on this name."""
 
-    def __init__(self, name):
-        os.makedirs(HOME, exist_ok=True)
-        self.path = os.path.join(HOME, "." + name + ".lock")
+    def __init__(self, name, folder=None):
+        os.makedirs(folder or HOME, exist_ok=True)
+        self.path = os.path.join(folder or HOME, "." + name + ".lock")
 
     def __enter__(self):
         self.file = open(self.path, "w")

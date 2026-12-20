@@ -166,6 +166,11 @@ def taken(port):
         return probe.connect_ex(("127.0.0.1", port)) == 0
 
 
+def ports():
+    """One start or stop at a time on this computer: the ports and the displays are the computer's, whatever TVS_HOME is."""
+    return images.Lock("tvs-ports-%d" % os.getuid(), tempfile.gettempdir())  # two users of one computer can still meet
+
+
 def boot_turn(say):
     """A booting TV takes 3 to 5 cores, a booted one less than 1: a quarter of the cores boot at once."""
     turns = max(1, (os.cpu_count() or 4) // 4)
@@ -238,7 +243,7 @@ def keep(version, files, save, say, graphics):
 
 
 def end(run):
-    with images.Lock("ports"):  # a port that becomes free while another TV starts would be taken by that one
+    with ports():  # a port that becomes free while another TV starts would be taken by that one
         run.terminate()
         run.wait()
 
@@ -300,7 +305,7 @@ def launch(version, files, graphics, held=False, save=None):
         file.write(CONFIG.format(skin=here + "/skin", tvs=TVS, version=version, memory=TV_MB, folder=here, program=images.PROGRAM, kernel=kernel, devices="" if held else DEVICES))
         if save:
             file.write("-incoming exec:cat<%s/state\n" % save)
-    with images.Lock("ports"):  # the emulator takes the first free port by itself, so one starts at a time
+    with ports():  # the emulator takes the first free port by itself, so one starts at a time
         slot = next((n for n in range(MOST) if not taken(26101 + 10 * n)), None)
         if slot is None:
             raise Problem("ten TVs run already, and the emulator has ports for ten. Stop one")
@@ -406,7 +411,7 @@ def settle(path, live_tv):
 def stop(version):
     tv = running().get(version)
     if tv:
-        with images.Lock("ports"):  # as end()
+        with ports():  # as end()
             os.kill(tv["parent"], signal.SIGTERM)  # run.sh ends the emulator and its display
             late = time.time() + 30
             while os.path.exists("/proc/%d" % tv["pid"]):

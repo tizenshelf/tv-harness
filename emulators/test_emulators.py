@@ -266,6 +266,16 @@ class Starts(unittest.TestCase):
         self.assertEqual(self.boots, ["cold"])
 
 
+class Ports(unittest.TestCase):
+    def test_two_homes_start_one_tv_at_a_time(self):
+        with tempfile.TemporaryDirectory() as here, mock.patch.object(tempfile, "tempdir", here):
+            with tv.ports():
+                other = subprocess.Popen([sys.executable, "-c", "import tv\nwith tv.ports(): pass"], cwd=HERE, env=dict(os.environ, TMPDIR=here, TVS_HOME=here + "/other"))
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    other.wait(1)
+            self.assertEqual(other.wait(10), 0)
+
+
 class Memory(unittest.TestCase):
     def give_back(self, free, sizes):
         sent, sizes = [], iter(sizes)
