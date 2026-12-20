@@ -276,6 +276,17 @@ class Ports(unittest.TestCase):
             self.assertEqual(other.wait(10), 0)
 
 
+class Network(unittest.TestCase):
+    def test_the_developer_ports_are_for_this_computer_only(self):
+        sent = []
+        with mock.patch.object(tv, "monitor", lambda link, command: sent.append(command) or "host forwarding rule removed" * command.startswith("hostfwd_remove")):
+            tv.only_here("monitor.sock", 26110)
+        self.assertEqual(sent, ["hostfwd_remove tcp::26111", "hostfwd_add tcp:127.0.0.1:26111-10.0.2.15:26101",
+                                "hostfwd_remove tcp::26112", "hostfwd_add tcp:127.0.0.1:26112-10.0.2.15:26102"])
+        with mock.patch.object(tv, "monitor", lambda link, command: "could not set up host forwarding rule"), self.assertRaises(images.Problem):
+            tv.only_here("monitor.sock", 26110)
+
+
 class Memory(unittest.TestCase):
     def give_back(self, free, sizes):
         sent, sizes = [], iter(sizes)
