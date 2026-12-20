@@ -177,12 +177,14 @@ def ident(text):
 
 
 def open_app(args):
+    failed = []
     for v in targets(args.version):
         if args.devtools:
             tv.open_with_devtools(v, ident(args.app))
-        else:
-            tv.shell(v, "wascmd -r " + ident(args.app))
-        print("Tizen %s: asked to open %s" % (v, args.app))
+        elif "launched" not in tv.shell(v, "wascmd -r " + ident(args.app))[0]:
+            failed.append(v)
+        print("Tizen %s: %s" % (v, "there is no app %s. tvs apps lists what is installed" % args.app if v in failed else "opened " + args.app))
+    sys.exit(1 if failed else 0)
 
 
 def close(args):
@@ -212,9 +214,12 @@ def evaluate(args):
 
 
 def remove(args):
+    failed = []
     for v in targets(args.version):
-        text, _ = tv.shell(v, "wascmd -u " + ident(args.package))
-        print("Tizen %s: %s" % (v, "removed" if "uninstall completed" in text else "not removed. tvs apps lists what is installed"))
+        if "uninstall completed" not in tv.shell(v, "wascmd -u " + ident(args.package))[0]:
+            failed.append(v)
+        print("Tizen %s: %s" % (v, "there is no package %s. tvs apps lists what is installed" % args.package if v in failed else "removed " + args.package))
+    sys.exit(1 if failed else 0)
 
 
 def key(args):
