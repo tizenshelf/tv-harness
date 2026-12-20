@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# view.py [port] [--open] [--phone | --phone-off]: the page behind "tvs view" (view.html): every running TV, live, all side by
+# view.py [port] [--open] [--off | --phone | --phone-off]: the page behind "tvs view" (view.html): every running TV, live, all side by
 # side or one large, with the keyboard as its remote. It starts and stops TVs and installs a .wgt that
 # is dropped on one. Open and close it at any time; a test does not notice it, but a key you press
 # reaches the TV that a test is using.
@@ -410,6 +410,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if what == "phone" and rest in (["on"], ["off"]) and not self.remote() and self.ours() and not size:
             why = Phone.on() if rest == ["on"] else Phone.off()
             return self.answer(200, "application/json", json.dumps({**Phone.state(), "why": why}).encode())
+        if what == "quit" and not rest and not self.remote() and self.ours() and not size:  # tvs view off
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return self.answer(200, "application/json", b"{}")
         tv = Roster.find(rest[0]) if self.ours() and rest else None
         if tv is None or size > LARGEST_APP or (size and what != "install"):
             self.close_connection = True
@@ -463,15 +466,17 @@ def show_phone(state):
 
 
 def main():
-    """view.py [port] [--open] [--phone | --phone-off]"""
+    """view.py [port] [--open] [--off | --phone | --phone-off]"""
     url, wants = "http://127.0.0.1:%d/" % PORT, sys.argv[2:]
+    if "--off" in wants:
+        return print("No view runs." if ask("quit", True) is None else "The view is closed. The TVs run on.")
     if "--phone-off" in wants:
         return print("No view runs, so it is closed." if ask("phone/off", True) is None else "Closed. Only this computer can open the view now.")
     running = ask("phone")
     if running is not None:
         if "--phone" in wants:
             return show_phone(ask("phone/on", True))
-        print("The view runs already: " + url)
+        print("The view runs already: %s\nClose it: tvs view off" % url)
         return "--open" in wants and webbrowser.open(url)
     try:
         server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
@@ -487,7 +492,8 @@ def main():
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        Phone.off()
+        pass
+    Phone.off()
 
 
 if __name__ == "__main__":

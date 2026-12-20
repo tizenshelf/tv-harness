@@ -415,6 +415,17 @@ class View(unittest.TestCase):
             self.assertLess(time.time() - began, 1)
             link.close()
 
+    def test_the_view_ends_when_this_computer_asks_and_not_when_a_phone_asks(self):
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), view.Handler)
+        self.addCleanup(server.server_close)
+        serving = threading.Thread(target=server.serve_forever, daemon=True)
+        serving.start()
+        there, key = self.phone()
+        self.assertEqual(self.ask(there, "/quit", "POST", Cookie="tvs=" + key)[0], 404)
+        self.assertEqual(self.ask(server.server_address, "/quit", "POST")[0], 200)
+        serving.join(5)
+        self.assertFalse(serving.is_alive())
+
     def test_it_is_closed_until_somebody_turns_it_on_and_after_it_is_turned_off(self):
         self.assertEqual(json.loads(self.ask(self.here, "/phone")[2])["on"], False)
         there, key = self.phone()
