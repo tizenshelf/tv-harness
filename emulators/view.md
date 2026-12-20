@@ -4,11 +4,17 @@ For a person who uses `tvs view`: the keys, and how to open the view on your pho
 
 ## Keys and the mouse
 
+- The bar has the ten versions. A dot shows that a version runs. Click a version to start it or to choose it.
 - **All** shows the TVs side by side. **One** shows one TV, large. `G` changes between them.
 - Click a TV to choose it. Your keyboard is then its remote: arrows, `Enter` is OK, `Esc` is Back, `H` is
-  Home, `Space` is Play, `+` and `-` are the volume. `A` sends your keys to every TV.
+  Home, `Space` is Play, `+` and `-` are the volume.
+- `A`, or **Keys to all TVs**, sends your keys to every TV.
+- `R`, or the button with the remote, shows a remote beside the TVs.
+- Below the chosen TV: **Install app**, **Picture** (saves the screen as a file) and **Stop**.
 - On a touch screen, swipe for an arrow key and tap for OK.
 - Drop a `.wgt` file on a TV to install it.
+
+A TV that downloads or starts says so in its place. A TV that did not start says why, with **Start again**.
 
 Only your computer can open the view, until you say otherwise.
 
