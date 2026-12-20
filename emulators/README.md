@@ -81,6 +81,7 @@ Tizen 9    20 starts: 19 good, first picture 1.4 s (1.1 to 2.0), black in 2 (up 
 - A return is tested only when the TV's window manager says that Home took the keys from the app, and the app's
   picture has gone from the screen (on Tizen 6.0 Home takes the keys and leaves the picture). A TV whose
   Home does not take the screen gets no returns: after three such returns the line says "returns not tested".
+  On Tizen 6.5 Home answers late, the first time after some minutes and then after about 20 seconds: returns take longer there.
 - A start fails when the app has no picture after 30 seconds, when its process ends in the 8 seconds after its
   first picture (`--watch`), or when a return gets another process. The line names who failed:
   - **app**: the process ended without a fault in the TV, or it ran and showed nothing.

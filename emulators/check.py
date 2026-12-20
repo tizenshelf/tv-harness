@@ -5,7 +5,8 @@ import tv
 from images import HERE, Problem
 
 W, H, RATE = 320, 180, 20  # the pictures that are read: size, and how many a second
-HOME_S = 6  # how long Home may take to come after its key
+HOME_S = 35  # Home's key is pressed again after this long: Tizen 7 loses a key now and then
+HOME_LONGEST_S = 300  # Home does not take the screen when it has not come after this long
 STILL_S = 1  # the TV's own picture stands still when it did not change for this long
 LONGEST_S = 30  # a start that shows nothing for this long has failed
 DUMPS = "ls /opt/usr/share/crash/dump /opt/share/crash/dump 2>/dev/null | grep _"
@@ -141,11 +142,11 @@ def in_front(version, pid):
 
 
 def left(version, display, pid):
-    """Presses Home until the app no longer has the keys and no longer fills the screen. Home comes seconds late on some
-    TVs, and loses a key on others: each press gets HOME_S, and there are two. On Tizen 6.0 Home takes the keys and
-    leaves the app's picture: a return to an app that was never out of sight shows nothing new, and is not one."""
-    app = still(display)
-    for _ in range(2):
+    """Presses Home until the app no longer has the keys and no longer fills the screen. On Tizen 6.5 Home answers nothing
+    for 30 seconds after it came, when an app covers it, and for longer after many starts. On Tizen 6.0 Home takes the keys
+    and leaves the app's picture: a return to an app that was never out of sight shows nothing new, and is not one."""
+    app, end = still(display), time.time() + HOME_LONGEST_S
+    while time.time() < end:
         subprocess.run([sys.executable, os.path.join(HERE, "keys.py"), str(display), "Home"], check=True)
         late = time.time() + HOME_S
         while time.time() < late:
