@@ -1,5 +1,5 @@
 """tvs check: starts an app again and again on a TV, looks at every picture, and names who failed: the app, the TV or this tool."""
-import operator, os, re, statistics, struct, subprocess, sys, threading, time, uuid, zlib
+import json, operator, os, re, statistics, struct, subprocess, sys, tempfile, threading, time, uuid, zipfile, zlib
 
 import tv
 from images import HERE, Problem
@@ -267,3 +267,96 @@ def line(result):
         parts.append(text)
         bad += ["    %s %d: %s: %s  %s" % (name[:-1], n + 1, run["who"], run["why"], run.get("folder", "")) for n, run in enumerate(runs) if "who" in run]
     return "\n".join(["Tizen %-4s %s" % (result["version"], " | ".join(parts))] + bad)
+
+
+FILMS = {  # the films of video.html, each 3 seconds of a moving test picture, and how ffmpeg makes it
+    "h264.mp4": ["-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-movflags", "faststart"],
+    "vp9.webm": ["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p"],
+    "h264-parts.mp4": ["-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-g", "30", "-movflags", "frag_keyframe+empty_moov+default_base_moof"],
+    "vp9-parts.webm": ["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-g", "30", "-dash", "1"],
+    "sound-parts.mp4": ["-f", "lavfi", "-i", "sine=duration=3", "-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-g", "30", "-c:a", "aac", "-movflags", "frag_keyframe+empty_moov+default_base_moof"],
+    "av1-parts.mp4": ["-c:v", "libsvtav1", "-pix_fmt", "yuv420p", "-g", "30", "-movflags", "frag_keyframe+empty_moov+default_base_moof"],
+}
+VIDEO_APP = "TvsVideo01.App"
+VIDEO_CONFIG = """<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://example.org/tvs-video" version="1.0.0" viewmodes="maximized">
+  <tizen:application id="%s" package="%s" required_version="2.3"/>
+  <content src="index.html"/>
+  <name>tvs video</name>
+  <tizen:profile name="tv-samsung"/>
+</widget>
+""" % (VIDEO_APP, VIDEO_APP.split(".")[0])
+
+
+def video_app(path):
+    """The app that plays the films: video.html, and the films made here with ffmpeg."""
+    with tempfile.TemporaryDirectory() as work, zipfile.ZipFile(path, "w") as app:
+        app.writestr("config.xml", VIDEO_CONFIG)
+        app.write(os.path.join(HERE, "video.html"), "index.html")
+        for name, how in FILMS.items():
+            made = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=30:duration=3", *how, os.path.join(work, name)], capture_output=True, text=True)
+            if made.returncode:
+                raise Problem("ffmpeg could not make %s: %s" % (name, made.stderr.strip()[-300:]))
+            app.write(os.path.join(work, name), name)
+
+
+def video(version):
+    """What the video app says on a TV where it is installed: per film, what the TV says it plays and what played."""
+    try:
+        tv.open_with_devtools(version, VIDEO_APP)
+        end = time.time() + 90
+        while time.time() < end:
+            rows = tv.evaluate(version, "JSON.stringify(window.result||null)")
+            if rows and rows != "null":
+                return {"version": version, "films": json.loads(rows)}
+            time.sleep(1)
+        return {"version": version, "tool": "the video app gave no result in 90 seconds"}
+    except (OSError, TimeoutError, Problem) as error:
+        return {"version": version, "tool": str(error)}
+    finally:
+        try:
+            tv.close(version, VIDEO_APP)
+        except (OSError, TimeoutError, Problem):
+            pass
+
+
+# Samsung's emulators from Tizen 5.5 say yes to AV1 and have no decoder for it. A website that asks first then sends AV1
+# and stays black. For a test of a website's video the page answers "no", as a TV without AV1 does.
+# An app may show the website in a frame of its own page: each window that the page may look into is told, and asked.
+WINDOWS = "var windows=[];(function add(w){try{w.document.body}catch(e){return}windows.push(w);for(var i=0;i<w.frames.length;i++)add(w.frames[i])})(window);"
+NO_AV1 = "(function(){" + WINDOWS + """windows.forEach(function(w){if(w.__tvsNoAv1)return;w.__tvsNoAv1=1;var av1=/av01/;
+if(w.MediaSource){var s=w.MediaSource.isTypeSupported.bind(w.MediaSource);w.MediaSource.isTypeSupported=function(t){return !av1.test(t)&&s(t)}}
+var p=w.HTMLMediaElement.prototype,c=p.canPlayType;p.canPlayType=function(t){return av1.test(t)?'':c.call(this,t)};
+var m=w.navigator.mediaCapabilities;if(m&&m.decodingInfo){var d=m.decodingInfo.bind(m);m.decodingInfo=function(q){
+return av1.test(JSON.stringify(q))?Promise.resolve({supported:false,smooth:false,powerEfficient:false}):d(q)}}})})()"""
+PLAYING = "(function(){" + WINDOWS + """var all=[],said='no video element';
+windows.forEach(function(w){all=all.concat([].slice.call(w.document.querySelectorAll('video')))});for(var i=0;i<all.length;i++){var v=all[i];
+if(v.currentTime>0.5&&v.videoWidth>0&&!v.paused)return JSON.stringify({plays:v.videoWidth+'x'+v.videoHeight});
+said='a video element with '+(v.error?'error '+v.error.code:v.currentSrc?'a source, not playing':'no source')}return JSON.stringify({why:said})})()"""
+
+
+def video_site(version, app, seconds):
+    """Opens a website's app with AV1 answered "no", and waits until one of its videos plays: a person, or tvs key, chooses it."""
+    try:
+        tv.open_with_devtools(version, app)
+        begun, said = time.time(), {}
+        while time.time() - begun < seconds:
+            # Asked again each second, so a page that loads anew can ask about AV1 before it is told no.
+            # DevTools can add a script to every new document, but only while one connection stays open.
+            tv.evaluate(version, NO_AV1)
+            said = json.loads(tv.evaluate(version, PLAYING))
+            if "plays" in said:
+                return {"version": version, "site": "a video plays (%s) %d s after the app opened" % (said["plays"], time.time() - begun)}
+            time.sleep(1)
+        return {"version": version, "site": "no video played in %d s (%s)" % (seconds, said.get("why", ""))}
+    except (OSError, TimeoutError, Problem, ValueError) as error:
+        return {"version": version, "tool": str(error)}
+
+
+def video_line(result):
+    if "site" in result:
+        return "Tizen %-4s %s" % (result["version"], result["site"])
+    if "tool" in result:
+        return "Tizen %-4s tool: %s" % (result["version"], result["tool"])
+    words = ["%s: %s" % (row["film"], "plays" if row["plays"] else ("says yes, does not play (%s)" if row["says"] else "refused (%s)") % row["why"]) for row in result["films"]]
+    return "Tizen %-4s %s" % (result["version"], " | ".join(words))

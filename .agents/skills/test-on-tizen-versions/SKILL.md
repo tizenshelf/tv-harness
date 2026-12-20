@@ -26,7 +26,10 @@ description: Use when an app must be tried on a real Tizen system (Tizen 3.0 to 
 8. A fault that comes only sometimes, or "does it start every time?": `emulators/tvs check <app.wgt or app id>
 <versions> --starts 20`. It prints one line for each TV, and names each failed start **app**, **TV** or **tool**
    with a folder of pictures and the TV's log. Fix what is named app; report what is named TV with its line.
-9. Stop the TVs that you started: `emulators/tvs stop <versions>`.
+9. A video that stays black: `emulators/tvs check --video <versions>` says for each TV which kinds of film play. A film
+   that the TV "says yes, does not play" (AV1 from Tizen 5.5, adaptive sound on 7) is a fault of Samsung's emulator, not of the app. For a website's
+   own video: `emulators/tvs check --video <app id> <version>` answers "no" to AV1 in the page, then choose a video.
+10. Stop the TVs that you started: `emulators/tvs stop <versions>`.
 
 An emulator shows about 30 pictures a second, so it says nothing about smoothness. Use the skill
 find-a-slow-screen for that.
