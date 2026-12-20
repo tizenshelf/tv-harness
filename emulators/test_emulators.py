@@ -550,6 +550,18 @@ class Check(unittest.TestCase):
         self.assertEqual(check.blame(dict(good, pid=None))[0], "TV")
         self.assertEqual(check.blame(dict(good, tool="the TV did not answer in 60 seconds"))[0], "tool")
 
+    def test_a_crash_is_read_after_the_mark_of_its_start_and_a_lost_mark_is_not_no_crash(self):
+        log = "[ 1.0] tvs-crash 1 11 old\n[ 2.0] tvs-mark-ab\n[ 3.0] tvs-crash 2 5 new\n"
+        self.assertEqual(check.crashes(check.since(log, "tvs-mark-ab")), [("SIGTRAP", 2, "new")])
+        self.assertIsNone(check.since("[ 9.0] the ring has gone on\n", "tvs-mark-ab"))
+
+    def test_a_return_without_home_is_never_good(self):
+        good = {"pid": 7, "was": 7, "alive": True, "first": None, "crashes": [], "dumps": [], "answer": "", "home": False}
+        self.assertEqual(check.blame(good)[0], "TV")
+        line = check.line({"version": "4.0", "starts": [dict(good, home=True, first=1.0, dark=True)], "returns": [], "no_home": True})
+        self.assertIn("1 starts: 1 good", line)
+        self.assertIn("returns not tested: this TV has no Home", line)
+
 
 class Commands(unittest.TestCase):
     def test_every_command_explains_itself(self):
