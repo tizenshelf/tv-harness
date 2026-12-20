@@ -24,10 +24,11 @@ Only your computer can open the view, until you say otherwise.
 
 - **Phone or tablet**: scan the QR code. **All** is a page of TVs: pinch for more or fewer of them, tap one to
   open it. There, swipe on the picture for an arrow key and tap it for OK. The button with the remote hides it.
-- **Another computer**: open the address that `tvs share` shows, and type the six digits. A code opens the view
-  once. The next device gets a new code.
+- **Another computer**: open the address that `tvs share` shows, and type the six digits. The address is the
+  computer's name in the network (such as `fedora.local:8790`) when the network knows it, and its numbers below
+  it. A code opens the view once. The next device gets a new code.
 
-**Share** in the view shows who is connected. **Remove** takes one device out: its picture stops at once, and
+**Share** in the view opens a panel under it (a click beside it or `Esc` closes it). It shows who is connected. **Remove** takes one device out: its picture stops at once, and
 the QR code and the digits change. **Copy link** gives the link of the QR code, to send to your other device.
 
 Who has the code or the link can control the TVs and install apps on them. Use it only in a network that you

@@ -434,6 +434,17 @@ class View(unittest.TestCase):
         serving.join(5)
         self.assertFalse(serving.is_alive())
 
+    def test_another_computer_opens_it_by_this_computers_name(self):
+        look_up = socket.getaddrinfo
+        names = lambda name, *more: [(0, 0, 0, "", ("127.0.0.2", 0))] if name == "box.local" else look_up(name, *more)
+        with mock.patch.object(view.socket, "gethostname", lambda: "Box.home"), mock.patch.object(view.socket, "getaddrinfo", names):
+            there, key = self.phone()
+        state = json.loads(self.ask(self.here, "/phone")[2])
+        self.assertEqual((state["at"], state["numbers"]), ("box.local:%d" % there[1], "127.0.0.2:%d" % there[1]))
+        cookie = self.guest(there, key)
+        self.assertEqual(self.ask(there, "/list", Cookie=cookie, Host=state["at"])[0], 200)
+        self.assertEqual(self.ask(there, "/list", Cookie=cookie, Host="other.local:%d" % there[1])[0], 403)
+
     def test_it_is_closed_until_somebody_turns_it_on_and_after_it_is_turned_off(self):
         self.assertEqual(json.loads(self.ask(self.here, "/phone")[2])["on"], False)
         there, key = self.phone()
