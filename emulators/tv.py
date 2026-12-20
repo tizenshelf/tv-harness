@@ -175,6 +175,9 @@ def taken(port):
         return probe.connect_ex(("127.0.0.1", port)) == 0
 
 
+no_more = threading.Event()  # Ctrl-C: no TV starts after it
+
+
 def ports():
     """One start or stop at a time on this computer: the ports and the displays are the computer's, whatever TVS_HOME is."""
     return images.Lock("tvs-ports-%d" % os.getuid(), tempfile.gettempdir())  # two users of one computer can still meet
@@ -321,6 +324,8 @@ def launch(version, files, graphics, held=False, save=None):
         if save:
             file.write("-incoming exec:cat<%s/state\n" % save)
     with ports():  # the emulator takes the first free port by itself, so one starts at a time
+        if no_more.is_set():
+            raise Problem("the start was ended")
         slot = next((n for n in range(MOST) if not taken(26101 + 10 * n)), None)
         if slot is None:
             raise Problem("ten TVs run already, and the emulator has ports for ten. Stop one")
