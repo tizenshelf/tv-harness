@@ -69,12 +69,14 @@ MODEL = "[ ! -e /etc/prd_info.ini ] || chsmack -a _ /etc/prd_info.ini"
 # Run in a TV that came back from disk: its clock, other random numbers than the last time, Samsung's devices, which it
 # now sees for the first time, and the window manager. Tizen 3.0 draws only on the card that the firmware switched on
 # (boot_vga), and no firmware has seen this one. The loaders, from which each app starts, and the media server looked for
-# the screen when there was none: when the window manager is up they are ended, and the TV starts new ones.
+# the screen when there was none: when the window manager is up they are ended, and the TV starts new ones. What a TV
+# needs after each start (settle) runs beside the window manager, which takes a second.
 GO = """date -s @%d >/dev/null; echo %s > /dev/urandom; echo 1 > /sys/bus/pci/rescan
 echo 1 > /run/tvs.vga; mount --bind /run/tvs.vga /sys/bus/pci/devices/0000:00:06.0/boot_vga
 """ + MODEL + """
-touch /run/tvs.go; for n in $(seq 300); do [ ! -e /run/.wm_ready ] || break; sleep 0.1; done; [ -e /run/.wm_ready ] || exit 1
-kill -9 $(pidof wrt-loader launchpad-loader volt-loader dotnet-loader dotnet-launcher muse-server) 2>/dev/null; exit 0"""
+(%s) & settled=$!
+touch /run/tvs.go; for n in $(seq 600); do [ ! -e /run/.wm_ready ] || break; sleep 0.05; done; [ -e /run/.wm_ready ] || exit 1
+kill -9 $(pidof wrt-loader launchpad-loader volt-loader dotnet-loader dotnet-launcher muse-server) 2>/dev/null; wait $settled; exit 0"""
 
 
 # The images list DRM systems (Widevine, PlayReady, on some versions ClearKey) whose library is missing or an empty one:
@@ -357,33 +359,35 @@ def boot(version, files, say, graphics, live_tv, save=None):
         run = launch(version, files, graphics, save=save)
         try:
             if save:
-                wake(root, run)
+                wake(root, run, live_tv)
             elif run.poll() is None:
                 wait_ready(root, run, 240)
+                rootsh.run(root, settle(live_tv), 60)
         except BaseException:
             end(run)
             raise
         if run.poll() is not None:
             return False
-        settle(root, live_tv)
         with open(folder(version) + "/ready", "w") as file:
             file.write(str(running()[version]["pid"]))
         return True
 
 
-def wake(path, run):
+def wake(path, run, live_tv):
     """Waits until a TV is back from disk, gives it its devices and lets it go on."""
     end = time.time() + 30
     while run.poll() is None:
         try:
-            rootsh.run(path, "true", 0.3)  # what is sent before the save is loaded is lost, so each try is short
-            if rootsh.run(path, GO % (time.time(), secrets.token_hex(64)), 40)[1]:
-                raise Problem("the window manager did not start")
-            return
-        except (OSError, TimeoutError):
-            if time.time() > end:
-                raise
-            time.sleep(0.05)
+            # what is sent before the save is loaded is lost: QEMU says when the TV runs
+            if "running" in monitor(os.path.dirname(path) + "/monitor.sock", "info status"):
+                if rootsh.run(path, GO % (time.time(), secrets.token_hex(64), settle(live_tv)), 40)[1]:
+                    raise Problem("the window manager did not start")
+                return
+        except OSError:
+            pass
+        if time.time() > end:
+            raise TimeoutError("the save did not load")
+        time.sleep(0.02)
 
 
 def wait_ready(path, run, seconds):
@@ -410,29 +414,31 @@ def wait_ready(path, run, seconds):
         raise Problem("the TV did not finish its start in %d seconds" % seconds)
 
 
-def settle(path, live_tv):
-    """The clock (some images start in the past, and then no certificate is valid), the log and the name server."""
-    rootsh.run(path, "date -s @%d >/dev/null; L=/opt/usr/home/owner/share/boot.log; nohup dlogutil -v time -f $L -r 16384 -n 2 >/dev/null 2>&1 & "
-                     'grep -q "^nameserver [0-9]" /etc/resolv.conf || echo nameserver 10.0.2.3 > /etc/resolv.conf' % time.time(), 20)
+def settle(live_tv):
+    """What a TV needs after each start, as one script."""
+    # The clock (some images start in the past, and then no certificate is valid), the log and the name server.
+    steps = ["date -s @%d >/dev/null; L=/opt/usr/home/owner/share/boot.log; nohup dlogutil -v time -f $L -r 16384 -n 2 >/dev/null 2>&1 & "
+             'grep -q "^nameserver [0-9]" /etc/resolv.conf || echo nameserver 10.0.2.3 > /etc/resolv.conf' % time.time()]
     # The program that sets the picture and the sound (avocd) waits for sound card 0, and the emulator's is card 2. On Tizen
     # 3.0 and 4.0 the video player waits for that program, and no video plays.
-    rootsh.run(path, "[ -e /dev/snd/controlC0 ] || ln -s controlC2 /dev/snd/controlC0", 20)
+    steps.append("[ -e /dev/snd/controlC0 ] || ln -s controlC2 /dev/snd/controlC0")
     # The emulator gives these old kernels nothing to make random numbers from, and they let a reader of /dev/random wait
     # for it: an app then hung in its start.
-    rootsh.run(path, "ln -f /dev/urandom /dev/random", 20)
-    rootsh.run(path, MODEL + "; " + NO_DRM, 20)
+    steps.append("ln -f /dev/urandom /dev/random")
+    steps.append(MODEL + "; " + NO_DRM)
     # sdbd tells the emulator every second that it is there, and each of these packets leaves a thread in the emulator. After
     # some hours with ten TVs this computer had no threads left, and TVs crashed.
     rule = "OUTPUT -d 10.0.2.2 -p udp --dport 26100:26299 -j DROP"
     # (Tizen 3.0 loads the rules of its own firewall later, and only these stay)
-    rootsh.run(path, "iptables -C %s 2>/dev/null || iptables -I %s; F=/etc/nether/nether.rules; "
-                     "[ ! -e $F ] || grep -q 26100:26299 $F || sed -i '/^\\*filter/,/^COMMIT/s/^COMMIT/-I %s\\n&/' $F" % (rule, rule, rule), 20)
+    steps.append("iptables -C %s 2>/dev/null || iptables -I %s; F=/etc/nether/nether.rules; "
+                 "[ ! -e $F ] || grep -q 26100:26299 $F || sed -i '/^\\*filter/,/^COMMIT/s/^COMMIT/-I %s\\n&/' $F" % (rule, rule, rule))
     if not live_tv:
         # Live TV only shows a test picture here, uses the processor, and does not give up the video scaler in
         # time when an app plays a video: the TV then shows "Resource Allocation Failure". Home needs it while the
         # TV boots, so it goes when that is over.
-        rootsh.run(path, "(while [ \"$(systemctl is-system-running)\" = starting ]; do sleep 1; done; sleep 10; "
-                         "systemctl stop tvs_deamon; systemctl stop aaa_tvs_deamon) >/dev/null 2>&1 &", 20)
+        steps.append("(while [ \"$(systemctl is-system-running)\" = starting ]; do sleep 1; done; sleep 10; "
+                     "systemctl stop tvs_deamon; systemctl stop aaa_tvs_deamon) >/dev/null 2>&1 &")
+    return "\n".join(steps)
 
 
 def stop(version):

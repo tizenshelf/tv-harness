@@ -268,6 +268,15 @@ class Starts(unittest.TestCase):
         self.assertEqual(ran, [])
         self.assertIn("file=%s/disk.raw,format=raw,if=none,index=0,id=drive,snapshot=on\n" % self.save, tv.read(here + "/tv/vm.conf"))
 
+    def test_a_tv_from_a_save_is_asked_once_and_only_when_it_runs(self):
+        states, asked = iter(["VM status: paused (inmigrate)", "VM status: paused (inmigrate)", "VM status: running"]), []
+        with mock.patch.object(tv, "monitor", lambda link, command: next(states)), mock.patch.object(tv.time, "sleep"), \
+                mock.patch.object(tv.rootsh, "run", lambda path, command, seconds: asked.append(command) or ("", 0)):
+            tv.wake("root.sock", mock.Mock(poll=lambda: None), False)
+        self.assertEqual(len(asked), 1)
+        for part in ("touch /run/tvs.go", "26100:26299", "wait $settled"):
+            self.assertIn(part, asked[0])
+
     def test_a_tv_that_cannot_be_saved_boots(self):
         def keep(*_):
             raise images.Problem("the TV could not be saved")
