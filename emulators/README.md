@@ -75,7 +75,8 @@ Tizen 9    20 starts: 19 good, first picture 1.4 s (1.1 to 2.0), black in 2 (up 
 
 - **first picture**: the time from the launch to the first picture that is not the TV's own, not black and not white.
   The TV's own fade to the app counts as the app.
-- **black**, **white**: in how many starts the whole screen was black or white after the TV's own picture went, and
+- **black**, **white**: in how many starts the screen was black or white (but for a small mark of the TV, such as the
+  sign for no sound) after the TV's own picture went, and
   for how long. Compare with an app that only shows a colour: some TVs show black between Home and each app.
 - A return is tested only when the TV's window manager says that Home took the keys from the app. A TV without a
   Home (Tizen 3.0 and 4.0 here) gets no returns: the line says "returns not tested".

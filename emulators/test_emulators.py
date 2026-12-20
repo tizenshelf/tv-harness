@@ -536,6 +536,12 @@ class Check(unittest.TestCase):
         self.assertEqual(check.read(seen, "black"), {"first": 1.25, "black": [0, 0.5], "white": [0.25, 0]})
         self.assertEqual(check.read([(0.05, "tv"), (1, "black"), (1.5, "tv"), (30, "end")], "tv"), {"first": None, "black": [0.5, 0], "white": [0, 0]})
 
+    def test_a_black_screen_with_the_tvs_sign_for_no_sound_is_black(self):
+        black, sign = bytes(check.W * check.H * 3), b"\xff" * 600
+        self.assertEqual(check.kind(sign + black[600:], black), "black")
+        self.assertEqual(check.kind(b"\x40" * len(black), black), "app")
+        self.assertEqual(check.kind(b"\xff" * len(black), black), "white")
+
     def test_a_failed_start_is_named_from_what_the_tv_says(self):
         log = "[ 1.0] yagl: 10 closed\n[ 1.1] tvs-crash 4260 4 Chrome_InProcRe\n"
         self.assertEqual(check.crashes(log), [("SIGILL", 4260, "Chrome_InProcRe")])
