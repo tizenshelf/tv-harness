@@ -76,7 +76,7 @@ def side_by_side(names, work):
                     print("Tizen %-4s %s" % (v, text), flush=True)
         if not alive:
             return [v for v, job in jobs.items() if job.exception()]
-        time.sleep(0.2)
+        concurrent.futures.wait(jobs.values(), 0.2)  # at once when the last one is done
 
 
 def get(args):
