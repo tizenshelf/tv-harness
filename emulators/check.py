@@ -141,15 +141,16 @@ def in_front(version, pid):
 
 
 def left(version, display, pid):
-    """Presses Home until the app no longer has the keys. Home comes seconds late on some TVs, and loses a key on others:
-    each press gets HOME_S, and there are two."""
+    """Presses Home until the app no longer has the keys and no longer fills the screen. Home comes seconds late on some
+    TVs, and loses a key on others: each press gets HOME_S, and there are two. On Tizen 6.0 Home takes the keys and
+    leaves the app's picture: a return to an app that was never out of sight shows nothing new, and is not one."""
+    app = still(display)
     for _ in range(2):
         subprocess.run([sys.executable, os.path.join(HERE, "keys.py"), str(display), "Home"], check=True)
         late = time.time() + HOME_S
         while time.time() < late:
             if not in_front(version, pid):
-                still(display)
-                return True
+                return not same(still(display), app)
             time.sleep(0.3)
     return False
 
@@ -236,6 +237,9 @@ def check(version, app, count, watch, folder):
             except (OSError, TimeoutError):
                 pass  # the start itself says that the TV does not answer
             result[name].append(one(version, app, back, seconds, os.path.join(folder, "tizen-%s-%s-%02d" % (version, name[:-1], n + 1))))
+            if back and n == 2 and not any(run.get("home", True) for run in result[name]):
+                result["returns"], result["no_home"] = [], True  # Home never took the screen: not 20 presses to say it again
+                break
     try:
         tv.shell(version, UNWATCH)
         tv.close(version, app)
@@ -250,7 +254,7 @@ def line(result):
     for name in ("starts", "returns"):
         runs = result[name]
         if not runs:
-            parts += ["returns not tested: this TV has no Home"] if name == "returns" and result.get("no_home") else []
+            parts += ["returns not tested: Home does not take the screen on this TV"] if name == "returns" and result.get("no_home") else []
             continue
         times = [run["first"] for run in runs if run["first"] is not None and "who" not in run]
         text = "%d %s: %d good" % (len(runs), name, sum("who" not in run for run in runs))
