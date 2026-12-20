@@ -296,6 +296,13 @@ class Network(unittest.TestCase):
             tv.only_here("monitor.sock", 26110)
 
 
+class List(unittest.TestCase):
+    def test_the_view_reads_the_list_itself_and_starts_no_program_for_it(self):
+        with mock.patch.object(view, "listing", lambda: [{"version": "9", "state": "off"}]), mock.patch.object(view.Roster, "at", 0), \
+                mock.patch.object(view.subprocess, "run", side_effect=AssertionError("a program was started")):
+            self.assertEqual(view.Roster.now(), [{"version": "9", "state": "off", "note": ""}])
+
+
 class Memory(unittest.TestCase):
     def give_back(self, free, sizes):
         sent, sizes = [], iter(sizes)
