@@ -57,8 +57,8 @@ To use `tvs` from every folder: `ln -s "$PWD/tvs" ~/.local/bin/tvs`.
 
 ## The view
 
-`tvs view` shows the TVs side by side in the browser. Click a TV: your keyboard is then its remote. Drop a
-`.wgt` file on a TV to install it. [The view](view.md) has the keys.
+`tvs view` shows the TVs side by side in the browser. Click a version in the bar to start it. Click a TV:
+your keyboard is then its remote. Drop a `.wgt` file on a TV to install it. [The view](view.md) has the keys.
 
 ## Where to go next
 

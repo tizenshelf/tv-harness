@@ -263,8 +263,10 @@ def background(version, text, done, *command, after=None):
         if job.wait() == 0:
             Roster.note(version, done, 4)
         else:
-            why = next((line for line in said if "error" in line.lower() or "fail" in line.lower()), said[-1] if said else "no reason given")
-            Roster.note(version, "Failed: " + re.sub(r"^Tizen \S+\s+(failed: )?|^error: ", "", why)[:200], 30)
+            first = next((i for i, line in enumerate(said) if "error" in line.lower() or "fail" in line.lower()), len(said) - 1)
+            why = ". ".join(said[max(first, 0):first + 2]) or "no reason given"  # the line after an error says what to do
+            # a start that failed stays in the page until the person starts it again
+            Roster.note(version, "Failed: " + re.sub(r"^Tizen \S+\s+(failed: )?|^error: ", "", why)[:300], 600 if command[0] == "start" else 30)
         Roster.at = 0
         if after:
             after()
@@ -327,6 +329,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def answer(self, code, kind="text/plain", body=b""):
         self.send_response(code)
+        self.answer_body(kind, body)
+
+    def answer_body(self, kind, body):
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -354,6 +359,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.answer(200, "application/json", json.dumps({"tvs": Roster.now(), "phone": None if self.remote() else Phone.state()["on"]}).encode())
         if what == "feed":
             return self.feed(query)
+        tv = Roster.find(what[8:]) if what.startswith("picture/") else None
+        if tv and tv["state"] != "off" and "display" in tv:
+            picture = subprocess.run(["ffmpeg", "-loglevel", "quiet", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "1920x1080", "-i", ":%d+12,12" % tv["display"],
+                                      "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"], capture_output=True).stdout
+            self.send_response(200)
+            self.send_header("Content-Disposition", 'attachment; filename="tizen-%s-%s.png"' % (tv["version"], time.strftime("%H%M%S")))
+            return self.answer_body("image/png", picture)
         self.answer(404)
 
     def feed(self, query):
