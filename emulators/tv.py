@@ -221,7 +221,8 @@ def start(version, say, graphics="auto", live_tv=False):
 
 def saved(version, disk):
     """Where the save of a version is. The name changes with all that a save depends on: the disk, the machine, the processor."""
-    mark = hashlib.sha1((disk + CONFIG + QUIET + read(os.path.join(HERE, "run.sh"))).encode())
+    # the name of the disk holds the mark of its contents; its folder is not in it, so a home that was moved keeps its saves
+    mark = hashlib.sha1((os.path.basename(disk) + CONFIG + QUIET + read(os.path.join(HERE, "run.sh"))).encode())
     mark.update("".join(sorted(set(re.findall(r"^(?:model name|flags)\s*:.*$", read("/proc/cpuinfo"), re.M)))).encode())
     mark.update(read("/sys/devices/system/clocksource/clocksource0/current_clocksource").encode())
     return os.path.join(HOME, "images", version, "saved-" + mark.hexdigest()[:10])

@@ -277,6 +277,10 @@ class Starts(unittest.TestCase):
         for part in ("touch /run/tvs.go", "26100:26299", "wait $settled"):
             self.assertIn(part, asked[0])
 
+    def test_a_home_that_was_moved_keeps_its_saves(self):
+        self.assertEqual(os.path.basename(tv.saved("9", "/one/images/9/disk-1.raw")), os.path.basename(tv.saved("9", "/two/images/9/disk-1.raw")))
+        self.assertNotEqual(tv.saved("9", "/one/images/9/disk-1.raw"), tv.saved("9", "/one/images/9/disk-2.raw"))
+
     def test_a_tv_that_cannot_be_saved_boots(self):
         def keep(*_):
             raise images.Problem("the TV could not be saved")
