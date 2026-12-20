@@ -523,7 +523,7 @@ def install(app, names, replace=False, launch=True):
             def one(version):
                 file = "/home/owner/share/tmp/sdk_tools/tmp/%s.wgt" % package
                 # some images come without this folder, and Samsung's own sdb writes into it as another user
-                put = "mkdir -p ${F%%/*}; chmod 777 ${F%%/*} ${F%%/*/*} ${F%%/*/*/*}; curl -sfo $F %s && wascmd -i %s -p $F 2>&1; rm -f $F" % (url, package)
+                put = "mkdir -p ${F%%/*}; chmod 777 ${F%%/*} ${F%%/*/*} ${F%%/*/*/*}; curl -sSfo $F %s 2>&1 && wascmd -i %s -p $F 2>&1; rm -f $F" % (url, package)
                 try:
                     text, _ = shell(version, "F=%s; %s" % (file, put), 180)
                     if replace and re.search(r"author certificate not match|118\s*,\s*-11", text, re.I):
@@ -535,7 +535,9 @@ def install(app, names, replace=False, launch=True):
                     elif re.search(r"author certificate not match|118\s*,\s*-11", text, re.I):
                         results[version] = "an app with this id from another author is installed. Add --replace to remove it and its data"
                     else:
-                        results[version] = next((line for line in text.splitlines() if re.search("fail|error", line, re.I)), "the TV gave no result")
+                        results[version] = next((line for line in text.splitlines() if re.search("fail|error", line, re.I)),
+                                                "the TV's installer ended without a result. Its last line: " + text.strip().splitlines()[-1][:200]
+                                                if text.strip() else "the TV gave no result")
                 except (OSError, TimeoutError) as error:
                     results[version] = str(error)
             threads = [threading.Thread(target=one, args=(version,)) for version in names]
