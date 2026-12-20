@@ -98,7 +98,20 @@ def start(args):
     if not all(images.have(v) for v in wanted):
         images.accept_licence(args.accept_licence)
     graphics = os.environ.get("TVS_GRAPHICS", "auto")
-    if side_by_side(wanted, lambda v, say: tv.start(v, say, graphics, args.live_tv)):
+    try:
+        failed = side_by_side(wanted, lambda v, say: tv.start(v, say, graphics, args.live_tv))
+    except KeyboardInterrupt:
+        tv.no_more.set()
+        with tv.ports():  # a TV that was on its way to the emulator is there now
+            pass
+        ended = [v for v, t in tv.running().items() if v in wanted and not t["ready"]]
+        for v in ended:
+            tv.stop(v)
+        ready = [v for v in wanted if v in tv.running()]
+        said = [ended and "Ended the start of Tizen %s." % ", ".join(ended), ready and "Tizen %s runs. Stop it: tvs stop %s" % (", ".join(ready), " ".join(ready))]
+        print("\n" + (" ".join(filter(None, said)) or "No TV was started."), file=sys.stderr)
+        os._exit(130)
+    if failed:
         sys.exit(1)
     print("See and control them: tvs view")
 
@@ -347,5 +360,4 @@ if __name__ == "__main__":
         print(paint("31", "error: ") + str(error), file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:
-        print("\nA TV that was starting goes on. Stop it: tvs stop all", file=sys.stderr)
         os._exit(130)
