@@ -550,10 +550,10 @@ def close(version, app):
     # The TV takes an app off its list before the process has ended, and an app opened in between does not start. So wait for
     # the process, and end it when it does not listen (Tizen 3.0). [A]bc finds Abc, and not the command that looks for it.
     find = "grep -ls 'bin/[%s]%s' /proc/[0-9]*/cmdline" % (app[0], app[1:])
-    said, code = shell(version, """wascmd -t {0} >/dev/null 2>&1; app_launcher -k {0} >/dev/null 2>&1
+    said, code = shell(version, """wascmd -t {0} 2>&1 | grep -q 'terminate app failed' && exit 2; app_launcher -k {0} >/dev/null 2>&1
 for i in $(seq 50); do P=$({1}) || exit 0; [ $i -lt 15 ] || for p in $P; do p=${{p#/proc/}}; kill -9 ${{p%/*}}; done; sleep 0.2; done; exit 1""".format(app, find))
     if code:
-        raise Problem("%s did not close on Tizen %s" % (app, version))
+        raise Problem("there is no app %s on Tizen %s\n       tvs apps lists what is installed" % (app, version) if code == 2 else "%s did not close on Tizen %s" % (app, version))
 
 
 def open_with_devtools(version, app):
