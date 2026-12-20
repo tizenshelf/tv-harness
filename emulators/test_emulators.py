@@ -704,6 +704,9 @@ class Commands(unittest.TestCase):
             self.assertEqual(run(command, "--help").returncode, 0, command)
         wrong = run("start", "11")
         self.assertEqual((wrong.returncode, "there is no Tizen 11" in wrong.stderr), (1, True))
+        wrong = run("strat", "9")
+        self.assertEqual((wrong.returncode, "Did you mean: tvs start" in wrong.stderr), (1, True))
+        self.assertEqual(run("help").returncode, 0)
 
     def test_the_scripts_have_no_syntax_error(self):
         for name in ("run.sh", "display.sh", "patch-image.sh", "guest-agent.sh"):
