@@ -319,7 +319,22 @@ def launch(version, files, graphics, held=False, save=None):
                 run.wait()
                 raise Problem("the emulator did not open its port")
             time.sleep(0.05)
+        if run.poll() is None:
+            try:
+                only_here(here + "/monitor.sock", 26100 + 10 * slot)
+            except Problem:
+                run.terminate()
+                run.wait()
+                raise
     return run
+
+
+def only_here(link, first):
+    """Samsung's emulator opens the TV's developer port, and the one after it, to the whole network. QEMU opens them again for this computer only."""
+    for n in (1, 2):
+        said = monitor(link, "hostfwd_remove tcp::%d" % (first + n)) + monitor(link, "hostfwd_add tcp:127.0.0.1:%d-10.0.2.15:%d" % (first + n, 26100 + n))
+        if "removed" not in said or "could not" in said:
+            raise Problem("the TV's developer port did not close to the network")
 
 
 def boot(version, files, say, graphics, live_tv, save=None):

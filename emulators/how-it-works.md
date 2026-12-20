@@ -16,8 +16,10 @@ For a person who wants to know what `tvs` does to Samsung's images and to the co
   ended at each start without it.
 - The images and the emulator are Samsung's. They come from Samsung's servers, under Samsung's licence, and
   you may not give them to other people. Nothing of them is in this repository.
-- Samsung's emulator opens the TV's developer port (26101 to 26191) on all network cards. Do not run it in a
-  network that you do not trust, or close these ports in the firewall.
+- Samsung's emulator opens three ports for each TV on all network cards. `tvs` opens the first two again for this
+  computer only: the developer port (26101, 26111, and so on), which installs apps, and the one after it. The third, the
+  emulator's control port (26103, 26113, and so on), stays open to the network. Do not run a TV in a network that
+  you do not trust, or close these ports in the firewall.
 - Everything is in `~/.local/share/tv-harness/emulators`. `TVS_HOME` names another folder. Delete a folder in
   `images` to remove a version.
 
