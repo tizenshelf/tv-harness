@@ -120,6 +120,13 @@ def running():
     return found
 
 
+def listing():
+    """Every version and its state, for a program (tvs list --json, the view)."""
+    up = running()
+    return [dict(up.get(v, {}), version=v, year=year, downloaded=images.have(v), state="off" if v not in up else "on" if up[v]["ready"] else "starting")
+            for v, year in images.YEARS.items()]
+
+
 def check_computer(count):
     """Says what is missing before anything is downloaded."""
     missing = [p for p in ("ffmpeg", "debugfs", "openssl", "mkswap", "Xvfb") if not shutil.which(p, path=os.environ["PATH"] + ":/usr/sbin:/sbin")]

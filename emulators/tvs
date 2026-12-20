@@ -118,8 +118,7 @@ def stop(args):
 def status(args=None):
     up = tv.running()
     if args is not None and args.json:
-        return print(json.dumps([dict(up.get(v, {}), version=v, year=YEARS[v], downloaded=images.have(v),
-                                      state="off" if v not in up else "on" if up[v]["ready"] else "starting") for v in YEARS]))
+        return print(json.dumps(tv.listing()))
     for v, year in YEARS.items():
         t = up.get(v)
         state = paint("2", "off" if images.have(v) else "not downloaded") if not t else paint("32", "running, %d min" % (t["age"] // 60)) if t["ready"] else paint("33", "starting, %d s" % t["age"])
