@@ -202,6 +202,8 @@ class Phone:
         with cls.lock:
             cls.key = ""  # an open page gets no more pictures
             cls.drop()
+        with fresh:
+            fresh.notify_all()  # also a page that waits for a still TV ends now
 
     @classmethod
     def drop(cls):
@@ -376,16 +378,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.connection.settimeout(15)
         self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 18)
         key = Phone.key
+
+        def shut():  # the sharing was turned off, or off and on
+            return self.remote() and Phone.key != key
         cameras = [Camera.use(*one) for one in wanted]
         sent = [0] * len(cameras)
         try:
-            while all(c.works() for c in cameras) and (not self.remote() or Phone.key == key):
+            while all(c.works() for c in cameras) and not shut():
                 if self.remote():
                     Phone.used = time.time()
                 with fresh:
-                    fresh.wait_for(lambda: any(c.number != n for c, n in zip(cameras, sent)), 2)
+                    fresh.wait_for(lambda: shut() or any(c.number != n for c, n in zip(cameras, sent)), 2)
                     new = [(i, c.number, c.display, c.picture) for i, c in enumerate(cameras) if c.number != sent[i]]
-                if not new:
+                if not new and not shut():
                     self.wfile.write(struct.pack(">II", 0, 0))  # tells the page, and us, that the other end is there
                 for i, number, display, picture in new:
                     self.wfile.write(struct.pack(">II", display, len(picture)) + picture)

@@ -400,6 +400,21 @@ class View(unittest.TestCase):
         host, port = address.split(":")
         return (host, int(port)), key
 
+    def test_the_pictures_of_a_still_tv_end_at_once_when_it_is_turned_off(self):
+        film = ["bash", "-c", "printf 'content-length: 3\\r\\n\\r\\nabc'; exec sleep 60"]
+        start = subprocess.Popen
+        with mock.patch.object(view, "screen", lambda display: "one"), mock.patch.object(view.subprocess, "Popen", lambda command, **more: start(film, **more)):
+            there, key = self.phone()
+            link = http.client.HTTPConnection(*there, timeout=10)
+            link.request("GET", "/feed?77.480.8", headers={"Cookie": "tvs=" + key})
+            answer = link.getresponse()
+            self.assertEqual(answer.read(11), struct.pack(">II", 77, 3) + b"abc")
+            began = time.time()
+            self.ask(self.here, "/phone/off", "POST")
+            self.assertEqual(answer.read(8), b"")
+            self.assertLess(time.time() - began, 1)
+            link.close()
+
     def test_it_is_closed_until_somebody_turns_it_on_and_after_it_is_turned_off(self):
         self.assertEqual(json.loads(self.ask(self.here, "/phone")[2])["on"], False)
         there, key = self.phone()
