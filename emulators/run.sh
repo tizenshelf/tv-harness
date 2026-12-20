@@ -3,8 +3,9 @@
 # gets a signal. tv.py starts it and gives TVS_HOME, TVS_PROGRAM (the emulator's folder) and TVS_HOLD (patch-image.sh).
 TV=$1; BIN=$TVS_PROGRAM/bin; HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/display.sh"
-# it ends after the emulator, so that the ports are free for the next one
-trap '[ -z "$EMULATOR" ] || { kill $EMULATOR 2>/dev/null; wait $EMULATOR; }; hide_display; kill $SAVER 2>/dev/null' EXIT; trap 'exit 143' INT TERM
+# It ends after the emulator, so that the ports are free for the next one. The emulator is not asked to end: all that
+# a TV wrote is thrown away, and its own shutdown took 1.5 to 10 seconds.
+trap '[ -z "$EMULATOR" ] || { kill -KILL $EMULATOR 2>/dev/null; wait $EMULATOR; } 2>/dev/null; hide_display; kill $SAVER 2>/dev/null' EXIT; trap 'exit 143' INT TERM
 EMULATOR=; SAVER=; GRAPHICS=; show_display $((77 + $2)) "$TV" || exit 1
 export LD_LIBRARY_PATH=$BIN:$TVS_HOME/programs/usr/lib VIGS_SYNC_READ_PIXELS=1 # as Samsung's emulator.sh
 # The window at full size in the corner: the TV's screen is 1920x1080 at 12,12 (keys.py, view.py).

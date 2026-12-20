@@ -312,14 +312,14 @@ class Memory(unittest.TestCase):
 
 
 class Script(unittest.TestCase):
-    def test_run_sh_ends_after_its_emulator(self):
+    def test_run_sh_ends_its_emulator_at_once_and_ends_after_it(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         here = folder.name
         shutil.copy(os.path.join(HERE, "run.sh"), here)
         os.makedirs(here + "/bin")
         for name, text in (("display.sh", "show_display() { sleep 60 & PART=$!; }; hide_display() { kill $PART; }"),
-                           ("bin/emulator-x86_64", "#!/bin/bash\ntrap 'sleep 0.5; touch \"$TVS_HOME/ended\"; exit' TERM\ntouch \"$TVS_HOME/up\"\nwhile :; do sleep 0.05; done")):
+                           ("bin/emulator-x86_64", "#!/bin/bash\ntrap 'sleep 5; exit' TERM\necho $$ > \"$TVS_HOME/up.new\"; mv \"$TVS_HOME/up.new\" \"$TVS_HOME/up\"\nwhile :; do sleep 0.05; done")):
             with open(os.path.join(here, name), "w") as file:
                 file.write(text + "\n")
         os.chmod(here + "/bin/emulator-x86_64", 0o755)
@@ -328,8 +328,8 @@ class Script(unittest.TestCase):
         while not os.path.exists(here + "/up") and time.time() < end:
             time.sleep(0.02)
         run.terminate()
-        run.wait(20)
-        self.assertTrue(os.path.exists(here + "/ended"))
+        run.wait(2)
+        self.assertFalse(os.path.exists("/proc/" + tv.read(here + "/up").strip()))
 
 
 class View(unittest.TestCase):
