@@ -251,7 +251,7 @@ def check_video(args):
     site = args.app if args.app and not re.fullmatch(r"\d+(\.\d+)?|all", args.app) else None
     up = targets(args.version if site or not args.app else [args.app] + args.version)
     if site:
-        print("AV1 is answered \"no\" in the app's page. Choose a video on each TV (tvs view, or tvs key): %d seconds." % args.wait, flush=True)
+        print("Choose a video on each TV (tvs view, or tvs key): %d seconds." % args.wait, flush=True)
         with concurrent.futures.ThreadPoolExecutor(len(up)) as pool:
             results = list(pool.map(lambda v: check.video_site(v, ident(site), args.wait), up))
     else:

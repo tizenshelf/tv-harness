@@ -321,8 +321,9 @@ def video(version):
             pass
 
 
-# Samsung's emulators from Tizen 5.5 say yes to AV1 and have no decoder for it. A website that asks first then sends AV1
-# and stays black. For a test of a website's video the page answers "no", as a TV without AV1 does.
+# The emulator of Tizen 5.5 says yes to AV1 and has no decoder for it, although its table of decoders names none: the
+# cause is not known. A website that asks first then sends AV1 and stays black. On 5.5, for a test of a website's
+# video, the page answers "no", as a TV without AV1 does. The later versions say no themselves (patch-image.sh).
 # An app may show the website in a frame of its own page: each window that the page may look into is told, and asked.
 WINDOWS = "var windows=[];(function add(w){try{w.document.body}catch(e){return}windows.push(w);for(var i=0;i<w.frames.length;i++)add(w.frames[i])})(window);"
 NO_AV1 = "(function(){" + WINDOWS + """windows.forEach(function(w){if(w.__tvsNoAv1)return;w.__tvsNoAv1=1;var av1=/av01/;
@@ -337,14 +338,15 @@ said='a video element with '+(v.error?'error '+v.error.code:v.currentSrc?'a sour
 
 
 def video_site(version, app, seconds):
-    """Opens a website's app with AV1 answered "no", and waits until one of its videos plays: a person, or tvs key, chooses it."""
+    """Opens a website's app and waits until one of its videos plays: a person, or tvs key, chooses it."""
     try:
         tv.open_with_devtools(version, app)
         begun, said = time.time(), {}
         while time.time() - begun < seconds:
             # Asked again each second, so a page that loads anew can ask about AV1 before it is told no.
             # DevTools can add a script to every new document, but only while one connection stays open.
-            tv.evaluate(version, NO_AV1)
+            if version == "5.5":
+                tv.evaluate(version, NO_AV1)
             said = json.loads(tv.evaluate(version, PLAYING))
             if "plays" in said:
                 return {"version": version, "site": "a video plays (%s) %d s after the app opened" % (said["plays"], time.time() - begun)}
