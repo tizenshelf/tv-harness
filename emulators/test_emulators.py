@@ -505,6 +505,24 @@ class View(unittest.TestCase):
         self.assertEqual(self.ask(there, "/?k=" + key)[0], 403, "the link that it had is an old one")
         self.assertEqual(len(after["guests"]), 1)
 
+    def test_a_screen_that_nobody_uses_is_read_slowly_until_a_key_comes(self):
+        film = ["bash", "-c", "while printf 'content-length: 3\r\n\r\nabc'; do sleep 0.05; done"]
+        start, rates = subprocess.Popen, []
+        with mock.patch.object(view, "screen", lambda display: "one"), mock.patch.object(view.Camera, "STILL", 0.2), \
+                mock.patch.object(view.subprocess, "Popen", lambda command, **more: rates.append(command[command.index("-framerate") + 1]) or start(film, **more)):
+            link = http.client.HTTPConnection(*self.here, timeout=10)
+            link.request("GET", "/feed?77.480.25")
+            answer = link.getresponse()
+            self.assertEqual(answer.read(11), struct.pack(">II", 77, 3) + b"abc")
+            for wanted in (["25", "8"], ["25", "8", "25"], ["25", "8", "25", "8"]):
+                for _ in range(60):
+                    if rates == wanted:
+                        break
+                    time.sleep(0.05)
+                self.assertEqual(rates, wanted)
+                self.ask(self.here, "/press/9/OK", "POST")
+            link.close()
+
     def test_another_web_page_cannot_use_it(self):
         there, key = self.phone()
         name = "%s:%d" % there
