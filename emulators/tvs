@@ -2,7 +2,7 @@
 """tvs: real Samsung TV systems on this computer, from Tizen 3.0 (2017) to Tizen 10 (2026)."""
 import argparse, concurrent.futures, json, os, re, subprocess, sys, time
 
-import devtools, images, keys, tv
+import check, devtools, images, keys, tv
 from images import HERE, HOME, YEARS, Problem
 
 EXAMPLES = """start here:
@@ -215,6 +215,26 @@ def shot(args):
         print(path)
 
 
+def check_app(args):
+    up, app = targets(args.version), args.app
+    if app.endswith(".wgt"):
+        app, results = tv.install(app, up, launch=False)
+        for v, problem in results.items():
+            if problem:
+                raise Problem("Tizen %s did not install it: %s" % (v, problem))
+    if not args.json:
+        print("%d starts and %d returns on each TV, about %d minutes. Pictures and logs of what fails: %s" % (args.starts, args.starts, args.starts * 25 // 60 + 1, args.folder), flush=True)
+    results = []
+    with concurrent.futures.ThreadPoolExecutor(len(up)) as pool:
+        for job in concurrent.futures.as_completed([pool.submit(check.check, v, ident(app), args.starts, args.watch, args.folder) for v in up]):
+            results.append(job.result())
+            if not args.json:
+                print(check.line(results[-1]), flush=True)
+    if args.json:
+        print(json.dumps(sorted(results, key=lambda result: float(result["version"]))))
+    sys.exit(1 if any("who" in run for result in results for run in result["starts"] + result["returns"]) else 0)
+
+
 def root_shell(args):
     text, code = tv.shell(next(iter(targets([args.version]))), " ".join(args.command), args.seconds)
     sys.stdout.write(text)
@@ -268,6 +288,10 @@ def main():
     command("shot", shot, "save a picture of the screen", some, (("--width",), dict(type=int, default=1920, help="default 1920; 960 is enough to see what is on the screen")), (("--folder",), dict(default=".", help="where to (default: here)")))
     command("shell", root_shell, "run a command as root inside a TV", (("version",), {}), (("command",), dict(nargs="+")), (("--seconds",), dict(type=int, default=60, help="longest time it may take")))
     command("log", log, "the TV's system log", (("version",), dict(nargs="?")), (("--only",), dict(help="lines that match this pattern")), (("--lines",), dict(type=int, default=60)))
+    command("check", check_app, "start an app again and again, look at every picture, and name who failed: the app, the TV or the tool",
+            (("app",), dict(help="a .wgt, or the id of an installed app")), some, (("--starts",), dict(type=int, default=20, help="cold starts, and as many returns from Home (default 20)")),
+            (("--watch",), dict(type=float, default=8, help="seconds that the app must stay alive after its first picture (default 8)")),
+            (("--folder",), dict(default="tvs-check", help="where pictures and logs go (default: tvs-check)")), (("--json",), dict(action="store_true", help="for a program")))
     command("get", get, "download versions now, to start them later without waiting", some, licence)
     args = parser.parse_args()
     if not hasattr(args, "does"):
