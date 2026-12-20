@@ -154,6 +154,10 @@ The graphics card draws the TVs when a test picture on it is correct. If not, th
   your computer, a root shell that only your computer can reach, and the setting for round corners, which
   Samsung's emulator has off. It also stops the copy of the error log on the serial port, which used much of the
   processor, and adds a wait before the window manager, for the quick start.
+- When a TV starts, `tvs` repairs two faults of Samsung's images. On Tizen 4.0 it removes the DRM systems from the TV's
+  list, because their libraries are not in the image and the browser crashed when a page asked for one: now the TV
+  refuses them. ClearKey works. On Tizen 9 and 10 it lets every program read the file with the emulator's model name,
+  as on Tizen 6.0: Home's side bar ended at each start without it.
 - The images and the emulator are Samsung's. They come from Samsung's servers, under Samsung's licence, and
   you may not give them to other people. Nothing of them is in this repository.
 - Samsung's emulator opens the TV's developer port (26101 to 26191) on all network cards. Do not run it in a

@@ -63,14 +63,23 @@ jobs=$(systemctl list-jobs --no-legend --no-pager | grep running | sort); a=$(he
 set -- $a; idle=$5; all=$(($2+$3+$4+$5+$6+$7+$8)); set -- $b; idle=$(($5-idle)); all=$(($2+$3+$4+$5+$6+$7+$8-all))
 if [ "$jobs" = "$last" ] && [ $((idle*100)) -ge $((all*88)) ]; then same=$((same+1)); else same=0; fi; last=$jobs
 [ $same -lt 4 ] || exit 0; done; exit 1"""
+# Samsung's Home reads the emulator's model from this file. In the images of Tizen 9 and 10 only system programs may read
+# it, and the side bar of Home ended at each of its starts. The image of Tizen 6.0 lets every program read it, as here.
+MODEL = "[ ! -e /etc/prd_info.ini ] || chsmack -a _ /etc/prd_info.ini"
 # Run in a TV that came back from disk: its clock, other random numbers than the last time, Samsung's devices, which it
 # now sees for the first time, and the window manager. Tizen 3.0 draws only on the card that the firmware switched on
 # (boot_vga), and no firmware has seen this one. The loaders, from which each app starts, and the media server looked for
 # the screen when there was none: when the window manager is up they are ended, and the TV starts new ones.
 GO = """date -s @%d >/dev/null; echo %s > /dev/urandom; echo 1 > /sys/bus/pci/rescan
 echo 1 > /run/tvs.vga; mount --bind /run/tvs.vga /sys/bus/pci/devices/0000:00:06.0/boot_vga
+""" + MODEL + """
 touch /run/tvs.go; for n in $(seq 300); do [ ! -e /run/.wm_ready ] || break; sleep 0.1; done; [ -e /run/.wm_ready ] || exit 1
 kill -9 $(pidof wrt-loader launchpad-loader volt-loader dotnet-loader dotnet-launcher muse-server) 2>/dev/null; exit 0"""
+
+
+# The image of Tizen 4.0 lists DRM systems whose library is not there or is empty, and its browser crashes when a page asks
+# for one. Without them in the list it refuses the page, as a TV without that DRM system does.
+NO_DRM = "for f in /opt/usr/apps/ieme/plugin/*.so; do grep -q EntryFn_getFactory $f 2>/dev/null || rm -f $f; done"
 
 
 def read(path):
@@ -322,7 +331,7 @@ def boot(version, files, say, graphics, live_tv, save=None):
             raise
         if run.poll() is not None:
             return False
-        settle(root, live_tv)
+        settle(root, live_tv, version)
         with open(folder(version) + "/ready", "w") as file:
             file.write(str(running()[version]["pid"]))
         return True
@@ -367,7 +376,7 @@ def wait_ready(path, run, seconds):
         raise Problem("the TV did not finish its start in %d seconds" % seconds)
 
 
-def settle(path, live_tv):
+def settle(path, live_tv, version):
     """The clock (some images start in the past, and then no certificate is valid), the log and the name server."""
     rootsh.run(path, "date -s @%d >/dev/null; L=/opt/usr/home/owner/share/boot.log; nohup dlogutil -v time -f $L -r 16384 -n 2 >/dev/null 2>&1 & "
                      'grep -q "^nameserver [0-9]" /etc/resolv.conf || echo nameserver 10.0.2.3 > /etc/resolv.conf' % time.time(), 20)
@@ -377,6 +386,7 @@ def settle(path, live_tv):
     # The emulator gives these old kernels nothing to make random numbers from, and they let a reader of /dev/random wait
     # for it: an app then hung in its start.
     rootsh.run(path, "ln -f /dev/urandom /dev/random", 20)
+    rootsh.run(path, MODEL + ("; " + NO_DRM if version == "4.0" else ""), 20)
     # sdbd tells the emulator every second that it is there, and each of these packets leaves a thread in the emulator. After
     # some hours with ten TVs this computer had no threads left, and TVs crashed.
     rule = "OUTPUT -d 10.0.2.2 -p udp --dport 26100:26299 -j DROP"
