@@ -121,8 +121,13 @@ def status(args=None):
         return print(json.dumps(tv.listing()))
     for v, year in YEARS.items():
         t = up.get(v)
-        state = paint("2", "off" if images.have(v) else "not downloaded") if not t else paint("32", "running, %d min" % (t["age"] // 60)) if t["ready"] else paint("33", "starting, %d s" % t["age"])
-        print("  Tizen %-4s %s  %s%s" % (v, paint("2", str(year)), state, paint("2", "  " + t["graphics"]) if t else ""))
+        age = t and ("%d s" % t["age"] if t["age"] < 60 else "%d min" % (t["age"] // 60))
+        state = paint("2", "off" if images.have(v) else "not downloaded") if not t else paint("32", "running, " + age) if t["ready"] else paint("33", "starting, " + age)
+        # who draws: the card is named once below, a reason for the processor stays on its line
+        print("  Tizen %-4s %s  %s%s" % (v, paint("2", str(year)), state, paint("2", "  " + ("gpu" if t["graphics"].startswith("gpu") else t["graphics"])) if t else ""))
+    cards = sorted({t["graphics"][5:] for t in up.values() if t["graphics"].startswith("gpu: ")})
+    if cards:
+        print(paint("2", "  gpu: " + ", ".join(cards)))
 
 
 def install(args):
