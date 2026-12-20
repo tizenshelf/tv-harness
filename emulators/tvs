@@ -266,7 +266,10 @@ def root_shell(args):
 
 def log(args):
     wanted = " | grep -iE -- '%s'" % args.only.replace("'", "'\\''") if args.only else ""
-    for v in targets([args.version] if args.version else []):
+    up = targets(args.version)
+    for v in up:
+        if len(up) > 1:
+            print(paint("1", "Tizen %s" % v))
         print(tv.shell(v, "cat /opt/usr/home/owner/share/boot.log.1 /opt/usr/home/owner/share/boot.log 2>/dev/null%s | tail -n %d" % (wanted, args.lines))[0], end="")
 
 
@@ -310,7 +313,7 @@ def main():
             (("--expect",), dict(metavar="SELECTOR", help="press only if this matches something in the app (opened with --devtools)")))
     command("shot", shot, "save a picture of the screen", some, (("--width",), dict(type=int, default=1920, help="default 1920; 960 is enough to see what is on the screen")), (("--folder",), dict(default=".", help="where to (default: here)")))
     command("shell", root_shell, "run a command as root inside a TV", (("version",), {}), (("command",), dict(nargs="+")), (("--seconds",), dict(type=int, default=60, help="longest time it may take")))
-    command("log", log, "the TV's system log", (("version",), dict(nargs="?")), (("--only",), dict(help="lines that match this pattern")), (("--lines",), dict(type=int, default=60)))
+    command("log", log, "the TV's system log", some, (("--only",), dict(help="lines that match this pattern")), (("--lines",), dict(type=int, default=60)))
     command("check", check_app, "start an app again and again, look at every picture, and name who failed: the app, the TV or the tool",
             (("app",), dict(nargs="?", help="a .wgt, or the id of an installed app")), some,
             (("--video",), dict(action="store_true", help="instead: play small films (MP4 H.264, WebM VP9, adaptive streaming) and say what each TV plays. With an app id: wait for a video of that app's website")),
