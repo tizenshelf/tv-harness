@@ -77,11 +77,13 @@ Tizen 9    20 starts: 19 good, first picture 1.4 s (1.1 to 2.0), black in 2 (up 
   The TV's own fade to the app counts as the app.
 - **black**, **white**: in how many starts the whole screen was black or white after the TV's own picture went, and
   for how long. Compare with an app that only shows a colour: some TVs show black between Home and each app.
+- A return is tested only when the TV's window manager says that Home took the keys from the app. A TV without a
+  Home (Tizen 3.0 and 4.0 here) gets no returns: the line says "returns not tested".
 - A start fails when the app has no picture after 30 seconds, when its process ends in the 8 seconds after its
   first picture (`--watch`), or when a return gets another process. The line names who failed:
   - **app**: the process ended without a fault in the TV, or it ran and showed nothing.
   - **TV**: the kernel ended the TV's browser for a fault (the signal is named), the TV did not start the app, or
-    another program of the TV crashed and nothing came to the screen.
+    another program of the TV crashed and nothing came to the screen, or Home did not come for a return.
   - **tool**: `tvs` could not reach the TV or read its screen.
 - The pictures of a start that failed or showed black or white, and the TV's log of a start that failed (`tv.log`),
   are in `tvs-check/` (`--folder`). `--json` prints everything for a program. The exit code is 1 when a start failed.
@@ -154,10 +156,11 @@ The graphics card draws the TVs when a test picture on it is correct. If not, th
   your computer, a root shell that only your computer can reach, and the setting for round corners, which
   Samsung's emulator has off. It also stops the copy of the error log on the serial port, which used much of the
   processor, and adds a wait before the window manager, for the quick start.
-- When a TV starts, `tvs` repairs two faults of Samsung's images. On Tizen 4.0 it removes the DRM systems from the TV's
-  list, because their libraries are not in the image and the browser crashed when a page asked for one: now the TV
-  refuses them. ClearKey works. On Tizen 9 and 10 it lets every program read the file with the emulator's model name,
-  as on Tizen 6.0: Home's side bar ended at each start without it.
+- When a TV starts, `tvs` repairs two faults of Samsung's images. It removes from the TV's list the DRM systems
+  (Widevine, PlayReady, on some versions ClearKey) whose library is not in the image: the browser crashed when a
+  page used one, which ended YouTube in some of its starts. Now the TV refuses them, so no video with DRM plays. On
+  Tizen 9 and 10 it lets every program read the file with the emulator's model name, as on Tizen 6.0: Home's side bar
+  ended at each start without it.
 - The images and the emulator are Samsung's. They come from Samsung's servers, under Samsung's licence, and
   you may not give them to other people. Nothing of them is in this repository.
 - Samsung's emulator opens the TV's developer port (26101 to 26191) on all network cards. Do not run it in a
