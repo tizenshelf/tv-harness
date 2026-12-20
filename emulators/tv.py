@@ -77,8 +77,10 @@ touch /run/tvs.go; for n in $(seq 300); do [ ! -e /run/.wm_ready ] || break; sle
 kill -9 $(pidof wrt-loader launchpad-loader volt-loader dotnet-loader dotnet-launcher muse-server) 2>/dev/null; exit 0"""
 
 
-# The image of Tizen 4.0 lists DRM systems whose library is not there or is empty, and its browser crashes when a page asks
-# for one. Without them in the list it refuses the page, as a TV without that DRM system does.
+# The images list DRM systems (Widevine, PlayReady, on some versions ClearKey) whose library is missing or an empty one:
+# the TV's loader finds no EntryFn_getFactory in it. The browser then crashes when a page asks for such a system (Tizen
+# 4.0) or makes a session in it (5.0 to 10), which YouTube does in some of its starts. Without them in the list the TV
+# refuses the page, as a TV without that DRM system does.
 NO_DRM = "for f in /opt/usr/apps/ieme/plugin/*.so; do grep -q EntryFn_getFactory $f 2>/dev/null || rm -f $f; done"
 
 
@@ -331,7 +333,7 @@ def boot(version, files, say, graphics, live_tv, save=None):
             raise
         if run.poll() is not None:
             return False
-        settle(root, live_tv, version)
+        settle(root, live_tv)
         with open(folder(version) + "/ready", "w") as file:
             file.write(str(running()[version]["pid"]))
         return True
@@ -376,7 +378,7 @@ def wait_ready(path, run, seconds):
         raise Problem("the TV did not finish its start in %d seconds" % seconds)
 
 
-def settle(path, live_tv, version):
+def settle(path, live_tv):
     """The clock (some images start in the past, and then no certificate is valid), the log and the name server."""
     rootsh.run(path, "date -s @%d >/dev/null; L=/opt/usr/home/owner/share/boot.log; nohup dlogutil -v time -f $L -r 16384 -n 2 >/dev/null 2>&1 & "
                      'grep -q "^nameserver [0-9]" /etc/resolv.conf || echo nameserver 10.0.2.3 > /etc/resolv.conf' % time.time(), 20)
@@ -386,7 +388,7 @@ def settle(path, live_tv, version):
     # The emulator gives these old kernels nothing to make random numbers from, and they let a reader of /dev/random wait
     # for it: an app then hung in its start.
     rootsh.run(path, "ln -f /dev/urandom /dev/random", 20)
-    rootsh.run(path, MODEL + ("; " + NO_DRM if version == "4.0" else ""), 20)
+    rootsh.run(path, MODEL + "; " + NO_DRM, 20)
     # sdbd tells the emulator every second that it is there, and each of these packets leaves a thread in the emulator. After
     # some hours with ten TVs this computer had no threads left, and TVs crashed.
     rule = "OUTPUT -d 10.0.2.2 -p udp --dport 26100:26299 -j DROP"
