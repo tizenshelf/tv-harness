@@ -10,6 +10,8 @@
 #    Such a TV has no /dev/yagl yet: Tizen 3.0 to 5.5 would choose an OpenGL library that draws nothing;
 #  - no copy of the TV's error log on the serial port: each byte of it leaves the virtual machine, 9 seconds of
 #    processor in the first 40 of Tizen 9. "tvs log" reads another file;
+#  - no AV1 in the TV's table of decoders (Tizen 6.0 to 10): the table is the one of a real TV's chip, the image has
+#    no AV1 decoder, and a website that asks first, as YouTube does, got a yes and sent a film that stayed black;
 #  - with EMU_DNS=1, a name server that answers.
 # The image itself is not changed. images.py calls it, with CERTIFICATES set.
 set -euo pipefail
@@ -71,6 +73,21 @@ EOF
     grep -q tvs_hold "$W/gl.sh" || { echo "the choice of OpenGL has a new form" >&2; exit 1; }
     echo "rm $GL"; echo "write $W/gl.sh $GL"; echo "sif $GL mode 0100770"; echo "sif $GL uid 0"; echo "sif $GL gid 0"; echo "ea_set $GL security.SMACK64 _"
   fi
+  for T in /prd/etc/config/resource_information.xml /etc/config/resource_information.xml; do
+    S=$(debugfs -R "stat $T" "$R" 2>/dev/null); grep -q Inode <<<"$S" || continue
+    L=$(sed -n 's/^Fast link dest: "\(.*\)"$/\1/p' <<<"$S") # the table is a link to the table of one chip
+    case $L in /*) T=$L ;; ?*) T=${T%/*}/$L ;; esac
+    debugfs -R "cat $T" "$R" 2>/dev/null > "$W/table.xml"
+    grep -qi av1 "$W/table.xml" || break
+    sed -i -e '/<category [^>]*type="video-decoder-av1\//,/<\/category>/d' -e '/<decoding codec="dual-decoding-AV1">/,/<\/decoding>/d' "$W/table.xml"
+    if grep -qiE '(type|codec)="[^"]*av1' "$W/table.xml" || ! python3 -I -c 'import sys, xml.dom.minidom; xml.dom.minidom.parse(sys.argv[1])' "$W/table.xml" 2>/dev/null; then
+      echo "the table of decoders has a new form" >&2; exit 1
+    fi
+    # the label stays "_": with another one no app can read the table, and the TV refuses every adaptive film
+    chmod "$(debugfs -R "stat $T" "$R" 2>/dev/null | grep -oE 'Mode: +[0-9]+' | grep -oE '[0-9]+$')" "$W/table.xml"
+    echo "rm $T"; echo "write $W/table.xml $T"; echo "sif $T uid 0"; echo "sif $T gid 0"; echo "ea_set $T security.SMACK64 _"
+    break
+  done
   # EMU_DNS=1 (Tizen 3 and 4): the image's connman writes only fec0::3, which this emulator does
   # not answer. Every process then reads a fixed file naming
   # QEMU's own DNS, 10.0.2.3, from boot on.
