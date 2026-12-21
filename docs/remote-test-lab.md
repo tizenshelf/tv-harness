@@ -113,8 +113,9 @@ The namespace needs unprivileged user namespaces (`unshare -rn` must work for yo
 
 ### Known problems
 
-- `rtl sdb` does not connect yet. The view's socket `wss://www.s-tomato.co.kr/tv/<n>/ctd/` accepts the
-  subprotocol `control` (the remote), but the sdb connection through it answered 502 on two TVs on
-  21 December 2026. The cause is not known.
-- The TVs show a limited Smart Hub: the left menu has Search, Home, Connected Devices and Settings,
+- `rtl sdb` connected to a 2021 QA80 (Tizen 6.0) on 21 December 2026: `sdb shell 0 getduid`,
+  `sdb forward` and `GET /api/v2/` worked, and the TV gave Developer Mode on. On two 2025 QN80F
+  (Tizen 9.0) the same steps stopped at "failed to connect"; Samsung's server answered 502. The
+  cause is not known.
+- The 9.0 TVs showed a limited Smart Hub: the left menu has Search, Home, Connected Devices and Settings,
   but no Apps. So the Developer Mode dialog (1 2 3 4 5 in Apps) is not available that way.
