@@ -152,22 +152,28 @@ class Camera:
 
 
 class Hand:
-    """The pointer on one TV's remote, kept open (keys.py --hold): a key is there in a few milliseconds.
+    """The pointer on one TV's remote, kept open (keys.py): a key is there in a few milliseconds.
 
     A key goes up by itself after LONGEST seconds: a phone that loses the network cannot let go of it."""
-    all, lock, LONGEST, held = {}, threading.Lock(), 10, {}
+    all: dict[int, tuple[str, subprocess.Popen[str]]] = {}
+    held: dict[int, threading.Timer] = {}
+    lock, LONGEST = threading.Lock(), 10
 
     @classmethod
-    def do(cls, display, line):
+    def do(cls, display: int, line: str) -> str:
+        """Returns "" when the TV's remote took it, else why not."""
         with cls.lock:  # one at a time: two people can press keys
             timer = cls.held.pop(display, None)
             if timer:
                 timer.cancel()
-            hand = cls.all.get(display)
-            if not hand or hand.poll() is not None or hand.screen != screen(display):
-                hand = cls.all[display] = subprocess.Popen([sys.executable, "-I", os.path.join(E, "keys.py"), "--hold", str(display)],
-                                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-                hand.screen = screen(display)
+            now = screen(display)
+            on, hand = cls.all.get(display, ("", None))
+            if not hand or hand.poll() is not None or on != now:
+                if hand:
+                    hand.kill()
+                    hand.wait()
+                hand = subprocess.Popen([sys.executable, "-I", os.path.join(E, "keys.py"), str(display)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+                cls.all[display] = now, hand
             if line != "up":
                 timer = cls.held[display] = threading.Timer(cls.LONGEST, cls.do, (display, "up"))
                 timer.daemon = True
@@ -175,9 +181,10 @@ class Hand:
             try:
                 hand.stdin.write(line + "\n")
                 hand.stdin.flush()
-                return hand.stdout.readline() == "ok\n"
+                said = hand.stdout.readline().strip()
             except OSError:
-                return False
+                said = ""
+            return "" if said == "ok" else said or "the TV has stopped"
 
 
 class Phone:
@@ -528,20 +535,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             return self.answer(404)
         on, version = tv["state"] == "on", tv["version"]
-        done = None
+        why = None  # "" is good, other words are why not
         if what == "press" and len(rest) == 2 and rest[1] in KEYS and "display" in tv:
             Camera.stir(tv["display"])
-            done = Hand.do(tv["display"], "down " + rest[1])
+            why = Hand.do(tv["display"], "down " + rest[1])
         elif what == "release" and "display" in tv:
-            done = Hand.do(tv["display"], "up")
+            why = Hand.do(tv["display"], "up")
         elif what == "click" and len(rest) == 3 and rest[1].isdigit() and rest[2].isdigit() and "display" in tv:
             Camera.stir(tv["display"])
-            done = Hand.do(tv["display"], "click %s %s" % (rest[1], rest[2])) and Hand.do(tv["display"], "up")
+            why = Hand.do(tv["display"], "click %s %s" % (rest[1], rest[2])) or Hand.do(tv["display"], "up")
         elif what == "start" and tv["state"] == "off":
-            done = True
+            why = ""
             background(version, "Starting", "Ready", "start", version)
         elif what == "stop" and tv["state"] != "off":
-            done = True
+            why = ""
             background(version, "Stopping", "", "stop", version)
         elif what == "install" and on and size:
             app = tempfile.NamedTemporaryFile(suffix=".wgt", delete=False)
@@ -549,10 +556,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 while size > 0 and (part := self.rfile.read(min(size, 1 << 20))):
                     app.write(part)
                     size -= len(part)
-            done = True
+            why = ""
             background(version, "Installing", "Installed and open", "install", app.name, version, after=lambda: os.remove(app.name))
         self.close_connection = size > 0
-        self.answer(404 if done is None else 204 if done else 502)
+        self.answer(404 if why is None else 502 if why else 204, body=(why or "").encode())
 
 
 PORT = int(sys.argv[1]) if __name__ == "__main__" and len(sys.argv) > 1 else 8790

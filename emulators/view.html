@@ -271,7 +271,9 @@ const make = (tag, cls, text) => Object.assign(document.createElement(tag), { cl
 
 // ---- talking to the server: one after the other, so that a release never overtakes its press
 function post(path, body) {
-  line = line.then(() => fetch(path, { method: 'POST', body })).then(r => { if (!r.ok) throw 0 }).catch(() => say('That did not reach the TV. Is it still running?'))
+  line = line.then(() => fetch(path, { method: 'POST', body })).then(async r => {
+    if (!r.ok) say(r.status === 502 ? `That did not arrive: ${await r.text()}.` : 'That did not reach the TV. Is it still running?')
+  }).catch(() => say('That did not reach the TV. Is it still running?'))
   return line
 }
 let quiet = 0

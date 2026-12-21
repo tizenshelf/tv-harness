@@ -66,7 +66,10 @@ show_display() {
   fi
   if [ "${GRAPHICS:=software}" = software ]; then
     export LIBGL_ALWAYS_SOFTWARE=1
-    run_part "$2/logs/xvfb.log" Xvfb ":$1" -screen 0 2200x1300x24 +extension GLX
+    # Xvfb 26.1 keeps the pointer inside a monitor of 1280 points, and the TV's remote (keys.py) is to the right of
+    # it, unless it is told how large the monitor is. Older versions have no monitor and do not know the option.
+    local whole=(); [[ $(Xvfb -help 2>&1) != *-crtcs* ]] || whole=(-crtcs 1@2200x1300)
+    run_part "$2/logs/xvfb.log" Xvfb ":$1" -screen 0 2200x1300x24 +extension GLX "${whole[@]}"
     appears "/tmp/.X11-unix/X$1" "${PARTS%% *}" || { echo "graphics: Xvfb did not start, see $2/logs/xvfb.log"; return 1; }
   fi
   export DISPLAY=:$1; echo "$GRAPHICS: $WHY" | tee "$2/graphics"
