@@ -373,6 +373,7 @@ class Standin(unittest.TestCase):
     def setUp(self):
         self.pressed = []
         patches = [mock.patch.object(tv, "running", lambda: {"9": {}}), mock.patch.object(tv, "developer_mode", lambda v: {"mode": "1", "address": "192.0.2.18"}),
+                   mock.patch.object(tv, "shell", lambda v, c: ("boot", 0)),
                    mock.patch.object(tv, "press", lambda v, keys: self.pressed.extend(keys)), mock.patch.object(standin, "say", lambda *a, **k: None)]
         for patch in patches:
             patch.start()
@@ -388,6 +389,24 @@ class Standin(unittest.TestCase):
         with urllib.request.urlopen("http://127.0.0.1:%d/api/v2/" % self.port) as answer:
             device = json.load(answer)["device"]
         self.assertEqual((device["developerMode"], device["developerIP"], device["ip"]), ("1", "192.0.2.18", "127.0.0.1"))
+
+    def test_a_start_runs_samsungs_own_server_where_the_image_has_it(self):
+        self.assertIn("[ ! -x /usr/bin/msf-server ] || systemctl start --no-block remote-server msf-server", tv.settle(False))
+
+    def test_the_rest_port_gives_developer_mode_as_the_tv_started(self):
+        boots = iter(["a", "a", "b"])
+        kept = iter([{"mode": "0", "address": "0.0.0.0"}, {"mode": "1", "address": "192.0.2.18"}])
+        with mock.patch.object(tv, "shell", lambda v, c: (next(boots), 0)), mock.patch.object(tv, "developer_mode", lambda v: next(kept)):
+            seen = [self.tv.device()["device"]["developerIP"] for _ in range(3)]
+        self.assertEqual(seen, ["0.0.0.0", "0.0.0.0", "192.0.2.18"])
+
+    def test_samsungs_own_server_is_forwarded_where_the_image_has_it(self):
+        asked = []
+        with mock.patch.object(tv, "shell", lambda v, c: ("", 0)), mock.patch.object(tv, "folder", lambda v: "/x"), \
+                mock.patch.object(tv, "monitor", lambda link, c: asked.append(c) or ""), mock.patch.object(standin.sys, "stdin", []), \
+                mock.patch.object(standin.threading.Event, "wait", lambda self: None):
+            standin.serve("5.0", "127.0.0.3", "yes")
+        self.assertEqual(asked[-1], "hostfwd_add tcp:127.0.0.3:8001-10.0.2.15:8001")
 
     def connect(self, token=""):
         link = socket.create_connection(("127.0.0.1", self.port), 5)

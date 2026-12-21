@@ -1,6 +1,8 @@
 """What an emulator lacks of a real TV: the TV's REST port and its remote-control socket (8001), for one running TV.
 
-The answers come from the TV itself: Developer Mode and its address, which apps run and which one is in front. Keys
+On Tizen 3.0 to 5.0 the image has Samsung's own server for them: the address is only forwarded to it. On later versions
+the answers come from the TV itself: Developer Mode and its address as the TV had them when it last started (Samsung's
+server reads them at its start, so a changed dialog shows only after a restart), which apps run and which one is in front. Keys
 that come over the socket are pressed in the TV (tv.press). Port 8002 is not served: only Samsung has a certificate for
 it, and an installer then uses 8001, as with a TV from before 2018. Every event is a line of JSON on stdout."""
 import base64, hashlib, http.server, json, queue, re, secrets, sys, threading, time, urllib.parse
@@ -25,13 +27,21 @@ class Standin:
     def __init__(self, version, address, allow):
         self.version, self.address, self.allow = version, address, allow
         self.tokens, self.answers, self.keys = set(), queue.Queue(), queue.Queue()
+        self.boot, self.state = None, None
         threading.Thread(target=self.press_keys, daemon=True).start()
 
     def up(self):
         return self.version in tv.running()
 
+    def started_with(self):
+        """Developer Mode as the TV had it at its last start: read again only when the TV has started again."""
+        boot = tv.shell(self.version, "cat /proc/sys/kernel/random/boot_id")[0].strip()
+        if boot != self.boot:
+            self.boot, self.state = boot, tv.developer_mode(self.version)
+        return self.state
+
     def device(self):
-        state = tv.developer_mode(self.version)
+        state = self.started_with()
         name = "[TV] Tizen %s emulator" % self.version
         return {"device": {"name": name, "modelName": "EMULATOR-TIZEN-" + self.version, "developerMode": state["mode"], "developerIP": state["address"],
                            "ip": self.address, "type": "Samsung SmartTV", "OS": "Tizen", "PowerState": "on",
@@ -189,7 +199,23 @@ def handler(standin):
     return Handler
 
 
+def forward(version, address):
+    """Samsung's server in the TV answers on `address`, port 8001. Returns the QEMU monitor's answer."""
+    link = tv.folder(version) + "/monitor.sock"
+    tv.monitor(link, "hostfwd_remove tcp:%s:%d" % (address, PORT))
+    return tv.monitor(link, "hostfwd_add tcp:%s:%d-10.0.2.15:%d" % (address, PORT, PORT))
+
+
 def serve(version, address, allow):
+    if tv.shell(version, "[ -x /usr/bin/msf-server ]")[1] == 0:
+        said = forward(version, address)
+        if "could not" in said.lower():
+            raise Problem("the TV's port 8001 could not be forwarded to %s: %s" % (address, said.strip()[-120:]))
+        say("ready", tv=version, address="%s:%d" % (address, PORT), server="Samsung's own")
+        for _ in sys.stdin:
+            pass
+        threading.Event().wait()  # stdin ended: forwarded until Ctrl-C
+        return
     standin = Standin(version, address, allow)
     server = http.server.ThreadingHTTPServer((address, PORT), handler(standin))
     threading.Thread(target=server.serve_forever, daemon=True).start()
