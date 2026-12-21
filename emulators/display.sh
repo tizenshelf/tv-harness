@@ -28,26 +28,32 @@ appears() { # <socket> <pid>: waits for the socket, at most 10 s, or until the p
   for _ in $(seq 200); do [ -S "$1" ] && return 0; kill -0 "$2" 2>/dev/null || return 1; sleep 0.05; done; return 1
 }
 
+lacks() { # <program> <its output> <else>: sets WHY to the library that a program did not find, or to the third word
+  local library; library=$(grep -oE '[^ :/]+\.so[^ :]*: cannot open' <<<"$2" | head -n 1)
+  WHY=$3; [ -z "$library" ] || WHY="$1 needs ${library%%:*}, which this computer does not have"
+  [ -z "$library" ] || [[ $(program "$1") != "$MINE"/* ]] || WHY="the copy of $1 in the folder programs needs ${library%%:*}, which this computer does not have"
+}
+
 hide_display() { [ -z "$PARTS" ] || kill $PARTS 2>/dev/null; PARTS=; }
 
 card_display() { # <number> <folder>: sets WHY and returns 1 when the card cannot be used
   local number=$1 log=$2/logs weston xwayland node drawn
   for node in /dev/dri/renderD*; do [ -r "$node" ] && [ -w "$node" ] && break; node=; done
-  [ -n "$node" ] || { WHY="no graphics card that this user may use (/dev/dri/renderD*)"; return 1; }
+  [ -n "$node" ] || { WHY="no graphics card that this user may use"; return 1; }
   weston=$(program weston); xwayland=$(program Xwayland)
-  [ -n "$weston" ] && [ -n "$xwayland" ] || { WHY="install weston and Xwayland to draw with the graphics card"; return 1; }
+  [ -n "$weston" ] && [ -n "$xwayland" ] || { WHY="weston or Xwayland is not installed"; return 1; }
   # the help is kept first: grep -q ends early, and pipefail would take that for a failure
   local help; help=$(LD_LIBRARY_PATH=$([[ $xwayland = "$MINE"/* ]] && echo "$OWN") "$xwayland" -help 2>&1)
-  grep -q -- '-geometry' <<<"$help" || { WHY="Xwayland is older than 23.1"; return 1; }
+  grep -q -- '-geometry' <<<"$help" || { lacks Xwayland "$help" "Xwayland is older than 23.1"; return 1; }
   help=$(LD_LIBRARY_PATH=$([[ $weston = "$MINE"/* ]] && echo "$OWN") "$weston" --help 2>&1)
   local gl=--use-gl; grep -q -- '--renderer' <<<"$help" && gl=--renderer=gl
   export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-$(mktemp -d)}
   rm -f "$XDG_RUNTIME_DIR/tvs-$number" "$XDG_RUNTIME_DIR/tvs-$number.lock"
   run_part "$log/weston.log" env -u DISPLAY -u WAYLAND_DISPLAY "$weston" --no-config --backend=headless "$gl" --width=2200 --height=1300 \
     --shell=kiosk-shell.so --socket="tvs-$number" --idle-time=0
-  appears "$XDG_RUNTIME_DIR/tvs-$number" "${PARTS%% *}" || { WHY="Weston did not start, see $log/weston.log"; return 1; }
+  appears "$XDG_RUNTIME_DIR/tvs-$number" "${PARTS%% *}" || { lacks weston "$(<"$log/weston.log")" "weston did not start"; return 1; }
   run_part "$log/xwayland.log" env WAYLAND_DISPLAY="tvs-$number" "$xwayland" ":$number" -geometry 2200x1300 -noreset
-  appears "/tmp/.X11-unix/X$number" "${PARTS%% *}" || { WHY="Xwayland did not start, see $log/xwayland.log"; return 1; }
+  appears "/tmp/.X11-unix/X$number" "${PARTS%% *}" || { lacks Xwayland "$(<"$log/xwayland.log")" "Xwayland did not start"; return 1; }
   drawn=$(env -u LIBGL_ALWAYS_SOFTWARE DISPLAY=":$number" timeout 20 python3 -I "$E/gpu-probe.py" 2>&1) ||
     { WHY="the graphics card failed a test picture: $(tail -n 1 <<<"$drawn")"; return 1; }
   drawn=$(tail -n 1 <<<"$drawn")
@@ -58,6 +64,7 @@ card_display() { # <number> <folder>: sets WHY and returns 1 when the card canno
 show_display() {
   mkdir -p "$2/logs"; unset LIBGL_ALWAYS_SOFTWARE
   if [ "${TVS_GRAPHICS:-auto}" = software ]; then WHY="asked for with TVS_GRAPHICS"
+  elif [ "${TVS_GRAPHICS:-auto}" = failed ]; then WHY="the emulator ended when the graphics card drew this TV"
   elif card_display "$1" "$2"; then GRAPHICS=gpu
   else
     hide_display

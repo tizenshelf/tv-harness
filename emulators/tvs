@@ -95,6 +95,15 @@ def get(args):
         sys.exit(1)
 
 
+def say_lost_cards(up):
+    """A TV that the processor draws works, but slowly: nobody should have to find that out."""
+    for why, repair in sorted({tv.lost_card(t["graphics"]) for t in up.values()} - {("", "")}):
+        slow = [v for v, t in up.items() if tv.lost_card(t["graphics"])[0] == why]
+        print("%s Tizen %s drawn by the processor, and slower: %s" % (paint("33", "The graphics card is not used."), ", ".join(slow) + (" is" if len(slow) == 1 else " are"), why))
+        if repair:
+            print("       Repair it: %s\n       Then stop and start the TV" % repair)
+
+
 def start(args):
     up, wanted = tv.running(), versions(args.version or ["9"])
     for v in wanted:
@@ -122,6 +131,7 @@ def start(args):
         os._exit(130)
     if failed:
         sys.exit(1)
+    say_lost_cards({v: t for v, t in tv.running().items() if v in wanted})
     print("See and control them: tvs view")
 
 
@@ -145,11 +155,12 @@ def status(args=None):
         t = up.get(v)
         age = "" if not t else "%d s" % t["age"] if t["age"] < 60 else "%d min" % (t["age"] // 60)
         state = paint("2", "off" if images.have(v) else "not downloaded") if not t else paint("32", "running, " + age) if t["ready"] else paint("33", "starting, " + age)
-        # who draws: the card is named once below, a reason for the processor stays on its line
-        print("  Tizen %-4s %s  %s%s" % (v, paint("2", str(year)), state, paint("2", "  " + ("gpu" if t["graphics"].startswith("gpu") else t["graphics"])) if t else ""))
+        # who draws: the card, or why it does not, is said once below
+        print("  Tizen %-4s %s  %s%s" % (v, paint("2", str(year)), state, paint("2", "  " + t["graphics"].partition(":")[0]) if t else ""))
     cards = sorted({t["graphics"][5:] for t in up.values() if t["graphics"].startswith("gpu: ")})
     if cards:
         print(paint("2", "  gpu: " + ", ".join(cards)))
+    say_lost_cards(up)
 
 
 def install(args):

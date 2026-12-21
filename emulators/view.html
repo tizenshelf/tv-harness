@@ -41,6 +41,9 @@ h1{font-size:16px;margin:0 8px 0 0;font-weight:700;white-space:nowrap}
 .tool.icon[aria-pressed=true]{background:var(--raised);border-color:var(--raised);color:var(--ink)}
 #more{display:none}
 #lost{grid-area:lost;margin:16px 16px 0;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:12px 16px;border-radius:10px;background:var(--raised);border:1px solid var(--bad)}
+#slow{grid-area:lost;margin:16px 16px 0;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:12px 16px;border-radius:10px;background:var(--raised);border:1px solid var(--rule)}
+#slow span{color:var(--ink2)}
+#slow .small{margin-left:auto}
 code{font:600 14px/1.3 ui-monospace,monospace;background:var(--ground);border-radius:6px;padding:3px 8px}
 #hint{position:fixed;z-index:2;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);margin:0;padding:12px 16px;border-radius:10px;background:var(--raised);color:var(--bad)}
 #hint:empty{display:none}
@@ -210,6 +213,7 @@ code{font:600 14px/1.3 ui-monospace,monospace;background:var(--ground);border-ra
   <button id="phone" class="tool" popovertarget="lan" hidden><svg viewBox="0 0 24 24"><path d="M3 5h11v9H3zM6 18h5M16 9h5v11h-5z"/></svg><span>Share</span></button>
 </header>
 <p id="lost" role="alert" hidden><b>The view has stopped.</b><span>The TVs run on. Start the view again:</span><code>tvs view</code></p>
+<p id="slow" role="status" hidden><b>The graphics card is not used</b><span></span><code></code><button class="small">Hide</button></p>
 <ul id="list" popover aria-label="TVs"></ul>
 <main id="tvs" tabindex="0" aria-label="TV screens. The keyboard is the remote of the chosen TV.">
   <div id="none" hidden><h2>No TV is running</h2><p>Start one here, or choose another version. One that is not on this computer yet downloads first.</p><button class="main">Start Tizen 9</button></div>
@@ -534,17 +538,27 @@ async function look() {
   const heard = answer && answer.ok ? await answer.json() : null
   missed = heard ? 0 : missed + 1
   if (far) door(missed > 2 ? 'net' : null); else lost(!heard)
-  if (!heard) return
+  if (!heard) return slow()
   tvs = heard.tvs
   far = heard.phone === null
   $('#phone').hidden = far
   $('#phone').setAttribute('aria-pressed', !!heard.phone)
   $('#phone span').textContent = heard.phone ? 'Shared' : 'Share'
-  paint()
+  paint(); slow()
   const tiled = shown().map(t => t.version), now = shown().map(t => t.version + t.pid + t.display).join()
   if (!tiled.includes(chosen)) choose(tiled.includes(location.hash.slice(1)) ? location.hash.slice(1) : tiled[tiled.length - 1] || null)
   else if (now !== was) layout()
   was = now
+}
+// The processor draws a TV that the card should draw: said until it is repaired or hidden, on the computer that can repair it
+let hidden = ''
+function slow() {
+  const t = tvs.find(t => t.lost_card && t.lost_card !== hidden), many = tvs.filter(t => t.lost_card).map(t => t.version)
+  $('#slow').hidden = !t || far || !$('#lost').hidden
+  if (!t) return
+  $('#slow span').textContent = `Tizen ${many.join(', ')} ${many.length > 1 ? 'are' : 'is'} slower: ${t.lost_card}.` + (t.repair ? ' Repair it, then stop and start the TV:' : '')
+  $('#slow code').textContent = t.repair; $('#slow code').hidden = !t.repair
+  $('#slow button').onclick = () => { hidden = t.lost_card; slow() }
 }
 function lost(now) { $('#lost').hidden = !now; room.classList.toggle('dim', now) }
 // Another device: the sharing ended ('off'), or the computer is not reached ('net'). The page comes back by itself

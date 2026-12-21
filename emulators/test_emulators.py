@@ -468,6 +468,26 @@ class Script(unittest.TestCase):
         self.assertFalse(os.path.exists("/proc/" + tv.read(here + "/up").strip()))
 
 
+class Card(unittest.TestCase):
+    """The graphics card that is not used is said, with the command that repairs it."""
+
+    def test_the_library_that_a_program_does_not_find_is_named(self):
+        loader = "/x/programs/usr/bin/weston: error while loading shared libraries: libdisplay-info.so.3: cannot open shared object file: No such file"
+        def lacks(said):
+            return subprocess.run(["bash", "-c", '. "$0/display.sh"; lacks weston "$1" "weston did not start"; echo "$WHY"', HERE, said], capture_output=True, text=True,
+                                  env=dict(os.environ, TVS_HOME="/nonexistent")).stdout.strip()
+        self.assertIn("needs libdisplay-info.so.3, which this computer does not have", lacks(loader))
+        self.assertEqual(lacks("caught signal 11"), "weston did not start")
+
+    def test_the_command_fits_the_reason(self):
+        with mock.patch.object(tv.shutil, "which", lambda name, **_: name == "apt"), mock.patch.object(tv.glob, "glob", lambda pattern: ["/dev/dri/renderD128"]):
+            self.assertEqual(tv.lost_card("software: weston needs libdisplay-info.so.3")[1], "sudo apt install weston xwayland")
+            self.assertEqual(tv.lost_card("software: no graphics card that this user may use")[1], "sudo usermod -aG render,video $USER")
+            self.assertEqual(tv.lost_card("software: the graphics card failed a test picture: no display"), ("the graphics card failed a test picture: no display", ""))
+        for fine in ("gpu: AMD", "software: asked for with TVS_GRAPHICS", ""):
+            self.assertEqual(tv.lost_card(fine), ("", ""))
+
+
 @unittest.skipUnless(shutil.which("Xvfb"), "Xvfb is not installed")
 class Display(unittest.TestCase):
     """The hidden display that the processor draws, and the remote on it."""

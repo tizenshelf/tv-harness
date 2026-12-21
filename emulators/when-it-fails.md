@@ -9,7 +9,7 @@ and the known differences between an emulator and a TV.
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
 | A TV does not start                                    | Read `logs/run.log` in `~/.local/share/tv-harness/emulators/tvs/<version>`                       |
 | "the quick start failed"                               | Nothing: the TV boots as a real one does, and the next start makes a new save                    |
-| `software:` in `tvs list`                              | The text after it gives the reason                                                               |
+| "The graphics card is not used"                        | Run the command that is below it, then stop and start the TV. An update can cause this           |
 | "an app with this id from another author is installed" | Add `--replace`. This also removes the data of that app                                          |
 | You cannot install programs (an immutable system)      | Put `weston`, `Xwayland` and the libraries in `~/.local/share/tv-harness/emulators/programs/usr` |
 
@@ -23,8 +23,8 @@ and the known differences between an emulator and a TV.
 | Debian, Ubuntu | `sudo apt install weston xwayland xvfb ffmpeg e2fsprogs openssl libsdl1.2debian libv4l-0 libpixman-1-0 libxtst6`                 |
 | Arch           | `sudo pacman -S weston xorg-xwayland xorg-server-xvfb ffmpeg e2fsprogs openssl sdl12-compat v4l-utils pixman libxtst`            |
 
-The graphics card draws the TVs when a test picture on it is correct. If not, the processor draws, and
-`tvs list` gives the reason. `TVS_GRAPHICS=software tvs start 9` does not use the card.
+The graphics card draws the TVs when a test picture on it is correct. If not, the processor draws, which is
+slower: `tvs start`, `tvs list` and the view say so, with the reason and the command that repairs it. `TVS_GRAPHICS=software tvs start 9` does not use the card.
 
 `tvs` was developed on Fedora with AMD graphics. Other systems are not tested yet: tell us in an
 [issue](https://github.com/tizenshelf/tv-harness/issues) how it goes.
