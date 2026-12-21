@@ -22,7 +22,7 @@ to tv-harness.
 
 ## Set up for development
 
-1. Install Node.js 20 or newer. CI runs Node 22 and 24.
+1. Install Node.js 20 or newer. CI runs Node 24, and Node 22 once a week.
 2. Fork the repository and clone your fork.
 3. Install the dependencies: `npm ci`.
 4. Install the browser: `npx playwright-core install chromium`.
