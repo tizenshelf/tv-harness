@@ -16,6 +16,11 @@ INSTALL = {
     "apt": "sudo apt install weston xwayland xvfb ffmpeg e2fsprogs openssl libsdl1.2debian libv4l-0 libpixman-1-0 libxtst6",
     "pacman": "sudo pacman -S weston xorg-xwayland xorg-server-xvfb ffmpeg e2fsprogs openssl sdl12-compat v4l-utils pixman libxtst",
 }
+WITH_CARD = {
+    "dnf": "sudo dnf install weston xorg-x11-server-Xwayland",
+    "apt": "sudo apt install weston xwayland",
+    "pacman": "sudo pacman -S weston xorg-xwayland",
+}
 CONFIG = """[[VARIABLES]]
 skin_path={skin}
 vms_path={tvs}
@@ -123,9 +128,21 @@ def running() -> dict[str, dict[str, Any]]:
     return found
 
 
+def lost_card(graphics: str) -> tuple[str, str]:
+    """Why the processor draws a TV that the graphics card should draw, and the command that repairs it: ("", "") when all is well."""
+    who, _, why = graphics.partition(": ")
+    if who != "software" or why.startswith("asked for"):
+        return "", ""
+    if re.search("weston|xwayland", why, re.I):
+        return why, next((WITH_CARD[m] for m in WITH_CARD if shutil.which(m)), "")
+    return why, "sudo usermod -aG render,video $USER" if "may use" in why and glob.glob("/dev/dri/renderD*") else ""
+
+
 def listing() -> list[dict[str, Any]]:
     """Every version and its state, for a program (tvs list --json, the view)."""
     up = running()
+    for tv in up.values():
+        tv["lost_card"], tv["repair"] = lost_card(tv["graphics"])
     return [dict(up.get(v, {}), version=v, year=year, downloaded=images.have(v), state="off" if v not in up else "on" if up[v]["ready"] else "starting")
             for v, year in images.YEARS.items()]
 
@@ -219,7 +236,7 @@ def start(version, say, graphics="auto", live_tv=False):
     if boot(version, files, say, graphics, live_tv):
         return
     # a driver can pass the test picture and still fail under a whole TV: one more start, without the card
-    if not read(folder(version) + "/graphics").startswith("gpu") or graphics != "auto" or not boot(version, files, say, "software", live_tv):
+    if not read(folder(version) + "/graphics").startswith("gpu") or graphics != "auto" or not boot(version, files, say, "failed", live_tv):
         raise Problem("the emulator of Tizen %s ended:\n%s" % (version, read(folder(version) + "/logs/run.log")[-1500:]))
 
 
