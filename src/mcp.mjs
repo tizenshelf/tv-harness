@@ -127,7 +127,8 @@ const TOOLS = [
     properties: {
       only: {
         type: "string",
-        description: "Lines that match this pattern, such as ConsoleMessage|AbCdEfGhIj."
+        description:
+          "Lines that match this pattern. The app's console on an emulator: ConsoleMessage|CONSOLE (Tizen 6.0 and 6.5 do not log it)."
       },
       lines: { type: "integer", description: "The last lines, default 30." }
     },

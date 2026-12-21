@@ -26,4 +26,4 @@ Rules that a TV adds:
 - In TizenShelf, a service reaches only the hosts that its catalog entry names.
 
 Test with the skill run-a-tv-app. For a `mods` module the harness shows the start page, not the changed
-website: test the script in a desktop browser first, then on a TV.
+website: test the script in a desktop browser first, then on an emulator (skill test-on-tizen-versions).
