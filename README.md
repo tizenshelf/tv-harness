@@ -1,11 +1,19 @@
-# tv-harness
+<h1 align="center">tv-harness</h1>
 
-Build, test and measure apps for Samsung TVs on your computer, without a TV.
+<p align="center">Build, test and measure apps for Samsung TVs on your computer, without a TV.</p>
 
-![The TizenShelf store, a TV app, as the harness runs it: its Home screen at the TV's 1920x1080, with the focus on TizenTube. The picture is from the command `shot`.](https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/hero.jpg)
+<p align="center">
+<a href="docs/commands.md"><b>Commands</b></a> ·
+<a href="emulators/README.md"><b>Emulators</b></a> ·
+<a href="docs/build-a-module.md"><b>Build a module</b></a>
+</p>
 
-[![CI](https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/ci.yml?branch=main&label=CI)](https://github.com/tizenshelf/tv-harness/actions/workflows/ci.yml)
-[![Licence: MIT](https://img.shields.io/github/license/tizenshelf/tv-harness?label=licence)](LICENSE)
+<p align="center">
+<a href="https://github.com/tizenshelf/tv-harness/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/ci.yml?branch=main&label=CI" alt="CI"></a>
+<a href="LICENSE"><img src="https://img.shields.io/github/license/tizenshelf/tv-harness?label=licence" alt="Licence: MIT"></a>
+</p>
+
+<p align="center"><img src="https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/hero.jpg" alt="The TizenShelf store, a TV app, as the harness runs it: its Home screen at the TV's 1920x1080, with the focus on TizenTube. The picture is from the command shot."></p>
 
 ## Start
 
@@ -50,17 +58,11 @@ emulators/tvs install path/to/App.wgt 9
 
 `emulators/tvs share` opens the same view on your phone or another computer. [The emulators](emulators/README.md).
 
-## Where to go next
+## Docs
 
-| You want to                                   | Read                                     |
-| --------------------------------------------- | ---------------------------------------- |
-| Make a TizenBrew module, from an empty folder | [Build a module](docs/build-a-module.md) |
-| See every command and option                  | [Commands](docs/commands.md)             |
-| Find out why a screen is slow                 | [Measuring](docs/measuring.md)           |
-| Run as another TV, or as your own             | [Profiles](docs/profiles.md)             |
-| Test on Tizen 3.0 to 10, without a TV         | [Emulators](emulators/README.md)         |
-| Work on it with an AI agent                   | [For agents](AGENTS.md)                  |
-| Help the project                              | [Contributing](CONTRIBUTING.md)          |
+[Build a module](docs/build-a-module.md) · [Commands](docs/commands.md) ·
+[Measuring](docs/measuring.md) · [Profiles](docs/profiles.md) · [Emulators](emulators/README.md) ·
+[Contributing](CONTRIBUTING.md)
 
 Run only apps that you trust: an app has a TV's freedoms here, not a
 browser's. [What the harness trusts](SECURITY.md#what-the-harness-trusts).
