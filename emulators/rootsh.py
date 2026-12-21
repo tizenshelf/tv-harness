@@ -23,7 +23,7 @@ def cksum(data):
 
 def run(path: str, command: str, seconds: float = 60) -> tuple[str, int]:
     """Returns what the command printed and its exit code. TimeoutError: the TV ends the command by itself."""
-    end, ident = time.time() + seconds, uuid.uuid4().hex[:8]
+    end, ident = time.monotonic() + seconds, uuid.uuid4().hex[:8]
     limit, code = max(1, int(seconds)), base64.b64encode(command.encode()).decode()
     line = "\nQ %s %d %d %s\n" % (ident, limit, cksum(("%s %d %s" % (ident, limit, code)).encode()), code)
     answer = re.compile(rb"\nB%s\n(.*?)\nE%s:(\d+):(\d+)\n" % (ident.encode(), ident.encode()), re.S)
@@ -31,11 +31,11 @@ def run(path: str, command: str, seconds: float = 60) -> tuple[str, int]:
     with socket.socket(socket.AF_UNIX) as link:
         link.settimeout(seconds)  # nobody listens in a TV that hangs, and then even this waits
         link.connect(path)
-        while time.time() < end:
-            if time.time() >= again:  # nobody listened yet, or the line or the answer was lost
+        while time.monotonic() < end:
+            if time.monotonic() >= again:  # nobody listened yet, or the line or the answer was lost
                 link.sendall(line.encode())
-                again, pause = time.time() + pause, pause * 2
-            link.settimeout(max(0.05, min(again, end) - time.time()))
+                again, pause = time.monotonic() + pause, pause * 2
+            link.settimeout(max(0.05, min(again, end) - time.monotonic()))
             try:
                 part = link.recv(65536)
             except socket.timeout:

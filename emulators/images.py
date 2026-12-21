@@ -11,7 +11,6 @@ from typing import Callable, Optional
 import sign
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-HOME = os.environ.get("TVS_HOME") or os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "tv-harness", "emulators")
 YEARS = {"3.0": 2017, "4.0": 2018, "5.0": 2019, "5.5": 2020, "6.0": 2021, "6.5": 2022, "7": 2023, "8": 2024, "9": 2025, "10": 2026}
 SERVER = "https://download.tizen.org/sdk/extensions/tv_extensions"
 ARCHIVE = "https://developer.samsung.com/smarttv/file/"  # listed on developer.samsung.com/smarttv/develop/tools/tv-extension/archive.html
@@ -31,11 +30,30 @@ LIST = "pkg_list_ubuntu-64"
 IMAGE = r"tv-([\d.]+-)?samsung-(public-emulator-image-x86(-64)?|emulator-kernel-x86|emulator-resources|emulator-qemu-skins)"
 EMULATOR = r"tv-samsung-(emulator-qemu-x86|emulator-lib|libav)"  # the newest emulator runs every version
 LICENCE = r"tv-samsung-emulator-qemu-common"  # a small package that holds Samsung's licence
-PROGRAM = os.path.join(HOME, "emulator/data/platforms/tizen-10.0/tv-samsung/emulator")
 
 
 class Problem(Exception):
     """What went wrong, and what the person can do about it."""
+
+
+def plain(home: str) -> str:
+    """The folder by a name that the emulator can read. Its settings end a path at a space and an option at a comma, and
+    the path of a socket has at most 107 letters. A folder with another name gets a link to it in /tmp."""
+    if re.fullmatch(r"[^\s,]{1,85}", home):
+        return home
+    link = "/tmp/tvs-%d-%s" % (os.getuid(), hashlib.sha1(home.encode()).hexdigest()[:10])
+    if not os.path.lexists(link):
+        try:
+            os.symlink(home, link)
+        except FileExistsError:
+            pass  # another tvs made it now
+    if os.lstat(link).st_uid != os.getuid() or os.readlink(link) != home:
+        sys.exit("error: %s is not yours\n       Set TVS_HOME to a folder without a space in its name" % link)
+    return link
+
+
+HOME = plain(os.path.abspath(os.environ.get("TVS_HOME") or os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "tv-harness", "emulators")))
+PROGRAM = os.path.join(HOME, "emulator/data/platforms/tizen-10.0/tv-samsung/emulator")
 
 
 class Refused(Problem):
@@ -239,13 +257,13 @@ class Lock:
 
     def __enter__(self):
         self.file = open(self.path, "a+")
-        late = time.time() + self.longest
+        late = time.monotonic() + self.longest
         while True:
             try:
                 fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except OSError:
-                if time.time() > late:
+                if time.monotonic() > late:
                     self.file.seek(0)
                     owner = self.file.read()
                     self.file.close()

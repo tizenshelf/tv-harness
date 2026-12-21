@@ -51,7 +51,10 @@ class Stream:
 
     def close(self):
         if self.remote:
-            self.tv.send(b"CLSE", self.number, self.remote)
+            try:
+                self.tv.send(b"CLSE", self.number, self.remote)
+            except OSError:
+                pass  # the TV has gone, and the stream with it
             self.remote = None
 
 
@@ -179,7 +182,7 @@ def get(tv, inside, path):
 
 def page(tv, inside, seconds=20):
     """The address of the app's page. It comes some time after the app was opened."""
-    end = time.time() + seconds
+    end = time.monotonic() + seconds
     while True:
         try:
             pages = [p for p in json.loads(get(tv, inside, "/json")) if p.get("type", "page") == "page" and p.get("webSocketDebuggerUrl")]
@@ -187,7 +190,7 @@ def page(tv, inside, seconds=20):
                 return urllib.parse.urlsplit(pages[0]["webSocketDebuggerUrl"]).path
         except (OSError, ValueError):
             pass
-        if time.time() > end:
+        if time.monotonic() > end:
             raise Problem("the app's DevTools do not answer. Is the app still open?")
         time.sleep(0.3)
 
@@ -244,8 +247,8 @@ class Page:
         code = ("(function(){var d=window[%s]={};function done(k){return function(v){d[k]=k=='bad'?String(v&&v.message||v):v===undefined?null:v;d.end=1}}"
                 "try{var v=(0,eval)(%s);v&&typeof v.then=='function'?v.then(done('ok'),done('bad')):done('ok')(v)}catch(e){done('bad')(e)}})()") % (json.dumps(name), json.dumps(expression))
         self.ask("Runtime.evaluate", expression=code)
-        end = time.time() + 30
-        while time.time() < end:
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
             said = self.ask("Runtime.evaluate", expression="(function(d){if(!d)return 'null';if(d.end)delete window[%s];return d.end?JSON.stringify(d):''})(window[%s])" % (json.dumps(name), json.dumps(name)), returnByValue=True)["result"].get("value")
             if said == "null":
                 raise Problem("the app went to another page")

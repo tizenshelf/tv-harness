@@ -113,13 +113,16 @@ def running() -> dict[str, dict[str, Any]]:
                 words = file.read().decode(errors="replace").split("\0")
             if not words[0].endswith("emulator-x86_64") or "--conf" not in words:
                 continue
-            path, name = os.path.split(words[words.index("--conf") + 1])
-            if name != "vm.conf" or os.path.dirname(path) != TVS:
+            conf = words[words.index("--conf") + 1]
+            version = os.path.basename(os.path.dirname(conf))
+            path = folder(version)
+            # (a home that was moved while the TV ran has its files, and the emulator still names the old place)
+            if conf != path + "/vm.conf" and (os.path.exists(conf) or read(path + "/ready").strip() != pid):
                 continue
             with open("/proc/%s/environ" % pid, "rb") as file:
                 display = int(re.search(rb"(?:^|\0)DISPLAY=:(\d+)", file.read()).group(1))
             group, born = (read("/proc/%s/stat" % pid).rsplit(")", 1)[1].split()[n] for n in (2, 19))
-            found[os.path.basename(path)] = {
+            found[version] = {
                 "pid": int(pid), "group": int(group), "display": display, "port": 26101 + 10 * (display - 77),
                 "ready": read(path + "/ready").strip() == pid, "graphics": read(path + "/graphics").strip(),
                 "age": int(float(read("/proc/uptime").split()[0]) - int(born) / os.sysconf("SC_CLK_TCK"))}
@@ -226,9 +229,12 @@ no_more = threading.Event()  # Ctrl-C: no TV starts after it
 launched: set[str] = set()  # by this process
 
 
-def ports():
+SHARED = "/tmp"  # not TMPDIR, which two programs of one person can have different
+
+
+def ports() -> images.Lock:
     """One start or stop at a time on this computer: the ports and the displays are the computer's, whatever TVS_HOME is."""
-    return images.Lock("tvs-ports-%d" % os.getuid(), tempfile.gettempdir(), 120)  # two users of one computer can still meet
+    return images.Lock("tvs-ports-%d" % os.getuid(), SHARED, 120)  # two users of one computer can still meet
 
 
 def boot_turn(say):
@@ -286,7 +292,8 @@ def start_alone(version, say, graphics, live_tv):
         return
     # a driver can pass the test picture and still fail under a whole TV: one more start, without the card
     if not read(folder(version) + "/graphics").startswith("gpu") or graphics != "auto" or not boot(version, files, say, "failed", live_tv):
-        raise Problem("the emulator of Tizen %s ended:\n%s" % (version, read(folder(version) + "/logs/run.log")[-1500:]))
+        why = re.findall(r"^emulator-x86_64: (.*)", read(folder(version) + "/logs/run.log"), re.M)
+        raise Problem("its emulator ended%s\n       Start it again. If it ends again, see when-it-fails.md" % (": " + re.sub(r"\S*/\S*", "...", why[-1]) if why else ""))
 
 
 def not_stopped(version: str) -> None:
@@ -409,9 +416,9 @@ def launch(version, files, graphics, held=False, save=None):
             launched.add(version)
             run = subprocess.Popen(own_group() + [os.path.join(HERE, "run.sh"), here, str(slot)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
                                    env=dict(os.environ, TVS_HOME=HOME, TVS_PROGRAM=images.PROGRAM, TVS_GRAPHICS=graphics, TVS_HOLD="tvs_hold" if held else ""))
-        late = time.time() + 60
+        late = time.monotonic() + 60
         while run.poll() is None and not (version in running() and taken(26101 + 10 * slot)):
-            if time.time() > late:
+            if time.monotonic() > late:
                 run.terminate()
                 run.wait()
                 raise Problem("the emulator did not open its port")
@@ -476,7 +483,7 @@ def boot(version, files, say, graphics, live_tv, save=None):
 
 def wake(path, run, live_tv):
     """Waits until a TV is back from disk, gives it its devices and lets it go on."""
-    end = time.time() + 30
+    end = time.monotonic() + 30
     while run.poll() is None:
         try:
             # what is sent before the save is loaded is lost: QEMU says when the TV runs
@@ -486,7 +493,7 @@ def wake(path, run, live_tv):
                 return
         except OSError:
             pass
-        if time.time() > end:
+        if time.monotonic() > end:
             raise TimeoutError("the save did not load")
         time.sleep(0.02)
 
@@ -495,8 +502,8 @@ def wait_ready(path, run, seconds):
     """Ready: packages are listed and the installer runs, the same process as two seconds before.
 
     The TV starts its installer late, when Home is up: it is asked for as soon as the root shell answers."""
-    end, seen, since, answered = time.time() + seconds, None, 0, False
-    while time.time() < end and run.poll() is None:
+    end, seen, since, answered = time.monotonic() + seconds, None, 0, False
+    while time.monotonic() < end and run.poll() is None:
         try:
             text, _ = rootsh.run(path, 'pkgcmd -l 2>/dev/null | grep -c pkgid; [ -e /run/was_ready ] && pidof webappservice '
                                        '|| systemctl start --no-block org.tizen.webappservice', 25 if answered else 3)
@@ -506,10 +513,10 @@ def wait_ready(path, run, seconds):
             continue
         found = re.fullmatch(r"\s*[1-9]\d*\s+(\d[\d ]*)\s*", text)
         if found and found.group(1) == seen:
-            if time.time() - since >= 2:
+            if time.monotonic() - since >= 2:
                 return
         else:
-            seen, since = found and found.group(1), time.time()
+            seen, since = found and found.group(1), time.monotonic()
         time.sleep(0.3)
     if run.poll() is None:
         raise Problem("the TV did not finish its start in %d seconds" % seconds)
@@ -552,9 +559,9 @@ def settle(live_tv):
 
 
 def gone(pid: int, seconds: float) -> bool:
-    late = time.time() + seconds
+    late = time.monotonic() + seconds
     while os.path.exists("/proc/%d" % pid):
-        if time.time() > late:
+        if time.monotonic() > late:
             return False
         time.sleep(0.05)
     return True
@@ -779,7 +786,7 @@ def install(app, names, replace=False, launch=True):
                         text, _ = shell(version, "F=%s; wascmd -u %s >/dev/null 2>&1; %s" % (file, package, put), 180)
                     if "install completed" in text:
                         if launch:
-                            shell(version, "wascmd -r " + ident)
+                            open_app(version, ident)
                         results[version] = None
                     elif re.search(r"author certificate not match|118\s*,\s*-11", text, re.I):
                         results[version] = "an app with this id from another author is installed. Add --replace to remove it and its data"
@@ -795,6 +802,11 @@ def install(app, names, replace=False, launch=True):
             for thread in threads:
                 thread.join()
     return ident, results
+
+
+def open_app(version: str, app: str) -> bool:
+    """The TV's clock stood still while this computer slept, and a website refuses an old clock: it is set again."""
+    return "launched" in shell(version, "date -s @%d >/dev/null; wascmd -r %s" % (time.time(), app))[0]
 
 
 def close(version, app):
@@ -814,8 +826,8 @@ def open_with_devtools(version, app):
     with open(folder(version) + "/devtools", "w") as file:
         file.write(str(inside))
     # the TV shows an empty page first: wait for the app's own
-    end = time.time() + 30
-    while time.time() < end:
+    end = time.monotonic() + 30
+    while time.monotonic() < end:
         try:
             if evaluate(version, "document.readyState=='complete'&&location.protocol!='about:'"):
                 return inside
@@ -831,7 +843,7 @@ def evaluate(version, expression):
         raise Problem("no app was opened with DevTools on Tizen %s\n       Open one: tvs open --devtools <app id> %s" % (version, version))
     # The developer port serves one client at a time. An app that uses it too, such as a store, ends our
     # connection: try again until the page has the expression, never after that.
-    end = time.time() + 20
+    end = time.monotonic() + 20
     while True:
         tv = page = None
         try:
@@ -842,7 +854,7 @@ def evaluate(version, expression):
         except OSError:
             if tv:
                 tv.close()
-            if time.time() > end:
+            if time.monotonic() > end:
                 raise
             time.sleep(0.3)
     with tv:

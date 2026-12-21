@@ -187,7 +187,7 @@ def open_app(args):
     for v in targets(args.version):
         if args.devtools:
             tv.open_with_devtools(v, ident(args.app))
-        elif "launched" not in tv.shell(v, "wascmd -r " + ident(args.app))[0]:
+        elif not tv.open_app(v, ident(args.app)):
             failed.append(v)
         print("Tizen %s: %s" % (v, "there is no app %s. tvs apps lists what is installed" % args.app if v in failed else "opened " + args.app))
     sys.exit(1 if failed else 0)

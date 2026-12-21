@@ -28,6 +28,11 @@ def read(name):
         return file.read()
 
 
+def seconds() -> float:
+    """Seconds that no change of the clock moves, and that go on while this computer sleeps."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
 class Roster:
     """Every version and its state, looked up at most twice a second, and the starts and installs under way."""
     lock, at = threading.Lock(), 0.0
@@ -37,12 +42,12 @@ class Roster:
     @classmethod
     def now(cls) -> "list[dict[str, Any]]":
         with cls.lock:
-            if time.time() - cls.at > 0.5:
+            if time.monotonic() - cls.at > 0.5:
                 cls.tvs = listing()
-                cls.at = time.time()
+                cls.at = time.monotonic()
             for tv in cls.tvs:
                 note = cls.notes.get(tv["version"])
-                if note and note[1] < time.time():
+                if note and note[1] < time.monotonic():
                     cls.notes.pop(tv["version"])
                     note = None
                 tv["note"] = note[0] if note else ""
@@ -56,7 +61,7 @@ class Roster:
 
     @classmethod
     def note(cls, version: str, text: str, seconds: float = 600) -> None:
-        cls.notes[version] = (text, time.time() + seconds)
+        cls.notes[version] = (text, time.monotonic() + seconds)
 
 
 def screen(display: int) -> str:
@@ -91,7 +96,7 @@ class Camera:
         with cls.lock:
             for camera in cls.all.values():
                 if camera.display == display:
-                    camera.lively = time.time() + cls.STILL
+                    camera.lively = time.monotonic() + cls.STILL
                     camera.pace()
 
     def leave(self):
@@ -109,7 +114,7 @@ class Camera:
 
     def __init__(self, display, width, rate):
         self.key, self.users, self.number, self.picture, self.display = (display, width, rate), 0, 0, b"", display
-        self.screen, self.next, self.lively, self.rate = screen(display), None, time.time() + self.STILL, rate
+        self.screen, self.next, self.lively, self.rate = screen(display), None, time.monotonic() + self.STILL, rate
         self.film("process", self.rate)
 
     def film(self, name, rate):
@@ -123,7 +128,7 @@ class Camera:
 
     def pace(self):
         """Starts the reader for the rate that the screen needs now. It takes over with its first picture."""
-        rate = self.key[2] if time.time() < self.lively else RATES[0]
+        rate = self.key[2] if time.monotonic() < self.lively else RATES[0]
         if rate != self.rate and not self.next and self.users:
             self.rate = rate
             self.film("next", rate)
@@ -144,7 +149,7 @@ class Camera:
                         break
                     moved = picture != self.picture
                     if moved and self.picture:
-                        self.lively = time.time() + self.STILL
+                        self.lively = time.monotonic() + self.STILL
                     self.pace()
                 if moved:
                     with fresh:
@@ -221,7 +226,7 @@ class Phone:
         system = words((("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Windows", "Windows"), ("Mac OS", "Mac"), ("Linux", "Linux")))
         token = secrets.token_urlsafe(16)
         cls.guests[token] = {"id": secrets.token_hex(4), "kind": "Phone" if system in ("Android", "iPhone") else "Tablet" if system == "iPad" else "Computer",
-                             "what": program + (" on " + system if system else ""), "since": time.time(), "seen": time.time()}
+                             "what": program + (" on " + system if system else ""), "since": seconds(), "seen": seconds()}
         return token
 
     @classmethod
@@ -267,7 +272,7 @@ class Phone:
                 return "this computer is in no network"
             if ipaddress.ip_address(address).is_global:
                 return "this computer is on the internet directly (%s), and not behind a router: everybody could reach the TVs" % address
-            cls.used = time.time()
+            cls.used = seconds()
             cls.renew()
             why = cls.listen(address)
             if not why:
@@ -321,7 +326,7 @@ class Phone:
             with cls.lock:
                 if cls.key != key:
                     return
-                if time.time() - cls.used > cls.IDLE:
+                if seconds() - cls.used > cls.IDLE:
                     cls.key, cls.guests = "", {}
                     return cls.drop()
                 address = cls.where()
@@ -347,7 +352,7 @@ class Phone:
         server = cls.server
         if not server or not cls.key:
             return {"on": bool(cls.key), "url": "", "at": "", "code": "", "guests": []}
-        numbers, now = "%s:%d" % server.server_address[:2], time.time()
+        numbers, now = "%s:%d" % server.server_address[:2], seconds()
         guests = [{**guest, "since": int(now - guest["since"]), "seen": int(now - guest["seen"])} for guest in cls.guests.values()]
         return {"on": True, "url": "http://%s/?k=%s" % (numbers, cls.key), "at": "%s:%d" % (cls.name, server.server_address[1]) if cls.name else numbers,
                 "numbers": numbers, "code": cls.code if cls.wrong < cls.WRONG else "", "guests": guests}
@@ -411,7 +416,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Is the device of this request still let in? Notes that it is in use."""
         guest = Phone.guests.get(self.guest)
         if guest:
-            guest["seen"] = Phone.used = time.time()
+            guest["seen"] = Phone.used = seconds()
         return bool(guest)
 
     def come_in(self, query):
@@ -436,7 +441,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             return self.answer(404)
         if Phone.right(self.rfile.read(size).decode(errors="replace")):
-            Phone.used = time.time()
+            Phone.used = seconds()
             return self.let_in()
         left = Phone.WRONG - Phone.wrong
         why = "That code is not right. %s left." % ("1 try is" if left == 1 else "%d tries are" % left) if left > 0 else "Too many wrong codes. On the other computer, turn the sharing off and on for a new one."
