@@ -340,6 +340,33 @@ class Memory(unittest.TestCase):
         self.assertEqual(self.give_back(500, []), (0, []))
 
 
+class Remote(unittest.TestCase):
+    LAYOUT = "32\nXF86Back 1\n9 10 keyboard\nReturn 28 keyboard\nDown 108 keyboard repeat\n"
+
+    def test_each_key_goes_into_the_remote_device_in_one_write(self):
+        sent = []
+        shell = lambda version, command, seconds=60: (sent.append(command), (self.LAYOUT, 0) if "LONG_BIT" in command else ("", 0))[1]
+        with mock.patch.object(tv, "shell", shell):
+            tv.press("9", ["9", "OK"])
+            with self.assertRaisesRegex(images.Problem, "no key Red"):
+                tv.press("9", ["Red"])
+        writes = re.findall(r"echo (\S+) \| base64 -d >&3", sent[1])
+        events = [struct.unpack("<iiHHi", base64.b64decode(w)[n:n + 16]) for w in writes for n in range(0, 64, 16)]
+        self.assertEqual([e[2:] for e in events[:4]], [(1, 10, 1), (0, 0, 0), (1, 10, 0), (0, 0, 0)])  # the digit 9: code 10
+        self.assertEqual(events[4][2:4], (1, 28))
+        self.assertIn("wt61p807 rc device", sent[1])
+
+    def test_the_address_is_typed_from_its_last_box_and_saved_from_the_first(self):
+        steps = dict(tv.developer_mode_steps("on", "192.0.2.18"))
+        self.assertEqual(steps["dialog"], list("12345"))
+        self.assertEqual(steps["on"], ["Up", "Up", "OK"])
+        self.assertEqual(steps["address"], ["Up", "Up", "Down", "Right", "Right", "Right", "1", "8", "Left", "2", "Left", "0", "Left", "1", "9", "2"])
+        self.assertEqual(steps["save"], ["Down", "OK"])
+        self.assertNotIn("on", dict(tv.developer_mode_steps("address", "127.0.0.1")))
+        for bad in ("1.2.3", "256.0.0.1", "a.b.c.d"):
+            self.assertRaises(images.Problem, tv.developer_mode_steps, "on", bad)
+
+
 class Script(unittest.TestCase):
     def test_run_sh_ends_its_emulator_at_once_and_ends_after_it(self):
         folder = tempfile.TemporaryDirectory()

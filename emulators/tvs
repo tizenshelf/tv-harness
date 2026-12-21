@@ -2,7 +2,7 @@
 """tvs: real Samsung TV systems on this computer, from Tizen 3.0 (2017) to Tizen 10 (2026)."""
 import argparse, concurrent.futures, difflib, json, os, re, shutil, subprocess, sys, tempfile, time
 
-import check, devtools, images, keys, tv
+import check, devtools, images, tv
 from images import HERE, HOME, YEARS, Problem
 
 EXAMPLES = """start here:
@@ -223,27 +223,73 @@ def remove(args):
 
 
 def key(args):
-    by_name = {n.lower(): n for n in keys.REMOTE}
-    given = [w for w in args.key if re.fullmatch(r"\d+(\.\d+)?", w) is None and w != "all"]
-    for word in given:
-        if word.lower() not in by_name:
-            raise Problem("no key %s\n       Keys: %s" % (word, " ".join(sorted(keys.REMOTE))))
+    """The first word names the TVs (9, 9,10 or all), the others are keys: digits are keys, not versions."""
+    names = {n.lower(): n for n in tv.KEY_NAMES}
+    given = [names.get(w.lower(), w) for w in args.key[1:]]
     if not given:
-        raise Problem("which key?\n       For example: tvs key 9 Right OK")
-    up = targets([w for w in args.key if w not in given])
+        raise Problem("which key?\n       For example: tvs key 9 Right OK, or tvs key 9 1 2 3 4 5")
+    up = targets(args.key[0].split(","))
     for v in up if args.expect else ():
         if not tv.evaluate(v, "document.querySelector(%s)!==null" % json.dumps(args.expect)):
             raise Problem("not pressed: nothing on Tizen %s matches %s" % (v, args.expect))
-    for t in up.values():
-        subprocess.run([sys.executable, os.path.join(HERE, "keys.py"), str(t["display"]), *(by_name[w.lower()] for w in given)], check=True)
+    for v in up:
+        tv.press(v, given)
+
+
+def type_text(args):
+    for v in targets([args.version]):
+        tv.press(v, list(args.text))
+
+
+def picture(v, t, folder, width, name=None):
+    path = os.path.abspath(os.path.join(folder, "tizen-%s-%s.png" % (v, name or time.strftime("%H%M%S"))))
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "1920x1080",
+                    "-i", ":%d+12,12" % t["display"], "-frames:v", "1", "-vf", "scale=%d:-2:flags=area" % width, path], check=True)
+    return path
 
 
 def shot(args):
     for v, t in targets(args.version).items():
-        path = os.path.abspath(os.path.join(args.folder, "tizen-%s-%s.png" % (v, time.strftime("%H%M%S"))))
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "1920x1080",
-                        "-i", ":%d+12,12" % t["display"], "-frames:v", "1", "-vf", "scale=%d:-2:flags=area" % args.width, path], check=True)
-        print(path)
+        print(picture(v, t, args.folder, args.width))
+
+
+def screen_now(t):
+    """The screen, small and grey: enough to see that a dialog came."""
+    return subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "x11grab", "-video_size", "1920x1080", "-i", ":%d+12,12" % t["display"], "-frames:v", "1",
+                           "-vf", "scale=96:54,format=gray", "-f", "rawvideo", "-"], check=True, capture_output=True).stdout
+
+
+def same(screen, other):
+    return sum(abs(a - b) for a, b in zip(screen, other)) < len(screen) * 2  # under 1 % of the light changed
+
+
+def devmode(args):
+    """Sets Developer Mode with the remote's keys, as a person does, with a picture after each group of keys.
+
+    Keys other than digits go only to a dialog that came: in Apps, OK and Down can open, move or delete an app."""
+    v, t = next(iter(targets([args.version]).items()))
+    os.makedirs(args.folder, exist_ok=True)
+    stamp = time.strftime("%H%M%S")
+    for step, keys in tv.developer_mode_steps(args.what, args.address):
+        if step == "apps":
+            tv.open_apps(v)
+        elif not tv.apps_focused(v):
+            raise Problem("Apps lost the focus before the step %s: no more keys sent" % step)
+        else:
+            tv.press(v, keys)
+        time.sleep(tv.STEP_WAIT_S[step])
+        now = screen_now(t)
+        print("%-8s %s" % (step, picture(v, t, args.folder, 960, "%s-%s" % (stamp, step))), flush=True)
+        if step == "dialog" and same(now, before):
+            tv.press(v, keys)  # digits are safe to send again: Apps that has just opened can miss them (Tizen 3.0, 1 run in 3)
+            time.sleep(tv.STEP_WAIT_S[step])
+            now = screen_now(t)
+            if same(now, before):
+                raise Problem("1 2 3 4 5 opened no dialog on Tizen %s: no more keys sent" % v)
+        before = now
+    state = tv.developer_mode(v)
+    print("mode %s, address %s" % (state["mode"], state["address"]))
+    sys.exit(0 if state == {"mode": "1", "address": args.address} else 1)
 
 
 def check_video(args):
@@ -341,8 +387,12 @@ def main():
     command("eval", evaluate, "run JavaScript in the app that was opened with DevTools", (("version",), {}), (("javascript",), {}))
     command("apps", apps, "the apps on a TV", some, (("--system",), dict(action="store_true", help="also Samsung's own")))
     command("remove", remove, "remove an app and its data", (("package",), dict(help="package id, as tvs apps lists it")), some)
-    command("key", key, "press keys of the remote: tvs key 9 Right Right OK", (("key",), dict(nargs="+", help="a version first, then keys")),
+    command("key", key, "press keys of the remote: tvs key 9 Right Right OK, tvs key 9,10 1 2 3", (("key",), dict(nargs="+", help="the version (9, 9,10 or all), then keys: %s, digits, or a name of the TV's key list" % " ".join(tv.KEY_NAMES))),
             (("--expect",), dict(metavar="SELECTOR", help="press only if this matches something in the app (opened with --devtools)")))
+    command("devmode", devmode, "set Developer Mode with the remote's keys: tvs devmode 9 on 10.0.2.2, tvs devmode 9 address 127.0.0.1",
+            (("version",), {}), (("what",), dict(choices=("on", "address"), help="on: turn it on and set the address; address: only the address")),
+            (("address",), {}), (("--folder",), dict(default=".", help="where the pictures go (default: here)")))
+    command("type", type_text, "type digits with the remote: tvs type 9 192168", (("version",), {}), (("text",), dict(help="digits")))
     command("shot", shot, "save a picture of the screen", some, (("--width",), dict(type=int, default=1920, help="default 1920; 960 is enough to see what is on the screen")), (("--folder",), dict(default=".", help="where to (default: here)")))
     command("shell", root_shell, "run a command as root inside a TV", (("version",), {}), (("command",), dict(nargs="+")), (("--seconds",), dict(type=int, default=60, help="longest time it may take")))
     command("log", log, "the TV's system log", some, (("--only",), dict(help="lines that match this pattern")), (("--lines",), dict(type=int, default=60)))
