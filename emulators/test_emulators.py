@@ -269,6 +269,14 @@ class Starts(unittest.TestCase):
                 self.assertEqual(self.boots, ["save", "cold"])
                 self.assertFalse(os.path.exists(self.save))
 
+    def test_a_computer_that_cannot_start_a_tv_now_keeps_the_save(self):
+        def boot(save):
+            raise images.Refused("ten TVs run already")
+        os.mkdir(self.save)
+        with self.assertRaisesRegex(images.Problem, "ten TVs"):
+            self.start(lambda *_: self.fail("the save was made again"), boot)
+        self.assertEqual((self.boots, os.path.exists(self.save)), (["save"], True))
+
     def test_a_start_copies_no_disk(self):
         ran, here = [], self.folder.name
         os.mkdir(here + "/skin")
@@ -296,6 +304,62 @@ class Starts(unittest.TestCase):
             raise images.Problem("the TV could not be saved")
         self.start(keep, lambda save: True)
         self.assertEqual(self.boots, ["cold"])
+
+
+class Ends(unittest.TestCase):
+    """A TV whose processes were killed from outside."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.enterContext(mock.patch.object(tv, "TVS", folder.name))
+        self.enterContext(mock.patch.object(tempfile, "tempdir", folder.name))
+        os.mkdir(folder.name + "/9")
+        self.here = folder.name + "/9"
+
+    def program(self, **more):
+        """A program in a group of its own whose leader has gone: its process id."""
+        with subprocess.Popen(["bash", "-c", "sleep 60 >/dev/null & echo $!"], stdout=subprocess.PIPE, text=True, start_new_session=True, env=dict(os.environ, **more)) as leader:
+            pid = int(leader.stdout.read())
+        while "sleep" not in tv.read("/proc/%d/cmdline" % pid) or not tv.read("/proc/%d/environ" % pid):
+            time.sleep(0.01)  # bash has not become sleep yet
+        self.addCleanup(lambda: tv.gone(pid, 0) or os.kill(pid, 9))
+        return pid, leader.pid
+
+    def test_a_tv_that_lost_its_script_is_stopped_and_nothing_else_is(self):
+        pid, group = self.program()
+        with mock.patch.object(tv, "running", lambda: {"9": {"pid": pid, "group": group}}), mock.patch.object(tv.os, "kill", side_effect=AssertionError("another program was ended")):
+            tv.stop("9")
+        self.assertTrue(tv.gone(pid, 0))
+
+    def test_what_a_killed_tv_left_on_its_display_goes_and_another_program_stays(self):
+        number = next(n for n in range(177, 277) if not os.path.exists("/tmp/.X%d-lock" % n))
+        lock = "/tmp/.X%d-lock" % number
+        ours, _ = self.program(TVS_PROGRAM="x")
+        for owner in (ours, 1 << 22):  # one that runs, one that has ended
+            with open(lock, "w") as file:
+                file.write("%10d\n" % owner)
+            self.addCleanup(lambda: os.path.exists(lock) and os.remove(lock))
+            tv.free_display(number)
+            self.assertFalse(os.path.exists(lock))
+        self.assertTrue(tv.gone(ours, 0))
+        other, _ = self.program()
+        with open(lock, "w") as file:
+            file.write("%10d\n" % other)
+        with self.assertRaisesRegex(images.Refused, "another program uses the display :%d" % number):
+            tv.free_display(number)
+        self.assertFalse(tv.gone(other, 0))
+
+    def test_a_tv_that_ended_by_itself_is_said_until_it_is_stopped(self):
+        self.assertFalse(tv.ended("9"))
+        open(self.here + "/ready", "w").close()
+        with mock.patch.object(tv, "running", dict):
+            self.assertTrue(tv.ended("9"))
+            os.utime(self.here + "/ready", (0, 0))
+            self.assertFalse(tv.ended("9"), "the computer was restarted since")
+            os.utime(self.here + "/ready")
+            tv.stop("9")
+            self.assertFalse(tv.ended("9"))
 
 
 class Ports(unittest.TestCase):

@@ -34,7 +34,7 @@ lacks() { # <program> <its output> <else>: sets WHY to the library that a progra
   [ -z "$library" ] || [[ $(program "$1") != "$MINE"/* ]] || WHY="the copy of $1 in the folder programs needs ${library%%:*}, which this computer does not have"
 }
 
-hide_display() { [ -z "$PARTS" ] || kill $PARTS 2>/dev/null; PARTS=; }
+hide_display() { [ -z "$PARTS" ] || { kill $PARTS; wait $PARTS; } 2>/dev/null; PARTS=; } # gone when it returns: the next TV can have the display
 
 card_display() { # <number> <folder>: sets WHY and returns 1 when the card cannot be used
   local number=$1 log=$2/logs weston xwayland node drawn
@@ -55,7 +55,7 @@ card_display() { # <number> <folder>: sets WHY and returns 1 when the card canno
   run_part "$log/xwayland.log" env WAYLAND_DISPLAY="tvs-$number" "$xwayland" ":$number" -geometry 2200x1300 -noreset
   appears "/tmp/.X11-unix/X$number" "${PARTS%% *}" || { lacks Xwayland "$(<"$log/xwayland.log")" "Xwayland did not start"; return 1; }
   drawn=$(env -u LIBGL_ALWAYS_SOFTWARE DISPLAY=":$number" timeout 20 python3 -I "$E/gpu-probe.py" 2>&1) ||
-    { WHY="the graphics card failed a test picture: $(tail -n 1 <<<"$drawn")"; return 1; }
+    { WHY="the graphics card failed a test picture: $(grep -m 1 'X Error' <<<"$drawn" || tail -n 1 <<<"$drawn")"; return 1; }
   drawn=$(tail -n 1 <<<"$drawn")
   case $drawn in *llvmpipe*|*softpipe*|*swrast*|*"Software Rasterizer"*) WHY="the only OpenGL driver here draws with the processor"; return 1 ;; esac
   WHY=${drawn%% |*}

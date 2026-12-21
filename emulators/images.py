@@ -38,6 +38,10 @@ class Problem(Exception):
     """What went wrong, and what the person can do about it."""
 
 
+class Refused(Problem):
+    """This computer cannot start a TV now. The TV and its save are good, and another way to start it would not help."""
+
+
 def get(url, first=None, last=None):
     headers = {"User-Agent": "Mozilla/5.0"}  # the archive page refuses Python's own name
     if first is not None:

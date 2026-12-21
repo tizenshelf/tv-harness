@@ -36,7 +36,7 @@ def versions(given):
 def targets(given):
     """Running TVs to work on: the named ones, "all" that run, or the only one that runs."""
     up = {v: t for v, t in tv.running().items() if t["ready"]}
-    if not up:
+    if not up and (not given or "all" in given):
         raise Problem("no TV is running\n       Start one: tvs start 9")
     if "all" in given:
         return up
@@ -45,7 +45,9 @@ def targets(given):
         raise Problem("which TV? Running: %s\n       Add the version, or: all" % ", ".join(sorted(up, key=float)))
     for v in names:
         if v not in up:
-            raise Problem("Tizen %s is not running\n       Start it: tvs start %s" % (v, v))
+            if v in tv.running():
+                raise Problem("Tizen %s is still starting\n       Try again when tvs list says that it is running" % v)
+            raise Problem("Tizen %s %s\n       Start it: tvs start %s" % (v, "stopped by itself: its emulator ended" if tv.ended(v) else "is not running", v))
     return {v: up[v] for v in names}
 
 
@@ -137,14 +139,13 @@ def start(args):
 
 def stop(args):
     up = tv.running()
-    if not up:
+    if not up and args.version in ([], ["all"]):
         return print("No TV is running.")
     if not args.version and len(up) > 1:
         raise Problem("which TV? Running: %s\n       Add the version, or: all" % ", ".join(up))
     for v in list(up) if args.version in ([], ["all"]) else versions(args.version):
-        if v in up:
-            tv.stop(v)
-            print("Tizen %s stopped" % v)
+        tv.stop(v)
+        print("Tizen %s %s" % (v, "stopped" if v in up else "is not running"))
 
 
 def status(args=None):
@@ -154,7 +155,7 @@ def status(args=None):
     for v, year in YEARS.items():
         t = up.get(v)
         age = "" if not t else "%d s" % t["age"] if t["age"] < 60 else "%d min" % (t["age"] // 60)
-        state = paint("2", "off" if images.have(v) else "not downloaded") if not t else paint("32", "running, " + age) if t["ready"] else paint("33", "starting, " + age)
+        state = paint("33", "stopped by itself") if not t and tv.ended(v) else paint("2", "off" if images.have(v) else "not downloaded") if not t else paint("32", "running, " + age) if t["ready"] else paint("33", "starting, " + age)
         # who draws: the card, or why it does not, is said once below
         print("  Tizen %-4s %s  %s%s" % (v, paint("2", str(year)), state, paint("2", "  " + t["graphics"].partition(":")[0]) if t else ""))
     cards = sorted({t["graphics"][5:] for t in up.values() if t["graphics"].startswith("gpu: ")})

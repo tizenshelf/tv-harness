@@ -555,7 +555,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif what == "start" and tv["state"] == "off":
             why = ""
             background(version, "Starting", "Ready", "start", version)
-        elif what == "stop" and tv["state"] != "off":
+        elif what == "stop":  # also a TV that is off: its page says that it failed or stopped by itself, until it is closed
             why = ""
             background(version, "Stopping", "", "stop", version)
         elif what == "install" and on and size:
