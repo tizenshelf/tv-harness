@@ -133,8 +133,8 @@ class Developer:
         return stream
 
 
-def start(port, version, app):
-    """Opens an app with its DevTools on. Returns their port inside the TV. The app must be closed: an open one gives no answer."""
+def launch(port, version, app):
+    """What the TV says to the command that opens an app for a debugger."""
     said = b""
     with Developer(port) as tv:
         stream = tv.open("shell:0 debug %s%s" % (app, " 0" if version == "3.0" else ""))
@@ -143,6 +143,18 @@ def start(port, version, app):
             if not more:
                 break
             said += more
+    return said
+
+
+def start(port, version, app):
+    """Opens an app with its DevTools on. Returns their port inside the TV. The app must be closed: an open one gives no answer."""
+    end = time.time() + 15
+    while True:
+        said = launch(port, version, app)
+        # Tizen 8 says this in the seconds after its start, and nothing opened: ask again
+        if b"launch failed" not in said or time.time() > end:
+            break
+        time.sleep(1)
     found = re.search(rb"port[^\n]*?(\d+)", said, re.I)
     if not found:
         raise Problem("Tizen %s did not open %s with DevTools: %s" % (version, app, said.decode(errors="replace").strip() or "no answer"))
