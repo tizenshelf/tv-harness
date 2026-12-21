@@ -17,7 +17,8 @@ time; the other tools stay the same.
    Each TV takes up to 1.8 GB of memory.
 4. `emulators/tvs install app.wgt <versions>` signs, installs and opens the app.
 5. `emulators/tvs shot <versions> --width 960 --folder <folder>`, and look at each picture. "installed and open" is not a
-   proof that the app works.
+   proof that the app works. On Tizen 10, Home can come over an app that opens right after the start: the page still
+   answers, and only the picture shows it. Open the app again.
 6. Drive it with `emulators/tvs key <version> Right`, and take a picture after each step. Before OK, say what
    must have the focus: `--expect '<selector>'`. This needs an app that was installed with `--devtools`.
    `emulators/tvs eval <version> '<javascript>'` reads the page.
