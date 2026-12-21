@@ -15,9 +15,17 @@ const KEYS = {
   MediaPlayPause: "Play",
   VolumeUp: "VolumeUp",
   VolumeDown: "VolumeDown",
+  ChannelUp: "ChannelUp",
+  ChannelDown: "ChannelDown",
+  ColorF0Red: "XF86Red",
+  ColorF1Green: "XF86Green",
+  ColorF2Yellow: "XF86Yellow",
+  ColorF3Blue: "XF86Blue",
+  Info: "XF86Info",
   Back: "Back",
   Home: "Home"
 };
+for (let digit = 0; digit <= 9; digit += 1) KEYS[digit] = String(digit);
 
 /** Runs a tvs command; what it says on failure is the error. */
 export function tvs(...args) {
@@ -31,8 +39,16 @@ export function tvs(...args) {
 
 const APP_ID = /^[A-Za-z0-9]{10}\.[A-Za-z0-9_.]+$/;
 
-/** `app`: a .wgt, or the id of an app on the TV, which opens as from Home and so without DevTools. */
-export async function startOnTv(app, version, run = tvs) {
+/**
+ * `app`: a .wgt, or the id of an app on the TV, which opens as from Home and so without DevTools.
+ * `ours`: the versions that this server started; a TV that runs and is not one of them is somebody's.
+ */
+export async function startOnTv(
+  app,
+  version,
+  { ours = new Set(), shared = false } = {},
+  run = tvs
+) {
   const tv = JSON.parse(await run("list", "--json")).find((one) => one.version === version);
   if (!tv) throw new Error(`There is no Tizen ${version} emulator`);
   if (!tv.downloaded) {
@@ -40,7 +56,14 @@ export async function startOnTv(app, version, run = tvs) {
       `Tizen ${version} is not on this computer. A person downloads it once and accepts Samsung's licence: emulators/tvs start ${version}`
     );
   }
-  if (tv.state !== "on") await run("start", version);
+  if (tv.state === "off") {
+    ours.add(version);
+    await run("start", version);
+  } else if (!ours.has(version) && !shared) {
+    throw new Error(
+      `Tizen ${version} runs already, so somebody may use it. Take another version; if the TV is yours or the person agrees, pass shared: true`
+    );
+  }
   if (APP_ID.test(app)) {
     await run("close", app, version);
     await run("open", app, version);
@@ -52,6 +75,8 @@ export async function startOnTv(app, version, run = tvs) {
 }
 
 export const stopOnTv = ({ version, id }, run = tvs) => run("close", id, version);
+
+export const stopTv = (version, run = tvs) => run("stop", version);
 
 const NO_DEVTOOLS =
   "The app was opened by its id, so without DevTools: use screenshot and tv_log, or start its .wgt";
@@ -71,12 +96,11 @@ export async function pressOnTv({ version, devtools }, name, times, expect, run 
   if (name === "Enter" && !expect && devtools) {
     throw new Error("Enter needs expect: what must have focus");
   }
-  await run(
-    "key",
-    version,
-    ...Array.from({ length: times }, () => key),
-    ...(expect ? [`--expect=${expect}`] : [])
-  );
+  // tvs looks for expect once in each run, so an Enter that repeats is a run for each press.
+  const [runs, keys] = expect ? [times, 1] : [1, times];
+  for (let done = 0; done < runs; done += 1) {
+    await run("key", version, ...Array(keys).fill(key), ...(expect ? [`--expect=${expect}`] : []));
+  }
 }
 
 export async function shotOfTv({ version }, width, run = tvs) {
