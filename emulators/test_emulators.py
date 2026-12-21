@@ -733,6 +733,11 @@ class DevTools(unittest.TestCase):
         self.assertEqual(devtools.start(self.tv.port, "3.0", "Abcdefghij.App"), 4711)
         self.assertEqual(self.tv.asked, ["shell:0 debug Abcdefghij.App", "shell:0 debug Abcdefghij.App 0"], "Tizen 3.0 wants a time")
 
+    def test_a_tv_that_has_just_started_is_asked_again(self):
+        said = [b"... launch failed", b"... port: 4711\n"]
+        with mock.patch.object(devtools, "launch", lambda *_: said.pop(0)), mock.patch.object(devtools.time, "sleep"):
+            self.assertEqual(devtools.start(0, "8", "Abcdefghij.App"), 4711)
+
     def test_an_expression_gives_its_value_also_a_long_one(self):
         with devtools.Developer(self.tv.port) as tv:
             self.assertEqual(devtools.Page(tv, 4711).evaluate("long('\\'\"')"), "x" * 70000)
