@@ -38,14 +38,14 @@ class Display:
 
     def down(self, at: tuple[int, int]) -> str:
         """The button is pressed only where a key is: at another place it would be a touch on the TV's screen."""
+        if self.pointer()[2]:  # somebody else's key, or one that was never let go
+            self.up()
         self.t.XTestFakeMotionEvent(self.d, -1, at[0], at[1], 0)
-        there, window, held = self.pointer()
+        there, window, _ = self.pointer()
         if there != at:
             return NO_REMOTE
         if not window:
             return "the TV is still starting. Press it again in a few seconds"
-        if held:  # somebody else's key, or one that was never let go
-            self.t.XTestFakeButtonEvent(self.d, 1, 0, 0)
         self.t.XTestFakeButtonEvent(self.d, 1, 1, 0)
         self.since = time.time()
         return "ok" if self.pointer()[2] else NO_REMOTE
