@@ -52,4 +52,5 @@ a TV stops, and not your terminal.
 | `devtools.py`                                            | Reaches the DevTools of an app through the TV's developer port |
 | `sign.py`                                                | Signs an app                                                   |
 | `keys.py`, `view.py`, `view.html`, `enter.html`, `qr.py` | The remote and the live view                                   |
+| `standin.py`                                             | `tvs standin`: the REST port and the remote socket of a TV     |
 | `test_emulators.py`                                      | Tests that need no TV: `python3 emulators/test_emulators.py`   |

@@ -5,7 +5,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import check, devtools, images, qr, rootsh, sign, tv, view
+import check, devtools, images, qr, rootsh, sign, standin, tv, view
 
 HERE = images.HERE
 CONFIG = '<widget xmlns:tizen="http://tizen.org/ns/widgets"><tizen:application id="AbCdEfGhIj.App" package="AbCdEfGhIj"/></widget>'
@@ -365,6 +365,57 @@ class Remote(unittest.TestCase):
         self.assertNotIn("on", dict(tv.developer_mode_steps("address", "127.0.0.1")))
         for bad in ("1.2.3", "256.0.0.1", "a.b.c.d"):
             self.assertRaises(images.Problem, tv.developer_mode_steps, "on", bad)
+
+
+class Standin(unittest.TestCase):
+    """The REST port and the remote socket of a TV, answered from the emulator."""
+
+    def setUp(self):
+        self.pressed = []
+        patches = [mock.patch.object(tv, "running", lambda: {"9": {}}), mock.patch.object(tv, "developer_mode", lambda v: {"mode": "1", "address": "192.0.2.18"}),
+                   mock.patch.object(tv, "press", lambda v, keys: self.pressed.extend(keys)), mock.patch.object(standin, "say", lambda *a, **k: None)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.tv = standin.Standin("9", "127.0.0.1", "yes")
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), standin.handler(self.tv))
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.port = self.server.server_address[1]
+
+    def test_the_rest_port_says_what_the_tv_keeps(self):
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/v2/" % self.port) as answer:
+            device = json.load(answer)["device"]
+        self.assertEqual((device["developerMode"], device["developerIP"], device["ip"]), ("1", "192.0.2.18", "127.0.0.1"))
+
+    def connect(self, token=""):
+        link = socket.create_connection(("127.0.0.1", self.port), 5)
+        name = base64.b64encode(b"Test").decode()
+        link.sendall(("GET /api/v2/channels/samsung.remote.control?name=%s&token=%s HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                      "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n" % (name, token, base64.b64encode(os.urandom(16)).decode())).encode())
+        reader = link.makefile("rb")
+        while reader.readline() not in (b"\r\n", b""):
+            pass
+        first, size = reader.read(2)
+        return link, reader, json.loads(reader.read(size))
+
+    def test_an_allowed_name_gets_a_token_and_its_keys_are_pressed(self):
+        link, _, said = self.connect()
+        self.assertEqual(said["event"], "ms.channel.connect")
+        data = json.dumps({"method": "ms.remote.control", "params": {"Cmd": "Click", "DataOfCmd": "KEY_ENTER", "TypeOfRemote": "SendRemoteKey"}}).encode()
+        mask = b"\x01\x02\x03\x04"
+        link.sendall(bytes([0x81, 0x80 | len(data)]) + mask + bytes(b ^ mask[n % 4] for n, b in enumerate(data)) + b"\x88\x80" + mask)
+        link.close()
+        time.sleep(0.3)
+        self.assertEqual(self.pressed, ["OK"])
+        self.assertIn(said["data"]["token"], self.tv.tokens)
+
+    def test_a_denied_name_is_told_so(self):
+        self.tv.allow = "no"
+        link, _, said = self.connect()
+        link.close()
+        self.assertEqual(said["event"], "ms.channel.unauthorized")
 
 
 class Script(unittest.TestCase):
