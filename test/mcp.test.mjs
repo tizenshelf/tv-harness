@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { within } from "../src/remote.mjs";
+import { settled, within } from "../src/remote.mjs";
 import { refuseSecond } from "../src/run.mjs";
 
 // The server as an MCP client runs it, in a home of its own, on the fixture app.
@@ -66,6 +66,17 @@ test.after(() => {
 test("an answer that never comes is an error", async () => {
   await assert.rejects(within(10, new Promise(() => {}), "No value"), /No value in 0.01 s/);
   assert.equal(await within(1000, Promise.resolve(1), "No value"), 1);
+});
+
+test("a page that is replaced by the next one is asked again", async () => {
+  const says = (...answers) => ({
+    evaluate: async () => {
+      if (answers.length > 1) throw new Error(answers.shift());
+      return answers[0];
+    }
+  });
+  assert.equal(await settled(says("Execution context was destroyed", 7)), 7);
+  await assert.rejects(settled(says("nope is not defined", 7)), /nope/);
 });
 
 test("only a harness that runs the same app is in the way", async () => {
