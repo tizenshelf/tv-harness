@@ -20,7 +20,9 @@ For a person who wants to know what `tvs` does to Samsung's images and to the co
   computer only: the developer port (26101, 26111, and so on), which installs apps, and the one after it. The third, the
   emulator's control port (26103, 26113, and so on), stays open to the network. Do not run a TV in a network that
   you do not trust, or close these ports in the firewall.
-- Everything is in `~/.local/share/tv-harness/emulators`. `TVS_HOME` names another folder. Delete a folder in
+- Everything is in `~/.local/share/tv-harness/emulators`. `TVS_HOME` names another folder. The
+  emulator cannot read a path with a space or a comma, or a very long one: such a folder gets a link in `/tmp`, by which
+  `tvs` names it. Delete a folder in
   `images` to remove a version.
 
 ## The quick start
