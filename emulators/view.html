@@ -492,7 +492,7 @@ function words(t) {
 function paint() {
   for (const t of tvs) {
     const v = t.version, got = /(\d+) % of (\d+) MB/.exec(t.note), r = rows[v] || rowFor(v), chip = chips[v] || chipFor(v)
-    const doing = failed(t) ? (/^Failed/.test(t.note) ? 'did not start' : t.ended) : t.state !== 'starting' ? t.note : got ? `downloading, ${got[1]} % of ${(+got[2]).toLocaleString('en')} MB` : t.note && t.note !== 'Starting' ? t.note.toLowerCase() : `starting, ${t.age || 0} s`
+    const doing = t.halted ? 'stands still: the disk of the computer is full' : failed(t) ? (/^Failed/.test(t.note) ? 'did not start' : t.ended) : t.state !== 'starting' ? t.note : got ? `downloading, ${got[1]} % of ${(+got[2]).toLocaleString('en')} MB` : t.note && t.note !== 'Starting' ? t.note.toLowerCase() : `starting, ${t.age || 0} s`
     const card = t.display && t.graphics ? (t.graphics.startsWith('gpu') ? 'graphics card' : 'software graphics') : ''
     r.row.dataset.state = chip.dataset.state = failed(t) ? 'bad' : t.state
     chip.title = t.state === 'off' ? (t.downloaded === false ? 'Download and start' : 'Start') + ` Tizen ${v}` : `Tizen ${v}: ${doing || 'runs'}`
@@ -505,7 +505,7 @@ function paint() {
     const tile = tiles[v] || tileFor(v), say = words(t), key = JSON.stringify(say)
     tile.sub.textContent = doing || t.year || ''
     tile.box.classList.toggle('up', up().includes(t))
-    tile.sub.classList.toggle('bad', /^(Failed|did not|stopped by)/.test(doing))
+    tile.sub.classList.toggle('bad', /^(Failed|did not|stopped by|stands)/.test(doing))
     tile.name.title = [t.year && t.year + ' TVs', card].filter(Boolean).join(', ')
     if (tile.said === key) continue
     tile.said = key

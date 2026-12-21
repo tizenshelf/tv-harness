@@ -21,7 +21,7 @@ def cksum(data):
     return crc ^ 0xFFFFFFFF
 
 
-def run(path, command, seconds=60):
+def run(path: str, command: str, seconds: float = 60) -> tuple[str, int]:
     """Returns what the command printed and its exit code. TimeoutError: the TV ends the command by itself."""
     end, ident = time.time() + seconds, uuid.uuid4().hex[:8]
     limit, code = max(1, int(seconds)), base64.b64encode(command.encode()).decode()

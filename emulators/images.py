@@ -4,7 +4,7 @@ Tizen 7 to 10 come from Samsung's package server. Older versions are only in the
 Samsung's "TV extension" page: a part of such a file can be asked for, so only what is needed is
 downloaded. Each package is compared with the SHA-256 in Samsung's own list.
 """
-import fcntl, glob, hashlib, http.client, io, os, re, shutil, stat, subprocess, sys, time, urllib.request, zipfile
+import errno, fcntl, glob, hashlib, http.client, io, os, re, shutil, stat, subprocess, sys, time, urllib.request, zipfile
 
 from typing import Callable, Optional
 
@@ -40,6 +40,32 @@ class Problem(Exception):
 
 class Refused(Problem):
     """This computer cannot start a TV now. The TV and its save are good, and another way to start it would not help."""
+
+
+class NoAnswer(Problem, TimeoutError):
+    """A TV that runs and does not do what it was asked."""
+
+
+LOW_DISK_MB = 500  # a TV writes what it changes to a file
+
+
+def free_disk() -> int:
+    """The MB that are free where the TVs are."""
+    place = HOME
+    while not os.path.isdir(place):
+        place = os.path.dirname(place)
+    return shutil.disk_usage(place).free >> 20
+
+
+def in_words(error: BaseException) -> str:
+    """An error for a person: without a path or the words of a program, and a full disk is the first thing to say."""
+    if isinstance(error, Problem):
+        return str(error)
+    if free_disk() < (LOW_DISK_MB if isinstance(error, TimeoutError) else 3 << 10) or getattr(error, "errno", None) == errno.ENOSPC:
+        return "the disk is nearly full: %d MB are free, and a version needs 4 to 6 GB\n       Free some space, then try again" % free_disk()
+    if isinstance(error, subprocess.CalledProcessError):
+        return "%s ended with code %d" % (os.path.basename(str(error.cmd[0] if isinstance(error.cmd, (list, tuple)) else error.cmd)), error.returncode)
+    return getattr(error, "strerror", None) or str(error) or type(error).__name__
 
 
 def get(url, first=None, last=None):
@@ -288,6 +314,8 @@ def prepare(version: str, say: Callable[[str], object]) -> tuple[str, str, str]:
         if not (image and kernel and skin):
             raise Problem("the files of Tizen %s are not complete\n       Delete %s and start it again: they are downloaded again" % (version, folder))
         if not os.path.exists(disk):
+            if free_disk() < 5 << 10:
+                raise Refused("the disk is nearly full: %d MB are free, and Tizen %s needs 5 GB to be prepared\n       Free some space, then start it again" % (free_disk(), version))
             say("preparing the disk, once")
             for old in glob.glob(os.path.join(folder, "disk-*.raw")):
                 os.remove(old)

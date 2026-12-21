@@ -399,6 +399,27 @@ class Ends(unittest.TestCase):
             self.assertEqual(tv.ended("9", None), "")
 
 
+class Halted(unittest.TestCase):
+    """QEMU halts a TV when the disk of this computer is full."""
+
+    def test_a_tv_on_a_full_disk_is_named_and_goes_on_when_there_is_space(self):
+        sent, free = [], [100]
+        monitor = lambda link, command, seconds: sent.append(command) or "VM status: paused (io-error)"
+        with mock.patch.multiple(tv, monitor=monitor, free_disk=lambda: free[0], running=lambda: {"9": {"ready": True}}), \
+                mock.patch.object(tv.rootsh, "run", side_effect=TimeoutError("no answer")):
+            with self.assertRaisesRegex(images.NoAnswer, "stands still: the disk of this computer is full"):
+                tv.shell("9", "true")
+            free[0] = 5000
+            with self.assertRaisesRegex(images.NoAnswer, "It goes on now"):
+                tv.shell("9", "true")
+        self.assertEqual(sent, ["info status", "info status", "cont"])
+
+    def test_no_tv_starts_on_a_full_disk(self):
+        with mock.patch.object(tv, "free_disk", lambda: 700), mock.patch.object(tv.shutil, "which", lambda *a, **k: "x"), mock.patch.object(tv.os, "access", lambda *a: True), \
+                mock.patch.object(tv, "extra_library", lambda name: True), self.assertRaisesRegex(images.Refused, "700 MB are free, and 2 TVs need 1000"):
+            tv.check_computer(2)
+
+
 class Ports(unittest.TestCase):
     def test_two_homes_start_one_tv_at_a_time(self):
         with tempfile.TemporaryDirectory() as here, mock.patch.object(tempfile, "tempdir", here):
@@ -1033,16 +1054,13 @@ class Commands(unittest.TestCase):
         self.assertEqual((wrong.returncode, "Did you mean: tvs start" in wrong.stderr), (1, True))
         self.assertEqual(run("help").returncode, 0)
 
-    def test_a_full_disk_and_a_failed_program_are_said_in_words(self):
-        loader = importlib.machinery.SourceFileLoader("tvs_command", HERE + "/tvs")
-        command = importlib.util.module_from_spec(importlib.util.spec_from_loader("tvs_command", loader))
-        loader.exec_module(command)
-        failed = subprocess.CalledProcessError(1, ["cp", "--reflink=auto", "a", "b"])
-        with tempfile.TemporaryDirectory() as home, mock.patch.object(command, "HOME", home):
-            with mock.patch.object(command.shutil, "disk_usage", lambda path: mock.Mock(free=200 << 20)):
-                self.assertIn("the disk is nearly full: 200 MB are free", command.in_words(failed))
-            with mock.patch.object(command.shutil, "disk_usage", lambda path: mock.Mock(free=50 << 30)):
-                self.assertEqual(command.in_words(failed), "cp ended with code 1")
+    def test_a_failed_program_and_a_missing_file_are_said_without_a_path(self):
+        failed = subprocess.CalledProcessError(1, ["/usr/bin/cp", "--reflink=auto", "a", "b"])
+        with mock.patch.object(images, "free_disk", lambda: 50000):
+            self.assertEqual(images.in_words(failed), "cp ended with code 1")
+            self.assertEqual(images.in_words(FileNotFoundError(2, "No such file or directory", "/x/root.sock")), "No such file or directory")
+        with mock.patch.object(images, "free_disk", lambda: 200):
+            self.assertIn("the disk is nearly full: 200 MB are free", images.in_words(failed))
 
     def test_the_scripts_have_no_syntax_error(self):
         for name in ("run.sh", "display.sh", "patch-image.sh", "guest-agent.sh"):
