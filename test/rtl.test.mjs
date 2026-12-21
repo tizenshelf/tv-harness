@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  endBookings,
   KEY_CODES,
   keyMessage,
   models,
@@ -120,5 +121,34 @@ test("builds the view's remote message as the view sends it", () => {
   assert.equal(
     hex(keyMessage(KEY_CODES.Back, false)),
     "52 43 54 56 00 00 00 00 09 00 00 00 00 00 00 00 00 00 00 00 ad bc ab a9"
+  );
+});
+
+test("ends a booking only once its view has closed, and waits until the site lists none", async () => {
+  const booked = (workStatus) => ({
+    reservationId: 7,
+    workStatus,
+    deviceName: "QN55QC80",
+    durationHour: 0,
+    durationMinute: 28
+  });
+  // As the site answered: in use while the view closes, then free, then gone a moment after the cancel.
+  const answers = [[booked(2)], [booked(1)], [booked(1)], []];
+  const cancelled = [];
+  const ended = await endBookings({
+    list: async () => answers.shift(),
+    cancel: async (one) => cancelled.push([one.reservationId, answers.length]),
+    wait: async () => {}
+  });
+  assert.deepEqual(ended, [7]);
+  assert.deepEqual(cancelled, [[7, 2]]);
+  await assert.rejects(
+    endBookings({
+      list: async () => [booked(2)],
+      cancel: async () => {},
+      wait: async () => {},
+      tries: 3
+    }),
+    /still booked/
   );
 });

@@ -218,12 +218,8 @@ async function withBrowser(callback) {
 }
 
 async function sitePage(context) {
-  // A page that has been open for a while got 403 from the API; a reload gave it a fresh start.
   const open = context.pages().find((page) => page.url().startsWith(SITE + "devices"));
-  if (open) {
-    await open.reload();
-    return open;
-  }
+  if (open) return open;
   const page = await context.newPage();
   await page.goto(SITE + "devices");
   return page;
@@ -591,6 +587,25 @@ function stopBridge() {
   rmSync(BRIDGE, { force: true });
 }
 
+// The site's Return button works only while the TV's view is closed (workStatus 1); while the view
+// is still open (2), the cancel answers 403. So each booking is ended once its view has gone, and
+// the list is read again until the site has taken it off.
+export const ONLINE_FREE = 1;
+export async function endBookings({ list, cancel, wait, tries = 60 }) {
+  const ended = [];
+  for (let attempt = 0; ; attempt += 1) {
+    const booked = await list();
+    const open = booked.filter((each) => !ended.includes(each.reservationId));
+    if (!booked.length) return ended;
+    if (attempt === tries) throw new Problem(`still booked: ${describe(booked[0])}`, "rtl end");
+    for (const each of open.filter((one) => one.workStatus === ONLINE_FREE)) {
+      await cancel(each);
+      ended.push(each.reservationId);
+    }
+    await wait(1000);
+  }
+}
+
 export async function end() {
   stopBridge();
   const proxy = path.join(SDB_DIR, "sdbproxy");
@@ -599,12 +614,14 @@ export async function end() {
   await withBrowser(async (context) => {
     for (const page of context.pages()) if (/\/tvclient\//.test(page.url())) await page.close();
     const page = await sitePage(context);
-    for (const booked of await reservations(page)) {
-      await call(page, "POST", "devices/cancel-reservation", { seq: booked.reservationId });
-      say(`Ended ${describe(booked)}. Unused credits come back.`);
-    }
-    const left = await reservations(page);
-    if (left.length) throw new Problem(`still booked: ${describe(left[0])}`, "rtl end");
+    await endBookings({
+      list: () => reservations(page),
+      cancel: async (booked) => {
+        await call(page, "POST", "devices/cancel-reservation", { seq: booked.reservationId });
+        say(`Ended ${describe(booked)}. Unused credits come back.`);
+      },
+      wait: (ms) => page.waitForTimeout(ms)
+    });
     say("No TV is booked.");
   });
   await stopBrowser();
