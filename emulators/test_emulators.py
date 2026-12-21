@@ -408,6 +408,21 @@ class Ports(unittest.TestCase):
                     other.wait(1)
             self.assertEqual(other.wait(10), 0)
 
+    def test_a_tvs_that_was_halted_is_named_after_a_while(self):
+        with tempfile.TemporaryDirectory() as here, images.Lock("x", here), self.assertRaisesRegex(images.Refused, "End it: kill -9 %d$" % os.getpid()):
+            with images.Lock("x", here, 0.1):
+                pass
+
+    def test_ports_with_one_listener_are_left_out_as_the_emulator_does(self):
+        for busy, first in (((), 0), ((26102,), 1), ((26101, 26113), 2)):
+            with mock.patch.object(tv, "taken", lambda port: port in busy):
+                self.assertEqual(tv.free_slot(), first)
+        other = socket.create_server(("127.0.0.3", 0))
+        self.assertTrue(tv.taken(other.getsockname()[1]), "a listener on another address counts")
+        port = other.getsockname()[1]
+        other.close()
+        self.assertFalse(tv.taken(port))
+
 
 class Network(unittest.TestCase):
     def test_the_developer_ports_are_for_this_computer_only(self):

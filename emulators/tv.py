@@ -202,9 +202,20 @@ def extra_library(name):
     return os.path.exists(os.path.join(HOME, "programs/usr/lib", "lib%s.so.%s" % (name, "6" if name == "Xtst" else "0")))
 
 
-def taken(port):
+def taken(port: int) -> bool:
+    """Does a program listen on this port, on any address of this computer? The emulator asks in the same way."""
     with socket.socket() as probe:
-        return probe.connect_ex(("127.0.0.1", port)) == 0
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind(("", port))
+            return False
+        except OSError:
+            return True
+
+
+def free_slot() -> Optional[int]:
+    """The first ten ports that the emulator will take: it leaves ten out when one of their three has a listener."""
+    return next((n for n in range(MOST) if not any(taken(26100 + 10 * n + port) for port in (1, 2, 3))), None)
 
 
 no_more = threading.Event()  # Ctrl-C: no TV starts after it
@@ -213,7 +224,7 @@ launched: set[str] = set()  # by this process
 
 def ports():
     """One start or stop at a time on this computer: the ports and the displays are the computer's, whatever TVS_HOME is."""
-    return images.Lock("tvs-ports-%d" % os.getuid(), tempfile.gettempdir())  # two users of one computer can still meet
+    return images.Lock("tvs-ports-%d" % os.getuid(), tempfile.gettempdir(), 120)  # two users of one computer can still meet
 
 
 def boot_turn(say):
@@ -384,7 +395,7 @@ def launch(version, files, graphics, held=False, save=None):
     with ports():  # the emulator takes the first free port by itself, so one starts at a time
         if no_more.is_set():
             raise Refused("the start was ended")
-        slot = next((n for n in range(MOST) if not taken(26101 + 10 * n)), None)
+        slot = free_slot()
         if slot is None:
             raise Refused("ten TVs run already, and the emulator has ports for ten\n       Stop one: tvs stop <version>")
         free_display(77 + slot)
