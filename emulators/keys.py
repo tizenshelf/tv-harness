@@ -47,11 +47,11 @@ class Display:
         if not window:
             return "the TV is still starting. Press it again in a few seconds"
         self.t.XTestFakeButtonEvent(self.d, 1, 1, 0)
-        self.since = time.time()
+        self.since = time.monotonic()
         return "ok" if self.pointer()[2] else NO_REMOTE
 
     def up(self) -> str:
-        time.sleep(max(0, self.since + PRESS_S - time.time()))
+        time.sleep(max(0, self.since + PRESS_S - time.monotonic()))
         self.t.XTestFakeButtonEvent(self.d, 1, 0, 0)
         return NO_REMOTE if self.pointer()[2] else "ok"
 

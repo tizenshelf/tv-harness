@@ -146,11 +146,11 @@ def left(version, display, pid):
     """Presses Home until the app no longer has the keys and no longer fills the screen. On Tizen 6.5 Home answers nothing
     for 30 seconds after it came, when an app covers it, and for longer after many starts. On Tizen 6.0 Home takes the keys
     and leaves the app's picture: a return to an app that was never out of sight shows nothing new, and is not one."""
-    app, end = still(display), time.time() + HOME_LONGEST_S
-    while time.time() < end:
+    app, end = still(display), time.monotonic() + HOME_LONGEST_S
+    while time.monotonic() < end:
         tv.press(version, ["Home"])
-        late = time.time() + HOME_S
-        while time.time() < late:
+        late = time.monotonic() + HOME_S
+        while time.monotonic() < late:
             if not in_front(version, pid):
                 return not same(still(display), app)
             time.sleep(0.3)
@@ -177,11 +177,11 @@ def one(version, app, back, watch, folder):
             before = screen.picture()
             answer = []
             ask = threading.Thread(target=lambda: answer.append(tv.shell(version, "su owner -c 'app_launcher -s %s' 2>&1 | tail -n 1" % app)[0].strip()), daemon=True)
-            begun, last, shown = time.time(), None, None
+            begun, last, shown = time.monotonic(), None, None
             ask.start()
-            while time.time() - begun < (LONGEST_S if shown is None else shown + watch):
+            while time.monotonic() - begun < (LONGEST_S if shown is None else shown + watch):
                 picture = screen.picture()
-                at = time.time() - begun
+                at = time.monotonic() - begun
                 what = seen[-1][1] if picture == last else kind(picture, before)
                 if not seen or seen[-1][1] != what:
                     seen.append((round(at, 2), what))
@@ -189,7 +189,7 @@ def one(version, app, back, watch, folder):
                 if shown is None and what == "app":
                     shown = at
                 last = picture
-            seen.append((round(time.time() - begun, 2), "end"))
+            seen.append((round(time.monotonic() - begun, 2), "end"))
             screen.close()
             ask.join(60)
             start.update(read(seen, kind(before, before)), seen=seen, answer=answer[0] if answer else "")
@@ -307,8 +307,8 @@ def video(version):
     try:
         tv.wait_for_video(version)
         tv.open_with_devtools(version, VIDEO_APP)
-        end = time.time() + 90
-        while time.time() < end:
+        end = time.monotonic() + 90
+        while time.monotonic() < end:
             rows = tv.evaluate(version, "JSON.stringify(window.result||null)")
             if rows and rows != "null":
                 return {"version": version, "films": json.loads(rows)}
@@ -344,15 +344,15 @@ def video_site(version, app, seconds):
     try:
         tv.wait_for_video(version)
         tv.open_with_devtools(version, app)
-        begun, said = time.time(), {}
-        while time.time() - begun < seconds:
+        begun, said = time.monotonic(), {}
+        while time.monotonic() - begun < seconds:
             # Asked again each second, so a page that loads anew can ask about AV1 before it is told no.
             # DevTools can add a script to every new document, but only while one connection stays open.
             if version == "5.5":
                 tv.evaluate(version, NO_AV1)
             said = json.loads(tv.evaluate(version, PLAYING))
             if "plays" in said:
-                return {"version": version, "site": "a video plays (%s) %d s after the app opened" % (said["plays"], time.time() - begun)}
+                return {"version": version, "site": "a video plays (%s) %d s after the app opened" % (said["plays"], time.monotonic() - begun)}
             time.sleep(1)
         return {"version": version, "site": "no video played in %d s (%s)" % (seconds, said.get("why", ""))}
     except (OSError, TimeoutError, Problem, ValueError) as error:

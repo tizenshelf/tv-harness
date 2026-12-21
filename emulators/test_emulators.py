@@ -213,6 +213,28 @@ class Images(unittest.TestCase):
                 images.prepare("9", lambda text: None)
 
 
+class Home(unittest.TestCase):
+    def test_a_folder_that_the_emulator_cannot_read_gets_a_plain_name(self):
+        with tempfile.TemporaryDirectory(prefix="a b,c") as home:
+            link = images.plain(home)
+            self.addCleanup(os.remove, link)
+            self.assertRegex(link, r"^/tmp/[\w-]+$")
+            self.assertEqual((os.path.realpath(link), images.plain(home), images.plain("/x/y")), (os.path.realpath(home), link, "/x/y"))
+
+    def test_a_tv_whose_home_was_moved_is_still_its_tv(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(tv, "TVS", home):
+            os.mkdir(home + "/9")
+            emulator = subprocess.Popen(["emulator-x86_64", "-ISc", "import time; print(flush=True); time.sleep(60)", "--conf", "/gone/9/vm.conf"],
+                                        executable=sys.executable, stdout=subprocess.PIPE, env=dict(os.environ, DISPLAY=":177"))
+            self.addCleanup(emulator.communicate)
+            self.addCleanup(emulator.kill)
+            emulator.stdout.readline()
+            self.assertEqual(tv.running(), {})
+            with open(home + "/9/ready", "w") as file:
+                file.write(str(emulator.pid))
+            self.assertEqual({v: t["pid"] for v, t in tv.running().items()}, {"9": emulator.pid})
+
+
 class Apps(unittest.TestCase):
     def test_the_ids_of_an_app(self):
         with tempfile.NamedTemporaryFile(suffix=".wgt") as file:
@@ -335,7 +357,7 @@ class Starts(unittest.TestCase):
     def test_a_start_copies_no_disk(self):
         ran, here = [], self.folder.name
         os.mkdir(here + "/skin")
-        with mock.patch.multiple(tv, folder=lambda version: here + "/tv", own_group=lambda: [], running=lambda: {}), mock.patch.object(tempfile, "tempdir", here), \
+        with mock.patch.multiple(tv, folder=lambda version: here + "/tv", own_group=lambda: [], running=lambda: {}), mock.patch.object(tv, "SHARED", here), \
                 mock.patch.object(tv.subprocess, "run", lambda command, **_: ran.append(command[0])), mock.patch.object(tv.subprocess, "Popen"):
             tv.launch("9", ("disk", "kernel", here + "/skin"), "auto", save=self.save)
         self.assertEqual(ran, [])
@@ -368,7 +390,7 @@ class Ends(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.enterContext(mock.patch.object(tv, "TVS", folder.name))
-        self.enterContext(mock.patch.object(tempfile, "tempdir", folder.name))
+        self.enterContext(mock.patch.object(tv, "SHARED", folder.name))
         os.mkdir(folder.name + "/9")
         self.here = folder.name + "/9"
 
@@ -417,6 +439,18 @@ class Ends(unittest.TestCase):
             self.assertEqual(tv.ended("9", None), "")
 
 
+class Clock(unittest.TestCase):
+    def test_a_clock_that_jumps_ends_no_wait_and_lengthens_none(self):
+        clock = iter(range(0, 10 ** 9, 10 ** 6))
+        with tempfile.TemporaryDirectory() as here, mock.patch.object(time, "time", lambda: next(clock)), socket.socket(socket.AF_UNIX) as silent:
+            silent.bind(here + "/s")
+            silent.listen()
+            began = time.monotonic()
+            self.assertRaises(TimeoutError, rootsh.run, here + "/s", "true", 0.5)
+            self.assertFalse(tv.gone(os.getpid(), 0.5))
+        self.assertTrue(0.9 < time.monotonic() - began < 5)
+
+
 class Halted(unittest.TestCase):
     """QEMU halts a TV when the disk of this computer is full."""
 
@@ -440,9 +474,9 @@ class Halted(unittest.TestCase):
 
 class Ports(unittest.TestCase):
     def test_two_homes_start_one_tv_at_a_time(self):
-        with tempfile.TemporaryDirectory() as here, mock.patch.object(tempfile, "tempdir", here):
+        with tempfile.TemporaryDirectory() as here, mock.patch.object(tv, "SHARED", here):
             with tv.ports():
-                other = subprocess.Popen([sys.executable, "-c", "import tv\nwith tv.ports(): pass"], cwd=HERE, env=dict(os.environ, TMPDIR=here, TVS_HOME=here + "/other"))
+                other = subprocess.Popen([sys.executable, "-c", "import tv\ntv.SHARED = %r\nwith tv.ports(): pass" % here], cwd=HERE, env=dict(os.environ, TMPDIR=here + "/x", TVS_HOME=here + "/other"))
                 with self.assertRaises(subprocess.TimeoutExpired):
                     other.wait(1)
             self.assertEqual(other.wait(10), 0)
@@ -1056,7 +1090,7 @@ class Check(unittest.TestCase):
         clock, pictures = [0], iter([b"\x40" * 600, b"\xc0" * 600])
         with mock.patch.object(check, "still", lambda display: next(pictures)), mock.patch.object(check.tv, "press"), \
                 mock.patch.object(check, "in_front", lambda version, pid: clock[0] < 120), \
-                mock.patch.object(check.time, "time", lambda: clock[0]), mock.patch.object(check.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s)):
+                mock.patch.object(check.time, "monotonic", lambda: clock[0]), mock.patch.object(check.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s)):
             self.assertTrue(check.left("6.5", 77, 7))
         self.assertLess(clock[0], 121)  # and not longer than it takes
 
