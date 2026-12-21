@@ -203,6 +203,16 @@ class Agent(unittest.TestCase):
             rootsh.run(self.path, "sleep 30", 1)
 
 
+class Images(unittest.TestCase):
+    def test_a_version_with_a_missing_file_is_said_and_not_started(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.multiple(images, HOME=home, PROGRAM=home):
+            for name in ("bin/emulator-x86_64", "emulator/complete", "images/9/data/emulimg-9.x86_64"):
+                os.makedirs(os.path.dirname(os.path.join(home, name)))
+                open(os.path.join(home, name), "w").close()
+            with self.assertRaisesRegex(images.Problem, "the files of Tizen 9 are not complete"):
+                images.prepare("9", lambda text: None)
+
+
 class Apps(unittest.TestCase):
     def test_the_ids_of_an_app(self):
         with tempfile.NamedTemporaryFile(suffix=".wgt") as file:

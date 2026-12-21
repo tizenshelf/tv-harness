@@ -9,6 +9,7 @@
 # It listens on 127.0.0.1 only, and takes no request that another web page sends. "tvs share" opens it
 # to the network as well, for who has the key (Phone).
 import hmac, http.server, ipaddress, json, os, re, secrets, shutil, socket, struct, subprocess, sys, tempfile, threading, time, urllib.request, webbrowser
+from typing import Any, Optional
 
 import qr
 from tv import listing
@@ -28,10 +29,12 @@ def read(name):
 
 class Roster:
     """Every version and its state, looked up at most twice a second, and the starts and installs under way."""
-    lock, at, tvs, notes = threading.Lock(), 0, [], {}
+    lock, at = threading.Lock(), 0.0
+    tvs: "list[dict[str, Any]]" = []
+    notes: "dict[str, tuple[str, float]]" = {}
 
     @classmethod
-    def now(cls):
+    def now(cls) -> "list[dict[str, Any]]":
         with cls.lock:
             if time.time() - cls.at > 0.5:
                 cls.tvs = listing()
@@ -47,15 +50,15 @@ class Roster:
             return cls.tvs
 
     @classmethod
-    def find(cls, version):
+    def find(cls, version: str) -> "Optional[dict[str, Any]]":
         return next((tv for tv in cls.now() if tv["version"] == version), None)
 
     @classmethod
-    def note(cls, version, text, seconds=600):
+    def note(cls, version: str, text: str, seconds: float = 600) -> None:
         cls.notes[version] = (text, time.time() + seconds)
 
 
-def screen(display):
+def screen(display: int) -> str:
     """Which X server a display has now: another one after the TV started again, "" when it is off."""
     try:
         with open("/tmp/.X%d-lock" % display) as file:
@@ -104,7 +107,7 @@ class Camera:
         return self.process.poll() is None and self.screen == screen(self.display)
 
     def __init__(self, display, width, rate):
-        self.key, self.users, self.number, self.picture, self.display = (display, width, rate), 0, 0, None, display
+        self.key, self.users, self.number, self.picture, self.display = (display, width, rate), 0, 0, b"", display
         self.screen, self.next, self.lively, self.rate = screen(display), None, time.time() + self.STILL, rate
         self.film("process", self.rate)
 
@@ -139,7 +142,7 @@ class Camera:
                     elif process is not self.process:
                         break
                     moved = picture != self.picture
-                    if moved and self.picture is not None:
+                    if moved and self.picture:
                         self.lively = time.time() + self.STILL
                     self.pace()
                 if moved:
@@ -185,6 +188,11 @@ class Hand:
             except OSError:
                 said = ""
             return "" if said == "ok" else said or "the TV has stopped"
+
+
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    phone = False  # True: for the other devices in the network
 
 
 class Phone:
@@ -266,13 +274,13 @@ class Phone:
     def listen(cls, address):
         for port in (PORT, 0):  # the same port, or a free one when something else has it
             try:
-                server = http.server.ThreadingHTTPServer((address, port), Handler)
+                server = Server((address, port), Handler)
                 break
             except OSError as error:
                 why = str(error)
         else:
             return why
-        server.daemon_threads = server.phone = True
+        server.phone = True
         cls.server, cls.address, cls.name = server, address, ""
         threading.Thread(target=server.serve_forever, daemon=True).start()
         naming = threading.Thread(target=cls.find_name, args=(address,), daemon=True)
@@ -354,7 +362,7 @@ def background(version, text, done, *command, after=None):
     def run():
         said = []
         job = subprocess.Popen(TVS + list(command), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        for line in filter(None, map(str.strip, job.stdout)):
+        for line in filter(None, map(str.strip, job.stdout or ())):
             said.append(line)
             if "download" in line or "preparing" in line:
                 step = re.sub(r"^Tizen \S+\s+", "", line)
@@ -609,10 +617,9 @@ def main():
         print("The view runs already: %s\nClose it: tvs view off%s" % (url, "" if PORT == 8790 else " --port %d" % PORT))
         return "--open" in wants and webbrowser.open(url)
     try:
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+        server = Server(("127.0.0.1", PORT), Handler)
     except OSError:
         sys.exit("Another program uses port %d. Take another one: tvs view --port <number>" % PORT)
-    server.daemon_threads = True
     print("TV emulators: %s  (Ctrl-C closes the view, not the TVs)" % url, flush=True)
     if "--phone" in wants:
         why = Phone.on()

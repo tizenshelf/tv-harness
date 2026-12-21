@@ -117,8 +117,8 @@ def start(args):
         for v in ended:
             tv.stop(v)
         ready = [v for v in wanted if v in tv.running()]
-        said = [ended and "Ended the start of Tizen %s." % ", ".join(ended), ready and "Tizen %s runs. Stop it: tvs stop %s" % (", ".join(ready), " ".join(ready))]
-        print("\n" + (" ".join(filter(None, said)) or "No TV was started."), file=sys.stderr)
+        said = ["Ended the start of Tizen %s." % ", ".join(ended)] * bool(ended) + ["Tizen %s runs. Stop it: tvs stop %s" % (", ".join(ready), " ".join(ready))] * bool(ready)
+        print("\n" + (" ".join(said) or "No TV was started."), file=sys.stderr)
         os._exit(130)
     if failed:
         sys.exit(1)
@@ -143,7 +143,7 @@ def status(args=None):
         return print(json.dumps(tv.listing()))
     for v, year in YEARS.items():
         t = up.get(v)
-        age = t and ("%d s" % t["age"] if t["age"] < 60 else "%d min" % (t["age"] // 60))
+        age = "" if not t else "%d s" % t["age"] if t["age"] < 60 else "%d min" % (t["age"] // 60)
         state = paint("2", "off" if images.have(v) else "not downloaded") if not t else paint("32", "running, " + age) if t["ready"] else paint("33", "starting, " + age)
         # who draws: the card is named once below, a reason for the processor stays on its line
         print("  Tizen %-4s %s  %s%s" % (v, paint("2", str(year)), state, paint("2", "  " + ("gpu" if t["graphics"].startswith("gpu") else t["graphics"])) if t else ""))
@@ -269,7 +269,7 @@ def devmode(args):
     Keys other than digits go only to a dialog that came: in Apps, OK and Down can open, move or delete an app."""
     v, t = next(iter(targets([args.version]).items()))
     os.makedirs(args.folder, exist_ok=True)
-    stamp = time.strftime("%H%M%S")
+    stamp, before = time.strftime("%H%M%S"), b""
     for step, keys in tv.developer_mode_steps(args.what, args.address):
         if step == "apps":
             tv.open_apps(v)

@@ -1,5 +1,6 @@
 """One emulated TV: start it, know what runs, run a command in it, install an app, stop it."""
 import base64, ctypes.util, fcntl, functools, glob, hashlib, http.server, os, re, secrets, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, zipfile
+from typing import Any
 
 import devtools, images, rootsh, sign
 from images import HERE, HOME, Problem
@@ -98,7 +99,7 @@ def folder(version):
     return os.path.join(TVS, version)
 
 
-def running():
+def running() -> dict[str, dict[str, Any]]:
     """The TVs that run, by version: process, display, port of its sdbd, who draws, age, and if it has booted."""
     found = {}
     for pid in filter(str.isdigit, os.listdir("/proc")):
@@ -122,7 +123,7 @@ def running():
     return found
 
 
-def listing():
+def listing() -> list[dict[str, Any]]:
     """Every version and its state, for a program (tvs list --json, the view)."""
     up = running()
     return [dict(up.get(v, {}), version=v, year=year, downloaded=images.have(v), state="off" if v not in up else "on" if up[v]["ready"] else "starting")
@@ -305,7 +306,7 @@ def launch(version, files, graphics, held=False, save=None):
     shutil.rmtree(here, ignore_errors=True)
     os.makedirs(here + "/logs")
     # The emulator draws the first remote that it finds, in the order of the disk: give it one only (keys.py).
-    shutil.copytree(skin, here + "/skin", ignore=lambda path, names: [n for n in names if path.endswith("/controller") and n != "Smart(2016)"])
+    shutil.copytree(skin, here + "/skin", ignore=lambda path, names: [n for n in names if os.path.basename(path) == "controller" and n != "Smart(2016)"])
     # A TV writes what it changes to a file that QEMU removes at the end, so a start copies nothing. Only the TV
     # that becomes the save has a disk of its own (a copy that shares its data where the file system can: btrfs, xfs).
     swap = here + "/swap.img"
@@ -318,7 +319,7 @@ def launch(version, files, graphics, held=False, save=None):
         # The images wait 90 seconds for a swap disk with this name.
         with open(here + "/swap.img", "wb") as file:
             file.truncate(1 << 30)
-        subprocess.run([shutil.which("mkswap", path=os.environ["PATH"] + ":/usr/sbin:/sbin"), "-q", "-L", "emulator-swap", here + "/swap.img"], check=True)
+        subprocess.run([shutil.which("mkswap", path=os.environ["PATH"] + ":/usr/sbin:/sbin") or "mkswap", "-q", "-L", "emulator-swap", here + "/swap.img"], check=True)
     with open(here + "/vm.conf", "w") as file:
         file.write(CONFIG.format(skin=here + "/skin", tvs=TVS, version=version, memory=TV_MB, folder=here, disk=disk, swap=swap, kept="" if held else ",snapshot=on", program=images.PROGRAM, kernel=kernel, devices="" if held else DEVICES))
         if save:

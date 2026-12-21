@@ -1,0 +1,10 @@
+{
+  "include": ["emulators", "emulators/tvs"],
+  "exclude": ["emulators/test_emulators.py"],
+  "pythonPlatform": "Linux",
+  "pythonVersion": "3.9",
+  "reportOptionalMemberAccess": false,
+  "reportOptionalSubscript": false,
+  "reportOptionalIterable": false,
+  "reportIncompatibleMethodOverride": false
+}
