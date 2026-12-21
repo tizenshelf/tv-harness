@@ -1,5 +1,5 @@
 """One emulated TV: start it, know what runs, run a command in it, install an app, stop it."""
-import ctypes.util, fcntl, functools, glob, hashlib, http.server, os, re, secrets, shutil, signal, socket, subprocess, sys, tempfile, threading, time, zipfile
+import base64, ctypes.util, fcntl, functools, glob, hashlib, http.server, os, re, secrets, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, zipfile
 
 import devtools, images, rootsh, sign
 from images import HERE, HOME, Problem
@@ -466,6 +466,86 @@ def stop(version):
     for name in ("swap.img", "ready", "monitor.sock", "root.sock", "vm.lock"):
         if os.path.exists(os.path.join(folder(version), name)):
             os.remove(os.path.join(folder(version), name))
+
+
+# The remote's keys by the names of the drawn remote, and the names that the TV gives them. Every other key is named as in
+# the TV's own list, /usr/share/X11/xkb/tizen_key_layout.txt (digits are 0 to 9, Red is XF86Red).
+KEY_NAMES = {"OK": "Return", "Back": "XF86Back", "Home": "XF86Home", "Play": "XF86AudioPlay", "VolumeUp": "XF86AudioRaiseVolume",
+             "VolumeDown": "XF86AudioLowerVolume", "ChannelUp": "XF86RaiseChannel", "ChannelDown": "XF86LowerChannel"}
+KEY_GAP_S = 0.3  # the page moves its focus before the next key
+LAYOUT = "/usr/share/X11/xkb/tizen_key_layout.txt"
+
+
+def press(version, names):
+    """Presses keys of the remote, one after the other, from inside the TV: on every version, digits too.
+
+    The key goes into the input device of the remote ("wt61p807 rc device"), which the drawn remote uses too: the TV
+    cannot tell them apart. "sleep=<seconds>" waits."""
+    text, _ = shell(version, "getconf LONG_BIT; cat " + LAYOUT, 20)
+    bits, *lines = text.split("\n")
+    codes = {line.split()[0]: int(line.split()[1]) for line in lines if len(line.split()) > 1 and line.split()[1].isdigit()}
+    # struct input_event: the time (left 0), type, code, value; a key down, a report, a key up, a report. One write for all
+    # four: the device refuses a part of an event, and printf wrote a byte 10 (the digit 9) as the end of a line, apart.
+    event = "<%sHHi" % ("qq" if bits.strip() == "64" else "ii")
+    steps = []
+    for name in names:
+        if name.startswith("sleep="):
+            steps.append("sleep %g" % float(name[6:]))
+            continue
+        code = codes.get(KEY_NAMES.get(name, name))
+        if code is None:
+            raise Problem("Tizen %s has no key %s\n       Keys: %s, and those in %s" % (version, name, " ".join(KEY_NAMES), LAYOUT))
+        data = b"".join(struct.pack(event, 0, 0, 1, code, value) + struct.pack(event, 0, 0, 0, 0, 0) for value in (1, 0))
+        steps += ["sleep %g" % KEY_GAP_S] * bool(steps) + ["echo %s | base64 -d >&3" % base64.b64encode(data).decode()]
+    device = "/dev/input/$(grep -A5 '\"wt61p807 rc device\"' /proc/bus/input/devices | grep -o 'event[0-9]*')"
+    said, code = shell(version, "exec 3>%s || exit 1\n%s" % (device, "\n".join(steps)), 20 + len(names))
+    if code:
+        raise Problem("the keys did not reach Tizen %s: %s" % (version, said.strip()[-200:]))
+
+
+APPS = ("com.samsung.tv.store", "org.volt.apps")  # Samsung's Apps, where 1 2 3 4 5 opens the Developer Mode dialog; the first installed
+STEP_WAIT_S = {"apps": 0, "dialog": 1.5, "on": 1, "address": 1, "save": 1.5}  # until the TV has drawn what the step did
+APPS_FOCUSED = "aul_test get_status $A 2>&1 | grep -q STATUS_FOCUS"
+FIND_APPS = "A=; for a in %s; do app_launcher -l 2>/dev/null | grep -qF \"'$a'\" && A=$a && break; done; [ -n \"$A\" ] || exit 4\n" % " ".join(APPS)
+
+
+def developer_mode_steps(what, address):
+    """The keys of the Developer Mode dialog, in groups: on (turn it on and type the address) or address (only the address).
+
+    The dialog opens with the focus on On (Tizen 3.0, 9) or on OK (4.0, 5.0): two Ups reach On from both. Down goes to the
+    first box of the address. The address is typed from its last box to its first, so that the focus ends on the first
+    box: from there, Down goes to OK on every version.
+    From the last box, Down goes to OK on Tizen 3.0 and to Cancel on 9; a Left back into a box empties it on 3.0."""
+    parts = address.split(".")
+    if len(parts) != 4 or not all(p.isdigit() and int(p) < 256 for p in parts):
+        raise Problem("%s is not an IPv4 address" % address)
+    typed = ["Up", "Up", "Down", "Right", "Right", "Right"]
+    for n, part in enumerate(reversed(parts)):
+        typed += ["Left"] * bool(n) + list(part)
+    return [("apps", None), ("dialog", ["1", "2", "3", "4", "5"])] + [("on", ["Up", "Up", "OK"])] * (what == "on") + [("address", typed), ("save", ["Down", "OK"])]
+
+
+def open_apps(version):
+    """Opens Apps anew, without a dialog of an earlier run, and returns when it has had the focus for 3 seconds. A TV
+    that has just started takes the screen for Live TV after some seconds (Tizen 3.0): Apps is opened again then."""
+    _, code = shell(version, FIND_APPS + """app_launcher -k $A >/dev/null 2>&1; for i in $(seq 150); do
+  if %s; then n=$((n+1)); [ $n -lt 15 ] || exit 0; else n=0; [ $((i % 25)) -ne 1 ] || app_launcher -s $A >/dev/null 2>&1; fi; sleep 0.2
+done; exit 1""".replace("%s", APPS_FOCUSED), 40)
+    if code == 4:
+        raise Problem("Tizen %s has no Apps (%s)" % (version, ", ".join(APPS)))
+    if code:
+        raise Problem("Apps did not keep the focus on Tizen %s in 30 seconds" % version)
+
+
+def apps_focused(version):
+    return shell(version, FIND_APPS + APPS_FOCUSED, 20)[1] == 0
+
+
+def developer_mode(version):
+    """What the TV keeps of Developer Mode: mode ("1" on) and the address."""
+    text, _ = shell(version, "vconftool get db/sdk/develop/mode; vconftool get db/sdk/develop/ip")
+    found = dict(re.findall(r"db/sdk/develop/(mode|ip), value = (\S+)", text))
+    return {"mode": found.get("mode"), "address": found.get("ip")}
 
 
 def wait_for_video(version):

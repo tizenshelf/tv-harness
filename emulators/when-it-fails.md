@@ -39,5 +39,8 @@ The graphics card draws the TVs when a test picture on it is correct. If not, th
   on 8 and 9 VP8 files, on 10 VP8 and VP9 files.
 - On Tizen 3.0 and 4.0 the screen is black until you open an app, and the Home key does nothing. This is
   normal here. With `--live-tv`, Tizen 4.0 shows its Home after about a minute.
+- `tvs devmode` works on Tizen 3.0, 4.0, 5.0, 8, 9 and 10. On 5.5, 6.0, 6.5 and 7, 1 2 3 4 5 in Apps opens no
+  Developer Mode dialog here, and `tvs devmode` stops before it sends other keys. On 3.0, start the TV with `--live-tv`:
+  without it, Apps goes to the background at once.
 - On Tizen 10, Home comes over an app that you open before Home is complete. The app still runs: open it again.
 - Samsung's Home can show white text on a white button. An arrow key repairs it.

@@ -45,7 +45,9 @@ To use `tvs` from every folder: `ln -s "$PWD/tvs" ~/.local/bin/tvs`.
 | `tvs open <app id>`, `tvs close <app id>`, `tvs remove <package id>`, `tvs apps` | Work with the installed apps                                |
 | `tvs devtools <version> <app id>`                                                | Opens an app and lets Chrome inspect it                     |
 | `tvs eval <version> '<javascript>'`                                              | Runs JavaScript in an app that was opened with `--devtools` |
-| `tvs key <version> Right Right OK`                                               | Presses keys of the remote                                  |
+| `tvs key <version> Right Right OK`, `tvs key 9 1 2 3 4 5`                        | Presses keys of the remote, digits too                      |
+| `tvs type <version> <digits>`                                                    | Types digits with the remote                                |
+| `tvs devmode <version> on <address>`, `tvs devmode <version> address 127.0.0.1`  | Sets Developer Mode in Apps with the keys, as a person does |
 | `tvs shot [version ...]`                                                         | Saves a picture of the screen, 1920x1080                    |
 | `tvs shell <version> '<command>'`                                                | Runs a command as root in the TV                            |
 | `tvs log [version] --only <text>`                                                | Shows the system log of the TV                              |
