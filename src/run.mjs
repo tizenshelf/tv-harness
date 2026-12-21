@@ -28,6 +28,22 @@ export function sessionFile(instance = "default") {
   return path.join(os.homedir(), ".cache", "tv-harness", name);
 }
 
+// The ports of an app's Web Services are fixed in the app. A second harness with the same app
+// would talk to the services of the first, perhaps of another build, and nothing would show it.
+export async function refuseSecond(app, dir = path.dirname(sessionFile())) {
+  if (!app.services.length || !existsSync(dir)) return;
+  for (const name of readdirSync(dir).filter((file) => /^session.*\.json$/.test(file))) {
+    const { packageId, origin, pid } = JSON.parse(readFileSync(path.join(dir, name), "utf8"));
+    if (packageId !== app.packageId) continue;
+    const runs = await fetch(`${origin}/__harness/blank`).catch(() => null);
+    if (runs?.ok) {
+      throw new Error(
+        `Another harness (process ${pid}) runs ${app.packageId}, and both would use its services. Stop it first, if it is yours`
+      );
+    }
+  }
+}
+
 // What every page runs before the app: the harness's settings and the TV
 // side of the page (page/tv.js).
 export function tvScript(profile, app, control) {
@@ -260,6 +276,7 @@ function browserPath(profile) {
 export async function run(options) {
   const profile = loadProfile(options.profile);
   const app = openApp(options.app);
+  await refuseSecond(app);
   const performance = options.fullSpeed ? null : profile.performance;
   const home = ownerHome(profile);
   ensureAppDataDir(home, app.packageId);
@@ -351,9 +368,10 @@ export async function run(options) {
   // A persistent context opens with its page.
   const [page] = context.pages();
   page.on("console", (message) => {
-    if (message.type() === "error" || options.verbose) log(`[page] ${message.text()}`);
+    const failed = message.type() === "error";
+    if (failed || options.verbose) log(`[page${failed ? " error" : ""}] ${message.text()}`);
   });
-  page.on("pageerror", (error) => log(`[page] ${error.message}`));
+  page.on("pageerror", (error) => log(`[page error] ${error.message}`));
 
   const storage = profile.storage[options.storageApp];
   if (storage && (fresh || options.resetStorage))
@@ -375,6 +393,8 @@ export async function run(options) {
   // Once: closing the context fires "close" again, and exiting from that
   // second call would cut short what the first is still saving (a recording).
   let stopping = null;
+  // Started by the MCP server, over a channel that closes when the server ends in any way.
+  const owned = Boolean(process.send);
   const stop = () => {
     stopping ||= (async () => {
       services.stopAll();
@@ -382,6 +402,8 @@ export async function run(options) {
       // Commands then say no harness runs, instead of reaching for its ports.
       rmSync(session, { force: true });
       await context.close().catch(() => {});
+      // The MCP server's browser data has no second use: its name and its address are new each time.
+      if (owned) rmSync(userDataDir, { recursive: true, force: true });
       // Account data: readable by its owner only.
       if (recording && existsSync(recording)) chmodSync(recording, 0o600);
       process.exit(0);
@@ -391,6 +413,9 @@ export async function run(options) {
   context.on("close", stop);
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
+  if (owned) process.on("disconnect", stop);
+  /* c8 ignore next -- the server ended while the app was starting */
+  if (owned && !process.connected) stop();
   process.on("exit", () => services.stopAll());
 
   mkdirSync(path.dirname(session), { recursive: true });
@@ -399,6 +424,7 @@ export async function run(options) {
     JSON.stringify({
       cdp: `http://127.0.0.1:${cdpPort}`,
       origin,
+      packageId: app.packageId,
       profile: profile.id,
       pid: process.pid
     })
