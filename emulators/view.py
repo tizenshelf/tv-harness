@@ -12,6 +12,7 @@ import hmac, http.server, ipaddress, json, os, re, secrets, shutil, socket, stru
 from typing import Any, Optional
 
 import qr
+from images import in_words
 from tv import listing
 
 E = os.path.dirname(os.path.realpath(__file__))
@@ -375,6 +376,8 @@ def background(version, text, done, *command, after=None):
         else:
             first = next((i for i, line in enumerate(said) if "error" in line.lower() or "fail" in line.lower()), len(said) - 1)
             why = ". ".join(said[max(first, 0):first + 2]) or "no reason given"  # the line after an error says what to do
+            if command[0] == "install":
+                why = why.replace(os.path.basename(command[1]), "that file")  # the page's file has another name here
             # a start that failed stays in the page until the person starts it again
             Roster.note(version, "Failed: " + re.sub(r"^Tizen \S+\s+(failed: )?|^error: ", "", why)[:300], 600 if command[0] == "start" else 30)
         Roster.at = 0
@@ -564,13 +567,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             why = ""
             background(version, "Stopping", "", "stop", version)
         elif what == "install" and on and size:
-            app = tempfile.NamedTemporaryFile(suffix=".wgt", delete=False)
-            with app:
-                while size > 0 and (part := self.rfile.read(min(size, 1 << 20))):
-                    app.write(part)
-                    size -= len(part)
-            why = ""
-            background(version, "Installing", "Installed and open", "install", app.name, version, after=lambda: os.remove(app.name))
+            app = tempfile.NamedTemporaryFile(prefix="", suffix=".wgt", delete=False)
+            try:
+                with app:
+                    while size > 0 and (part := self.rfile.read(min(size, 1 << 20))):
+                        app.write(part)
+                        size -= len(part)
+                why = "" if not size else "only a part of the file came"
+            except OSError as error:  # the disk is full, or the page has gone
+                why = in_words(error).split("\n")[0]
+            if why:
+                os.remove(app.name)
+            else:
+                background(version, "Installing", "Installed and open", "install", app.name, version, after=lambda: os.remove(app.name))
         self.close_connection = size > 0
         self.answer(404 if why is None else 502 if why else 204, body=(why or "").encode())
 

@@ -1,5 +1,5 @@
 """One emulated TV: start it, know what runs, run a command in it, install an app, stop it."""
-import base64, ctypes.util, fcntl, functools, glob, hashlib, http.server, os, re, secrets, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, zipfile
+import base64, ctypes.util, fcntl, functools, glob, hashlib, http.server, os, re, secrets, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, zipfile, zlib
 from typing import Any, Optional
 
 import devtools, images, rootsh, sign
@@ -700,17 +700,32 @@ def halted(version: str) -> str:
         return ""
 
 
-def identity(app):
-    """The package id and the app id in a .wgt."""
+LARGEST_APP = 2 << 30  # unpacked: a TV has 5 GB for all its apps
+
+
+def identity(app: str) -> tuple[str, str]:
+    """The package id and the app id in a .wgt. A file that is cut or damaged is refused before a TV gets it."""
+    name, config = os.path.basename(app), ""
     try:
         with zipfile.ZipFile(app) as file:
+            if sum(item.file_size for item in file.infolist()) > LARGEST_APP:
+                raise Problem("%s is too large: a TV has no space for an app of more than 2 GB" % name)
+            damaged = file.testzip()
             config = file.read("config.xml").decode("utf-8", "replace")
-    except (OSError, KeyError, zipfile.BadZipFile) as error:
-        raise Problem("%s is not a Tizen app (.wgt): %s" % (app, error))
+    except OSError as error:
+        raise Problem("%s cannot be read: %s" % (name, error.strerror))
+    except KeyError:
+        raise Problem("%s is not a Tizen app: it has no config.xml" % name)
+    except zipfile.BadZipFile:
+        raise Problem("%s is not a Tizen app (.wgt), or only a part of one\n       Copy or build it again" % name)
+    except (zlib.error, RuntimeError, NotImplementedError, EOFError):  # damaged data, a password, a way to pack that nobody uses
+        damaged = "it"
+    if damaged:
+        raise Problem("%s is damaged: %s cannot be unpacked\n       Copy or build it again" % (name, damaged))
     tag = re.search(r"<tizen:application\b[^>]*>", config)
     ident = tag and re.search(r'\bid="([A-Za-z0-9]{10}\.[A-Za-z0-9_.]+)"', tag.group(0))
     if not ident:
-        raise Problem(app + ' has no <tizen:application id="..."> with an app id in its config.xml')
+        raise Problem(name + ' has no <tizen:application id="..."> with an app id in its config.xml')
     return ident.group(1).split(".")[0], ident.group(1)
 
 
