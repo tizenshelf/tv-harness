@@ -207,9 +207,8 @@ async function withBrowser(callback) {
   let browser = await connect();
   if (!browser) {
     browser = await launch(true);
-    // The restored session reopens old pages; a view's key works only once.
-    for (const page of browser.contexts()[0].pages())
-      if (/\/tvclient\//.test(page.url())) await page.close();
+    // The restored session reopens old pages: a view's key works only once, and the others pile up.
+    for (const page of browser.contexts()[0].pages()) await page.close();
   }
   try {
     return await callback(browser.contexts()[0]);
@@ -219,8 +218,12 @@ async function withBrowser(callback) {
 }
 
 async function sitePage(context) {
+  // A page that has been open for a while got 403 from the API; a reload gave it a fresh start.
   const open = context.pages().find((page) => page.url().startsWith(SITE + "devices"));
-  if (open) return open;
+  if (open) {
+    await open.reload();
+    return open;
+  }
   const page = await context.newPage();
   await page.goto(SITE + "devices");
   return page;
@@ -278,9 +281,7 @@ function describe(booked) {
 async function viewer(page, timeout = 5_000) {
   const begun = Date.now();
   for (;;) {
-    const frame = page
-      .frames()
-      .find((candidate) => candidate !== page.mainFrame() && candidate.url().startsWith("http"));
+    const frame = page.frames().find((candidate) => candidate.parentFrame() === page.mainFrame());
     if (frame) return frame;
     if (Date.now() - begun > timeout) throw new Problem("no TV view in the page", "rtl open");
     await page.waitForTimeout(500);
@@ -295,6 +296,7 @@ async function viewerPage(context) {
 
 // Opens the TV's view from a start's answer and waits until the view's frame is there.
 async function follow(context, answer) {
+  await context.addInitScript(keepSockets);
   const page = await context.newPage();
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(viewerAddress(answer));
@@ -309,7 +311,7 @@ async function follow(context, answer) {
       () => {}
     );
     say(`The TV's view is open: ${page.url()}`);
-    say(`Frame: ${new URL(frame.url()).origin}`);
+    say(`Frame: ${await frame.evaluate(() => globalThis.location.origin)}`);
   } catch (error) {
     const text = await page
       .locator("body")
@@ -405,14 +407,69 @@ export async function open() {
   });
 }
 
+// The view's remote sends X key codes over its control socket: "RCTV", 0, the code (with the top
+// bit while the key is down), 8 bytes of 0 and the bytes AD BC AB A9. Codes from the view's remote.
+export const KEY_CODES = {
+  ...Object.fromEntries([..."1234567890"].map((digit, at) => [digit, 10 + at])),
+  Back: 9,
+  Enter: 36,
+  Home: 71,
+  ArrowUp: 111,
+  ArrowLeft: 113,
+  ArrowRight: 114,
+  ArrowDown: 116,
+  ChannelList: 73,
+  Mute: 74,
+  VolumeDown: 75,
+  VolumeUp: 76,
+  ChannelDown: 95,
+  ChannelUp: 96,
+  More: 148,
+  PlayPause: 528
+};
+
+export function keyMessage(code, down) {
+  const message = new DataView(new ArrayBuffer(24));
+  [..."RCTV"].forEach((letter, at) => message.setUint8(at, letter.charCodeAt(0)));
+  message.setUint32(8, (down ? 0x80000000 : 0) | code, true);
+  [0xad, 0xbc, 0xab, 0xa9].forEach((byte, at) => message.setUint8(20 + at, byte));
+  return [...new Uint8Array(message.buffer)];
+}
+
+// Keeps the view's sockets where `rtl key` finds them. Runs in every page and frame before its scripts.
+function keepSockets() {
+  const Original = globalThis.WebSocket;
+  globalThis.WebSocket = class extends Original {
+    constructor(...args) {
+      super(...args);
+      (globalThis.rtlSockets ||= []).push(this);
+    }
+  };
+}
+
 export async function key(spec) {
   const keys = parseKeys(spec);
+  for (const name of keys)
+    if (!(name in KEY_CODES))
+      throw new Problem(`no key "${name}"; keys: ${Object.keys(KEY_CODES).join(" ")}`);
   await withBrowser(async (context) => {
     const { page, frame } = await viewerPage(context);
     for (const name of keys) {
-      await frame.locator("body").press(name);
+      const sent = await frame.evaluate(
+        (messages) => {
+          const socket = (globalThis.rtlSockets || []).find(
+            (candidate) =>
+              candidate.readyState === 1 && /\/ctd\/$/.test(new URL(candidate.url).pathname)
+          );
+          if (!socket) return false;
+          for (const bytes of messages) socket.send(new Uint8Array(bytes));
+          return true;
+        },
+        [keyMessage(KEY_CODES[name], true), keyMessage(KEY_CODES[name], false)]
+      );
+      if (!sent) throw new Problem("the view has no remote connection", "rtl open");
       say(`Pressed ${name}`);
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(500);
     }
   });
 }

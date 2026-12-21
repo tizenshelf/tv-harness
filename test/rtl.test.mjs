@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  KEY_CODES,
+  keyMessage,
   models,
   newestChromium,
   pick,
@@ -106,4 +108,17 @@ test("relays a connection from a unix socket to a TCP port", async () => {
     target.close();
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test("builds the view's remote message as the view sends it", () => {
+  const hex = (bytes) => bytes.map((byte) => byte.toString(16).padStart(2, "0")).join(" ");
+  // Captured from the view when its Back button was clicked: down, then up.
+  assert.equal(
+    hex(keyMessage(KEY_CODES.Back, true)),
+    "52 43 54 56 00 00 00 00 09 00 00 80 00 00 00 00 00 00 00 00 ad bc ab a9"
+  );
+  assert.equal(
+    hex(keyMessage(KEY_CODES.Back, false)),
+    "52 43 54 56 00 00 00 00 09 00 00 00 00 00 00 00 00 00 00 00 ad bc ab a9"
+  );
 });
