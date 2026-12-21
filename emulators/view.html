@@ -483,7 +483,7 @@ function install(file, to) {
 // What a TV without a picture says in its box: [title, text, percent done or the word of its button]
 function words(t) {
   const got = /(\d+) % of (\d+) MB/.exec(t.note)
-  if (t.ended && !/^Failed/.test(t.note)) return [`Tizen ${t.version} stopped by itself`, 'Its emulator ended. What was installed on it is gone.', 'Start again']
+  if (t.ended && !/^Failed/.test(t.note)) return [`Tizen ${t.version} ${t.ended}`, t.display ? 'The program that started it was ended.' : 'Its emulator ended. What was installed on it is gone.', 'Start again']
   if (failed(t)) return [`Tizen ${t.version} did not start`, t.note.replace(/^Failed: (.)/, (_, c) => c.toUpperCase()).replace(/ \(\d+ for each TV[^)]*\)/, '').replace(/\b(\d{4,}) MB\b/g, (_, mb) => (mb / 1024).toFixed(1) + '\u00a0GB').replace(/[.:]?$/, '.'), 'Start again']
   if (t.display || t.state !== 'starting') return null
   if (got) return ['Downloading from Samsung', `${Math.round(got[1] * got[2] / 100).toLocaleString('en')} of ${(+got[2]).toLocaleString('en')} MB. This is done once.`, +got[1]]
@@ -492,7 +492,7 @@ function words(t) {
 function paint() {
   for (const t of tvs) {
     const v = t.version, got = /(\d+) % of (\d+) MB/.exec(t.note), r = rows[v] || rowFor(v), chip = chips[v] || chipFor(v)
-    const doing = failed(t) ? (/^Failed/.test(t.note) ? 'did not start' : 'stopped by itself') : t.state !== 'starting' ? t.note : got ? `downloading, ${got[1]} % of ${(+got[2]).toLocaleString('en')} MB` : t.note && t.note !== 'Starting' ? t.note.toLowerCase() : `starting, ${t.age || 0} s`
+    const doing = failed(t) ? (/^Failed/.test(t.note) ? 'did not start' : t.ended) : t.state !== 'starting' ? t.note : got ? `downloading, ${got[1]} % of ${(+got[2]).toLocaleString('en')} MB` : t.note && t.note !== 'Starting' ? t.note.toLowerCase() : `starting, ${t.age || 0} s`
     const card = t.display && t.graphics ? (t.graphics.startsWith('gpu') ? 'graphics card' : 'software graphics') : ''
     r.row.dataset.state = chip.dataset.state = failed(t) ? 'bad' : t.state
     chip.title = t.state === 'off' ? (t.downloaded === false ? 'Download and start' : 'Start') + ` Tizen ${v}` : `Tizen ${v}: ${doing || 'runs'}`

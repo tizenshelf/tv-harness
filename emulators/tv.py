@@ -1,6 +1,6 @@
 """One emulated TV: start it, know what runs, run a command in it, install an app, stop it."""
 import base64, ctypes.util, fcntl, functools, glob, hashlib, http.server, os, re, secrets, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, zipfile
-from typing import Any
+from typing import Any, Optional
 
 import devtools, images, rootsh, sign
 from images import HERE, HOME, Problem, Refused
@@ -128,11 +128,15 @@ def running() -> dict[str, dict[str, Any]]:
     return found
 
 
-def ended(version: str) -> bool:
-    """A TV that does not run was not stopped by anybody: its emulator crashed or was killed. A restart of the computer is no news."""
+def ended(version: str, tv: Optional[dict[str, Any]]) -> str:
+    """How a TV that is neither on nor starting came to its end, when nobody stopped it, or "". tv: what running() says of it."""
+    if tv:
+        return "" if tv["ready"] or start_lock(version).held() else "did not finish its start"
+    # its emulator crashed or was killed. A restart of the computer is no news
     ready = folder(version) + "/ready"
     since = time.time() - float(read("/proc/uptime").split()[0])
-    return os.path.exists(ready) and not os.path.exists(folder(version) + "/stopping") and os.path.getmtime(ready) > since
+    crashed = os.path.exists(ready) and not os.path.exists(folder(version) + "/stopped") and os.path.getmtime(ready) > since
+    return "stopped by itself" if crashed else ""
 
 
 def lost_card(graphics: str) -> tuple[str, str]:
@@ -148,10 +152,13 @@ def lost_card(graphics: str) -> tuple[str, str]:
 def listing() -> list[dict[str, Any]]:
     """Every version and its state, for a program (tvs list --json, the view)."""
     up = running()
-    for tv in up.values():
-        tv["lost_card"], tv["repair"] = lost_card(tv["graphics"])
-    return [dict(up.get(v, {}), version=v, year=year, downloaded=images.have(v), ended=v not in up and ended(v), state="off" if v not in up else "on" if up[v]["ready"] else "starting")
-            for v, year in images.YEARS.items()]
+    tvs = []
+    for version, year in images.YEARS.items():
+        tv, why = up.get(version, {}), ended(version, up.get(version))
+        tv = dict(tv, version=version, year=year, downloaded=images.have(version), ended=why, state="off" if not tv or why else "on" if tv["ready"] else "starting")
+        tv["lost_card"], tv["repair"] = lost_card(tv.get("graphics", ""))
+        tvs.append(tv)
+    return tvs
 
 
 def check_computer(count):
@@ -201,6 +208,7 @@ def taken(port):
 
 
 no_more = threading.Event()  # Ctrl-C: no TV starts after it
+launched: set[str] = set()  # by this process
 
 
 def ports():
@@ -224,9 +232,25 @@ def boot_turn(say):
 
 
 def start(version, say, graphics="auto", live_tv=False):
-    """Returns when an app can be installed on the TV.
+    """Returns when an app can be installed on the TV. A second start of the same TV waits for the first."""
+    lock = start_lock(version)
+    if lock.held():
+        say("waiting: another tvs starts it")
+    with lock:
+        tv = running().get(version)
+        if tv and tv["ready"]:
+            return
+        if tv:  # the tvs that started it was ended, and nobody gives this TV what it waits for
+            stop(version)
+        start_alone(version, say, graphics, live_tv)
 
-    Once per version, the TV is booted without Samsung's devices, held before its window manager, and saved to disk.
+
+def start_lock(version: str) -> images.Lock:
+    return images.Lock("start-" + version)
+
+
+def start_alone(version, say, graphics, live_tv):
+    """Once per version, the TV is booted without Samsung's devices, held before its window manager, and saved to disk.
     A start loads that save into a whole TV. When that does not work, the TV boots as a real one does."""
     files = images.prepare(version, say)
     save = saved(version, files[0])
@@ -239,6 +263,7 @@ def start(version, say, graphics="auto", live_tv=False):
     except Refused:
         raise
     except (Problem, OSError, TimeoutError, subprocess.CalledProcessError) as error:
+        not_stopped(version)
         shutil.rmtree(save, ignore_errors=True)
         tell, reason = say, (str(error).splitlines() or [type(error).__name__])[0]
         say = lambda text: tell("%s (the quick start failed: %s)" % (text, reason))
@@ -247,6 +272,12 @@ def start(version, say, graphics="auto", live_tv=False):
     # a driver can pass the test picture and still fail under a whole TV: one more start, without the card
     if not read(folder(version) + "/graphics").startswith("gpu") or graphics != "auto" or not boot(version, files, say, "failed", live_tv):
         raise Problem("the emulator of Tizen %s ended:\n%s" % (version, read(folder(version) + "/logs/run.log")[-1500:]))
+
+
+def not_stopped(version: str) -> None:
+    """After a start that failed: a TV that somebody stopped meanwhile is not started again."""
+    if os.path.exists(folder(version) + "/stopped"):
+        raise Refused("it was stopped while it started")
 
 
 def saved(version, disk):
@@ -358,6 +389,7 @@ def launch(version, files, graphics, held=False, save=None):
             raise Refused("ten TVs run already, and the emulator has ports for ten\n       Stop one: tvs stop <version>")
         free_display(77 + slot)
         with open(here + "/logs/run.log", "w") as log:
+            launched.add(version)
             run = subprocess.Popen(own_group() + [os.path.join(HERE, "run.sh"), here, str(slot)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
                                    env=dict(os.environ, TVS_HOME=HOME, TVS_PROGRAM=images.PROGRAM, TVS_GRAPHICS=graphics, TVS_HOLD="tvs_hold" if held else ""))
         late = time.time() + 60
@@ -415,8 +447,10 @@ def boot(version, files, say, graphics, live_tv, save=None):
                 rootsh.run(root, settle(live_tv), 60)
         except BaseException:
             end(run)
+            not_stopped(version)
             raise
         if run.poll() is not None:
+            not_stopped(version)
             return False
         with open(folder(version) + "/ready", "w") as file:
             file.write(str(running()[version]["pid"]))
@@ -512,7 +546,7 @@ def gone(pid: int, seconds: float) -> bool:
 def stop(version: str) -> None:
     tv = running().get(version)
     if tv:
-        open(folder(version) + "/stopping", "w").close()
+        open(folder(version) + "/stopped", "w").close()
         with ports():  # as end()
             # run.sh leads the group of the emulator and its display, and ends them. When it is gone, the emulator has
             # another parent, which can be the person's whole session: only the group is ever ended.
@@ -523,7 +557,7 @@ def stop(version: str) -> None:
                 os.killpg(tv["group"], signal.SIGKILL)
                 if not gone(tv["pid"], 20):
                     raise Problem("Tizen %s did not stop\n       Restart this computer: its emulator hangs in the system" % version)
-    for name in ("swap.img", "ready", "stopping", "monitor.sock", "root.sock", "vm.lock"):
+    for name in ("swap.img", "ready", "monitor.sock", "root.sock", "vm.lock"):
         if os.path.exists(os.path.join(folder(version), name)):
             os.remove(os.path.join(folder(version), name))
 
