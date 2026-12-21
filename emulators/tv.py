@@ -3,7 +3,7 @@ import base64, ctypes.util, fcntl, functools, glob, hashlib, http.server, os, re
 from typing import Any
 
 import devtools, images, rootsh, sign
-from images import HERE, HOME, Problem
+from images import HERE, HOME, Problem, Refused
 
 TVS = os.path.join(HOME, "tvs")
 MOST = 10  # the emulator has ports for ten
@@ -118,14 +118,21 @@ def running() -> dict[str, dict[str, Any]]:
                 continue
             with open("/proc/%s/environ" % pid, "rb") as file:
                 display = int(re.search(rb"(?:^|\0)DISPLAY=:(\d+)", file.read()).group(1))
-            parent, born = (read("/proc/%s/stat" % pid).rsplit(")", 1)[1].split()[n] for n in (1, 19))
+            group, born = (read("/proc/%s/stat" % pid).rsplit(")", 1)[1].split()[n] for n in (2, 19))
             found[os.path.basename(path)] = {
-                "pid": int(pid), "parent": int(parent), "display": display, "port": 26101 + 10 * (display - 77),
+                "pid": int(pid), "group": int(group), "display": display, "port": 26101 + 10 * (display - 77),
                 "ready": read(path + "/ready").strip() == pid, "graphics": read(path + "/graphics").strip(),
                 "age": int(float(read("/proc/uptime").split()[0]) - int(born) / os.sysconf("SC_CLK_TCK"))}
         except (OSError, IndexError, AttributeError):
             pass  # it ended while we looked
     return found
+
+
+def ended(version: str) -> bool:
+    """A TV that does not run was not stopped by anybody: its emulator crashed or was killed. A restart of the computer is no news."""
+    ready = folder(version) + "/ready"
+    since = time.time() - float(read("/proc/uptime").split()[0])
+    return os.path.exists(ready) and not os.path.exists(folder(version) + "/stopping") and os.path.getmtime(ready) > since
 
 
 def lost_card(graphics: str) -> tuple[str, str]:
@@ -143,7 +150,7 @@ def listing() -> list[dict[str, Any]]:
     up = running()
     for tv in up.values():
         tv["lost_card"], tv["repair"] = lost_card(tv["graphics"])
-    return [dict(up.get(v, {}), version=v, year=year, downloaded=images.have(v), state="off" if v not in up else "on" if up[v]["ready"] else "starting")
+    return [dict(up.get(v, {}), version=v, year=year, downloaded=images.have(v), ended=v not in up and ended(v), state="off" if v not in up else "on" if up[v]["ready"] else "starting")
             for v, year in images.YEARS.items()]
 
 
@@ -229,6 +236,8 @@ def start(version, say, graphics="auto", live_tv=False):
         if boot(version, files, say, graphics, live_tv, save):
             return
         shutil.rmtree(save)
+    except Refused:
+        raise
     except (Problem, OSError, TimeoutError, subprocess.CalledProcessError) as error:
         shutil.rmtree(save, ignore_errors=True)
         tell, reason = say, (str(error).splitlines() or [type(error).__name__])[0]
@@ -343,10 +352,11 @@ def launch(version, files, graphics, held=False, save=None):
             file.write("-incoming exec:cat<%s/state\n" % save)
     with ports():  # the emulator takes the first free port by itself, so one starts at a time
         if no_more.is_set():
-            raise Problem("the start was ended")
+            raise Refused("the start was ended")
         slot = next((n for n in range(MOST) if not taken(26101 + 10 * n)), None)
         if slot is None:
-            raise Problem("ten TVs run already, and the emulator has ports for ten. Stop one")
+            raise Refused("ten TVs run already, and the emulator has ports for ten\n       Stop one: tvs stop <version>")
+        free_display(77 + slot)
         with open(here + "/logs/run.log", "w") as log:
             run = subprocess.Popen(own_group() + [os.path.join(HERE, "run.sh"), here, str(slot)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
                                    env=dict(os.environ, TVS_HOME=HOME, TVS_PROGRAM=images.PROGRAM, TVS_GRAPHICS=graphics, TVS_HOLD="tvs_hold" if held else ""))
@@ -365,6 +375,22 @@ def launch(version, files, graphics, held=False, save=None):
                 run.wait()
                 raise
     return run
+
+
+def free_display(number: int) -> None:
+    """Ends what a killed TV left on its display. The caller holds ports() and saw no TV there. An X server that somebody
+    else runs is not touched: the TV would be drawn into it."""
+    owner = read("/tmp/.X%d-lock" % number).strip()
+    if not owner.isdigit() or not os.path.exists("/proc/" + owner):
+        for path in ("/tmp/.X%d-lock" % number, "/tmp/.X11-unix/X%d" % number):
+            if os.path.exists(path):
+                os.remove(path)  # display.sh takes a socket for a display that is ready
+        return
+    if "TVS_PROGRAM=" not in read("/proc/%s/environ" % owner):
+        raise Refused("another program uses the display :%d, which this TV needs\n       End that program (its process is %s), then start the TV again" % (number, owner))
+    os.killpg(os.getpgid(int(owner)), signal.SIGKILL)
+    gone(int(owner), 10)
+    free_display(number)
 
 
 def only_here(link, first):
@@ -474,17 +500,30 @@ def settle(live_tv):
     return "\n".join(steps)
 
 
-def stop(version):
+def gone(pid: int, seconds: float) -> bool:
+    late = time.time() + seconds
+    while os.path.exists("/proc/%d" % pid):
+        if time.time() > late:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def stop(version: str) -> None:
     tv = running().get(version)
     if tv:
+        open(folder(version) + "/stopping", "w").close()
         with ports():  # as end()
-            os.kill(tv["parent"], signal.SIGTERM)  # run.sh ends the emulator and its display
-            late = time.time() + 30
-            while os.path.exists("/proc/%d" % tv["pid"]):
-                if time.time() > late:
-                    raise Problem("Tizen %s did not stop" % version)
-                time.sleep(0.05)
-    for name in ("swap.img", "ready", "monitor.sock", "root.sock", "vm.lock"):
+            # run.sh leads the group of the emulator and its display, and ends them. When it is gone, the emulator has
+            # another parent, which can be the person's whole session: only the group is ever ended.
+            if "run.sh" in read("/proc/%d/cmdline" % tv["group"]):
+                os.kill(tv["group"], signal.SIGTERM)
+                gone(tv["group"], 10)
+            if not (gone(tv["pid"], 0) and gone(tv["group"], 0)):
+                os.killpg(tv["group"], signal.SIGKILL)
+                if not gone(tv["pid"], 20):
+                    raise Problem("Tizen %s did not stop\n       Restart this computer: its emulator hangs in the system" % version)
+    for name in ("swap.img", "ready", "stopping", "monitor.sock", "root.sock", "vm.lock"):
         if os.path.exists(os.path.join(folder(version), name)):
             os.remove(os.path.join(folder(version), name))
 
