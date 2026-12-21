@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Tests that need no TV: python3 emulators/test_emulators.py"""
-import base64, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
+import base64, ctypes, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
 from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import check, devtools, images, qr, rootsh, sign, standin, tv, view
+import check, devtools, images, keys, qr, rootsh, sign, standin, tv, view
 
 HERE = images.HERE
 CONFIG = '<widget xmlns:tizen="http://tizen.org/ns/widgets"><tizen:application id="AbCdEfGhIj.App" package="AbCdEfGhIj"/></widget>'
@@ -458,6 +458,25 @@ class Script(unittest.TestCase):
         self.assertFalse(os.path.exists("/proc/" + tv.read(here + "/up").strip()))
 
 
+@unittest.skipUnless(shutil.which("Xvfb"), "Xvfb is not installed")
+class Display(unittest.TestCase):
+    """The hidden display that the processor draws, and the remote on it."""
+
+    def test_the_pointer_reaches_the_remote_and_a_key_without_a_remote_is_not_good(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        number = next(n for n in range(177, 277) if not os.path.exists("/tmp/.X%d-lock" % n))
+        shown = subprocess.Popen(["bash", "-c", "trap hide_display EXIT; . %s/display.sh; show_display %d %s; read" % (HERE, number, folder.name)],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=dict(os.environ, TVS_HOME=folder.name, TVS_GRAPHICS="software"))
+        self.addCleanup(shown.communicate)
+        self.assertIn("software", shown.stdout.readline())
+        display = keys.Display(":%d" % number)
+        self.assertIn("still starting", display.down(keys.REMOTE["Right"]))
+        window = ctypes.c_ulong(display.x.XCreateSimpleWindow(display.d, display.root, 0, 0, 2200, 1300, 0, 0, 0))
+        display.x.XMapWindow(display.d, window)
+        self.assertEqual([(display.down(at), display.up()) for at in keys.REMOTE.values()], [("ok", "ok")] * len(keys.REMOTE))
+
+
 class View(unittest.TestCase):
     """The page's server, with a "network" on 127.0.0.2."""
 
@@ -466,14 +485,19 @@ class View(unittest.TestCase):
             self.enterContext(mock.patch.object(view, name, value))
         self.enterContext(mock.patch.object(view.Roster, "now", classmethod(lambda cls: [{"version": "9", "state": "on", "display": 77}])))
         self.enterContext(mock.patch.object(view.Phone, "where", staticmethod(lambda: "127.0.0.2")))
-        self.pressed = []
-        self.enterContext(mock.patch.object(view.Hand, "do", classmethod(lambda cls, *line: self.pressed.append(line) or True)))
+        self.pressed, self.refused = [], ""
+        self.enterContext(mock.patch.object(view.Hand, "do", classmethod(lambda cls, *line: self.pressed.append(line) or self.refused)))
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), view.Handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.addCleanup(view.Phone.off)
         self.here = server.server_address
+
+    def test_a_key_that_did_not_arrive_is_answered_with_the_reason(self):
+        self.assertEqual(self.ask(self.here, "/press/9/OK", "POST")[0], 204)
+        self.refused = "the TV has stopped"
+        self.assertEqual(self.ask(self.here, "/press/9/OK", "POST")[::2], (502, b"the TV has stopped"))
 
     def test_pictures_end_with_the_screen_that_they_show(self):
         film = ["bash", "-c", "printf 'content-length: 3\\r\\n\\r\\nabc'; exec sleep 60"]
@@ -809,18 +833,18 @@ class Check(unittest.TestCase):
         self.assertEqual((len(result["starts"]), result["returns"], result["no_home"]), (5, [], True))
 
     def test_home_that_takes_the_keys_and_leaves_the_apps_picture_is_no_return(self):
-        kept = (check.still, check.in_front, check.subprocess.run)
+        kept = (check.still, check.in_front, check.tv.press)
         pictures = iter([b"\x40" * 600, b"\x40" * 600, b"\x40" * 600, b"\xc0" * 600])
-        check.still, check.in_front, check.subprocess.run = lambda display: next(pictures), lambda version, pid: False, lambda *a, **k: None
+        check.still, check.in_front, check.tv.press = lambda display: next(pictures), lambda version, pid: False, lambda *a, **k: None
         try:
             self.assertFalse(check.left("6.0", 77, 7))  # the picture after Home is the app's
             self.assertTrue(check.left("9", 77, 7))  # Home covers it
         finally:
-            check.still, check.in_front, check.subprocess.run = kept
+            check.still, check.in_front, check.tv.press = kept
 
     def test_home_that_comes_minutes_late_is_waited_for(self):
         clock, pictures = [0], iter([b"\x40" * 600, b"\xc0" * 600])
-        with mock.patch.object(check, "still", lambda display: next(pictures)), mock.patch.object(check.subprocess, "run"), \
+        with mock.patch.object(check, "still", lambda display: next(pictures)), mock.patch.object(check.tv, "press"), \
                 mock.patch.object(check, "in_front", lambda version, pid: clock[0] < 120), \
                 mock.patch.object(check.time, "time", lambda: clock[0]), mock.patch.object(check.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s)):
             self.assertTrue(check.left("6.5", 77, 7))

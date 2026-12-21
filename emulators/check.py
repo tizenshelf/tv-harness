@@ -1,5 +1,5 @@
 """tvs check: starts an app again and again on a TV, looks at every picture, and names who failed: the app, the TV or this tool."""
-import json, operator, os, re, statistics, struct, subprocess, sys, tempfile, threading, time, uuid, zipfile, zlib
+import json, operator, os, re, statistics, struct, subprocess, tempfile, threading, time, uuid, zipfile, zlib
 
 import tv
 from images import HERE, Problem
@@ -124,8 +124,8 @@ def still(display):
         screen.close()
 
 
-def home(display):
-    subprocess.run([sys.executable, os.path.join(HERE, "keys.py"), str(display), "Home"], check=True)
+def home(version, display):
+    tv.press(version, ["Home"])
     return still(display)
 
 
@@ -147,7 +147,7 @@ def left(version, display, pid):
     and leaves the app's picture: a return to an app that was never out of sight shows nothing new, and is not one."""
     app, end = still(display), time.time() + HOME_LONGEST_S
     while time.time() < end:
-        subprocess.run([sys.executable, os.path.join(HERE, "keys.py"), str(display), "Home"], check=True)
+        tv.press(version, ["Home"])
         late = time.time() + HOME_S
         while time.time() < late:
             if not in_front(version, pid):
@@ -169,7 +169,7 @@ def one(version, app, back, watch, folder):
         else:
             tv.close(version, app)
             if dark(still(display)):
-                start["dark"] = dark(home(display))
+                start["dark"] = dark(home(version, display))
         if start.get("home", True):
             dumps = tv.shell(version, "dlogutil -c >/dev/null 2>&1; echo %s > /dev/kmsg; %s" % (mark, DUMPS))[0].split()
             screen = Screen(display)
