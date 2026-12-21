@@ -666,6 +666,23 @@ class View(unittest.TestCase):
         self.refused = "the TV has stopped"
         self.assertEqual(self.ask(self.here, "/press/9/OK", "POST")[::2], (502, b"the TV has stopped"))
 
+    def test_a_picture_that_ffmpeg_does_not_make_is_not_an_empty_file(self):
+        with mock.patch.object(view.subprocess, "run", lambda *a, **k: mock.Mock(returncode=1, stdout=b"")):
+            self.assertEqual(self.ask(self.here, "/picture/9")[0], 502)
+
+    def test_a_reader_that_ends_before_its_first_picture_is_replaced(self):
+        films = [["bash", "-c", "while printf 'content-length: 3\\r\\n\\r\\nabc'; do sleep 0.05; done"], ["true"]]
+        start, rates = subprocess.Popen, []
+        with mock.patch.object(view, "screen", lambda display: "one"), mock.patch.object(view.Camera, "STILL", 0.1), \
+                mock.patch.object(view.subprocess, "Popen", lambda command, **more: rates.append(command[command.index("-framerate") + 1]) or start(films[len(rates) == 2], **more)):
+            camera = view.Camera.use(77, 480, 25)
+            for _ in range(100):
+                if len(rates) >= 3:
+                    break
+                time.sleep(0.05)
+            camera.leave()
+        self.assertEqual(rates[:3], ["25", "8", "8"])
+
     def test_pictures_end_with_the_screen_that_they_show(self):
         film = ["bash", "-c", "printf 'content-length: 3\\r\\n\\r\\nabc'; exec sleep 60"]
         start, screens = subprocess.Popen, ["first"]
@@ -1058,6 +1075,7 @@ class Commands(unittest.TestCase):
         failed = subprocess.CalledProcessError(1, ["/usr/bin/cp", "--reflink=auto", "a", "b"])
         with mock.patch.object(images, "free_disk", lambda: 50000):
             self.assertEqual(images.in_words(failed), "cp ended with code 1")
+            self.assertIn("this computer does not have ffmpeg", images.in_words(FileNotFoundError(2, "No such file or directory", "ffmpeg")))
             self.assertEqual(images.in_words(FileNotFoundError(2, "No such file or directory", "/x/root.sock")), "No such file or directory")
         with mock.patch.object(images, "free_disk", lambda: 200):
             self.assertIn("the disk is nearly full: 200 MB are free", images.in_words(failed))

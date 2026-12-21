@@ -152,6 +152,9 @@ class Camera:
         process.kill()
         process.wait()
         out.close()
+        with self.lock:
+            if process is self.next:  # it ended before its first picture: try again
+                self.next, self.rate = None, 0
 
 
 class Hand:
@@ -470,11 +473,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.feed(query)
         tv = Roster.find(what[8:]) if what.startswith("picture/") else None
         if tv and tv["state"] != "off" and "display" in tv:
-            picture = subprocess.run(["ffmpeg", "-loglevel", "quiet", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "1920x1080", "-i", ":%d+12,12" % tv["display"],
-                                      "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"], capture_output=True).stdout
+            taken = subprocess.run(["ffmpeg", "-loglevel", "quiet", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "1920x1080", "-i", ":%d+12,12" % tv["display"],
+                                      "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"], capture_output=True)
+            if taken.returncode or not taken.stdout:
+                return self.answer(502, body=b"the TV gave no picture. Try again")
             self.send_response(200)
             self.send_header("Content-Disposition", 'attachment; filename="tizen-%s-%s.png"' % (tv["version"], time.strftime("%H%M%S")))
-            return self.answer_body("image/png", picture)
+            return self.answer_body("image/png", taken.stdout)
         self.answer(404)
 
     def feed(self, query):
@@ -616,6 +621,8 @@ def main():
             return show_phone(ask("phone/on", True))
         print("The view runs already: %s\nClose it: tvs view off%s" % (url, "" if PORT == 8790 else " --port %d" % PORT))
         return "--open" in wants and webbrowser.open(url)
+    if not shutil.which("ffmpeg"):
+        sys.exit("The view needs ffmpeg for its pictures, and this computer does not have it.\nInstall it with your package manager, then start the view again.")
     try:
         server = Server(("127.0.0.1", PORT), Handler)
     except OSError:
