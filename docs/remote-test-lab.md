@@ -70,7 +70,7 @@ node rtl/rtl.mjs login            # a window opens: sign in to Samsung; it close
 node rtl/rtl.mjs list             # TVs by model, year and Tizen version, free now; your credits
 node rtl/rtl.mjs book QN80F       # book a free TV for 30 minutes (2 credits) and open its view
 node rtl/rtl.mjs shot tv.png      # a picture of the view
-node rtl/rtl.mjs key "ArrowDown*2,Enter"
+node rtl/rtl.mjs key "Home,ArrowDown*2,Enter"
 node rtl/rtl.mjs sdb              # connect sdb to the TV
 node rtl/rtl.mjs ns sdb shell 0 getduid
 node rtl/rtl.mjs end              # end early; unused credits come back
@@ -78,6 +78,9 @@ node rtl/rtl.mjs end              # end early; unused credits come back
 
 - `book <model>` takes a part of the model name (`QN80F`) or a Tizen version (`9.0`).
   `--minutes 45` books more time, in steps of 15.
+- `key` sends the view's remote keys: Home, Back, Enter, ArrowUp, ArrowDown, ArrowLeft,
+  ArrowRight, the digits 0 to 9, VolumeUp, VolumeDown, Mute, ChannelUp, ChannelDown, ChannelList,
+  More, PlayPause.
 - `open` opens the view of the TV that is booked again, for example after a crash.
 - Each command says what it did. When a step fails, it gives the one command that does the step
   again.
@@ -110,7 +113,8 @@ The namespace needs unprivileged user namespaces (`unshare -rn` must work for yo
 
 ### Known problems
 
-- On 21 December 2026 the TV's sdb socket (`wss://www.s-tomato.co.kr/tv/<n>/ctd/`) answered 502
-  after the view's "Are you ready for sdb?" Confirm, and `rtl sdb` stopped at "failed to connect".
-  The cause is not known yet.
-- `rtl key` sends keyboard keys to the view. It is not proven that the view gives them to the TV.
+- `rtl sdb` does not connect yet. The view's socket `wss://www.s-tomato.co.kr/tv/<n>/ctd/` accepts the
+  subprotocol `control` (the remote), but the sdb connection through it answered 502 on two TVs on
+  21 December 2026. The cause is not known.
+- The TVs show a limited Smart Hub: the left menu has Search, Home, Connected Devices and Settings,
+  but no Apps. So the Developer Mode dialog (1 2 3 4 5 in Apps) is not available that way.
