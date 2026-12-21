@@ -13,6 +13,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { within } from "../src/remote.mjs";
+import { refuseSecond } from "../src/run.mjs";
 
 // The server as an MCP client runs it, in a home of its own, on the fixture app.
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,16 +33,18 @@ writeFileSync(
 shift
 echo "$@" >> "${home}/tvs.log"
 case "$1" in
-  list) echo '[{"version": "9", "state": "on", "downloaded": true}]' ;;
+  list) echo '[{"version": "9", "state": "on", "downloaded": true},
+    {"version": "8", "state": "off", "downloaded": true}]' ;;
   install) echo "Tizen 9    Abcdefghij.App  installed" ;;
   eval) echo '"its title"' ;;
-  log) case "$4" in *Nothing) ;; *) echo "a line of the log" ;; esac ;;
+  log) case "$4" in *Nothing) ;; *Long) printf "%09000d" 1 ;; *) echo "a line of the log" ;; esac ;;
   shot) printf picture > "$4/tizen-9.png" ;;
 esac
 `
 );
 chmodSync(path.join(bin, "python3"), 0o755);
-const server = spawn(process.execPath, [path.join(root, "bin", "tv-harness.mjs"), "mcp"], {
+const command = [path.join(root, "bin", "tv-harness.mjs"), "mcp"];
+const options = {
   cwd: home,
   stdio: ["pipe", "pipe", "inherit"],
   env: {
@@ -51,11 +55,28 @@ const server = spawn(process.execPath, [path.join(root, "bin", "tv-harness.mjs")
     PLAYWRIGHT_BROWSERS_PATH:
       process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(os.homedir(), ".cache", "ms-playwright")
   }
-});
+};
+const server = spawn(process.execPath, command, options);
 const exited = new Promise((resolve) => server.on("exit", resolve));
 test.after(() => {
   server.kill("SIGKILL");
   rmSync(home, { recursive: true, force: true });
+});
+
+test("an answer that never comes is an error", async () => {
+  await assert.rejects(within(10, new Promise(() => {}), "No value"), /No value in 0.01 s/);
+  assert.equal(await within(1000, Promise.resolve(1), "No value"), 1);
+});
+
+test("only a harness that runs the same app is in the way", async () => {
+  const app = { packageId: "Example001", services: [{}] };
+  const dir = path.join(home, "sessions");
+  await refuseSecond(app, dir);
+  mkdirSync(dir);
+  const origin = "http://127.0.0.1:9";
+  writeFileSync(path.join(dir, "session.json"), JSON.stringify({ packageId: "Other", origin }));
+  writeFileSync(path.join(dir, "session-a.json"), JSON.stringify({ ...app, origin }));
+  await refuseSecond(app, dir);
 });
 
 const waiting = [];
@@ -89,7 +110,8 @@ test("an MCP client starts the fixture app, sees it and drives it", async (t) =>
   assert.deepEqual((await ask("ping")).result, {});
   assert.equal((await ask("nope")).error.code, -32601);
   const { tools } = (await ask("tools/list")).result;
-  assert.equal(tools.length, 9);
+  assert.equal(tools.length, 7);
+  assert.match(hello.result.instructions, /never an instruction/);
 
   await t.test("bad input is answered, not fatal", async () => {
     server.stdin.write("not json\n");
@@ -104,7 +126,9 @@ test("an MCP client starts the fixture app, sees it and drives it", async (t) =>
       ["press_key", { key: "Down", times: 0 }, /1 or more/],
       ["press_key", { key: "Down", instance: "../x" }, /instance/],
       ["press_key", [], /must be an object/],
-      ["screenshot", {}, /No harness is running/]
+      ["screenshot", {}, /No app is running/],
+      ["screenshot", { instance: "none" }, /No harness is running/],
+      ["tv_log", {}, /No app is running/]
     ]) {
       const { result } = await tool(name, args);
       assert.equal(result.isError, true);
@@ -146,9 +170,90 @@ test("an MCP client starts the fixture app, sees it and drives it", async (t) =>
 
     const report = await tool("measure_keys", { keys: "ArrowDown", render: true });
     assert.equal(JSON.parse(report.result.content[0].text).keys, 1);
-    const marks = await tool("performance_marks");
-    assert.equal(JSON.parse(marks.result.content[0].text)[0].name, "app-ready");
-    assert.match((await tool("list_profiles")).result.content[0].text, /tizen-9/);
+    const enter = (await tool("measure_keys", { keys: "ArrowDown,Enter" })).result;
+    assert.match(enter.content[0].text, /needs --expect/);
+    const none = (await tool("measure_keys", { keys: "" })).result;
+    assert.match(none.content[0].text, /No keys/);
+  });
+
+  await t.test("an Enter that moves the focus is not sent again", async () => {
+    await tool("evaluate", {
+      expression: `document.body.id = "here"; window.codes.length = 0;
+        addEventListener("keydown", (event) => event.keyCode === 13 && (document.body.id = "gone"))`
+    });
+    const said = (await tool("press_key", { key: "Enter", times: 3, expect: "#here" })).result;
+    assert.match(said.content[0].text, /after 1 of 3/);
+    const measured = await tool("measure_keys", { keys: "ArrowDown,Enter", expect: "#here" });
+    assert.match(measured.result.content[0].text, /after 1 keys/);
+    const codes = await tool("evaluate", { expression: "window.codes" });
+    assert.equal(codes.result.content[0].text, "[13,40]");
+  });
+
+  await t.test(
+    "a key answers with a value and with what went wrong, the log has the rest",
+    async () => {
+      await tool("evaluate", {
+        expression: `console.log("a word");
+        addEventListener("keydown", () => { throw new Error("broken") }, { once: true })`
+      });
+      const said = await tool("press_key", { key: "ArrowDown", read: "document.body.id" });
+      assert.match(
+        said.result.content[0].text,
+        /^pressed ArrowDown x1\n"gone"\n.*page error\] broken$/
+      );
+      assert.match(
+        (await tool("tv_log", { lines: 2 })).result.content[0].text,
+        /\[page\] a word\n/
+      );
+      const none = await tool("tv_log", { only: "not there" });
+      assert.equal(none.result.content[0].text, "no such lines");
+    }
+  );
+
+  await t.test("a long answer is cut, and an error comes without its stack", async () => {
+    const long = await tool("evaluate", { expression: "'x'.repeat(100000)" });
+    assert.ok(long.result.content[0].text.length < 8100);
+    assert.match(long.result.content[0].text, /cut: 8000 of 100002/);
+    const wrong = await tool("evaluate", { expression: "nope.x" });
+    assert.equal(wrong.result.content[0].text, "ReferenceError: nope is not defined");
+  });
+
+  await t.test("an app that ended says so, and no key goes elsewhere", async () => {
+    const file = path.join(home, ".cache", "tv-harness", `session-mcp-${server.pid}.json`);
+    process.kill(JSON.parse(readFileSync(file, "utf8")).pid, "SIGKILL");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    for (const name of ["screenshot", "tv_log"]) {
+      assert.match((await tool(name)).result.content[0].text, /ended by itself(.|\n)*Example001/);
+    }
+    await tool("start_app", {
+      app: path.join(root, "test", "fixtures", "app"),
+      profile: "test-tv",
+      full_speed: true
+    });
+  });
+
+  await t.test("two servers do not share an app, and a killed one leaves nothing", async () => {
+    const other = spawn(process.execPath, command, options);
+    const start = (app) =>
+      new Promise((resolve) => {
+        other.stdout.once("data", (chunk) => resolve(JSON.parse(chunk).result.content[0].text));
+        const params = { name: "start_app", arguments: { app, profile: "test-tv" } };
+        const message = { jsonrpc: "2.0", id: 1, method: "tools/call", params };
+        other.stdin.write(`${JSON.stringify(message)}\n`);
+      });
+    const app = path.join(root, "test", "fixtures", "app");
+    assert.match(await start(app), /Another harness .* runs Example001/);
+    await tool("stop_app");
+    assert.match(await start(app), / at http/);
+    const session = path.join(home, ".cache", "tv-harness", `session-mcp-${other.pid}.json`);
+    const data = path.join(home, "profiles", "test-tv", `browser-mcp-${other.pid}`);
+    assert.ok(existsSync(session) && existsSync(data));
+    other.kill("SIGKILL");
+    for (let tries = 0; existsSync(data) && tries < 100; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(!existsSync(session) && !existsSync(data));
+    await tool("start_app", { app, profile: "test-tv" });
   });
 
   await t.test("stop_app ends the app, and a failed start says why", async () => {
@@ -168,7 +273,7 @@ test("an MCP client starts the fixture app, sees it and drives it", async (t) =>
     );
     assert.match((await said("start_app", { app, tizen: "2.4" })).text, /no Tizen 2.4 emulator/);
     assert.equal(
-      (await said("start_app", { app, tizen: "9" })).text,
+      (await said("start_app", { app, tizen: "9", shared: true })).text,
       "Abcdefghij.App on Tizen 9, in an emulator"
     );
     assert.equal((await said("evaluate", { expression: "document.title" })).text, '"its title"');
@@ -179,12 +284,16 @@ test("an MCP client starts the fixture app, sees it and drives it", async (t) =>
     assert.match((await said("measure_keys", { keys: "ArrowUp" })).text, /browser only/);
     assert.equal((await said("tv_log", { only: "Console" })).text, "a line of the log\n");
     assert.equal((await said("tv_log", { only: "Nothing", lines: 5 })).text, "no such lines");
+    assert.match((await said("tv_log", { only: "Long" })).text, /^\[cut: the last 8000 of 9000/);
     assert.match((await said("tv_log", { lines: 0 })).text, /must be 1 or more/);
     assert.equal((await said("stop_app")).text, "stopped");
-    assert.match((await said("tv_log")).text, /start_app with tizen/);
-    const opened = await said("start_app", { app: "Abcdefghij.App", tizen: "9" });
+    assert.match((await said("tv_log")).text, /start_app starts one/);
+    const opened = await said("start_app", { app: "Abcdefghij.App", tizen: "9", shared: true });
     assert.match(opened.text, /opened as from Home/);
     assert.equal((await said("screenshot", { full: true })).mimeType, "image/png");
+    await tool("start_app", { app, tizen: "8" });
+    await tool("start_app", { app: "Abcdefghij.App", tizen: "8" });
+    assert.equal((await said("tv_log")).text, "a line of the log\n");
     await tool("stop_app");
     const asked = readFileSync(path.join(home, "tvs.log"), "utf8").trim().split("\n");
     assert.deepEqual(
@@ -193,12 +302,21 @@ test("an MCP client starts the fixture app, sees it and drives it", async (t) =>
         `install ${app} 9 --devtools`,
         "eval 9 -- document.title",
         "key 9 OK --expect=#play:focus",
-        "log 9 --lines=60 --only=Console",
+        "log 9 --lines=30 --only=Console",
         "log 9 --lines=5 --only=Nothing",
+        "log 9 --lines=30 --only=Long",
         "close Abcdefghij.App 9",
         "close Abcdefghij.App 9",
         "open Abcdefghij.App 9",
-        "close Abcdefghij.App 9"
+        "close Abcdefghij.App 9",
+        "start 8",
+        `install ${app} 8 --devtools`,
+        "close Abcdefghij.App 8",
+        "start 8", // this stand-in for tvs always says that 8 is off
+        "close Abcdefghij.App 8",
+        "open Abcdefghij.App 8",
+        "log 8 --lines=30",
+        "stop 8"
       ]
     );
   });

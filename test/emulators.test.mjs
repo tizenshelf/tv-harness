@@ -27,21 +27,31 @@ const installed = "Tizen 9    Abcdefghij.App  installed and open\n";
 
 test("an app starts on a TV that runs, and a TV that is off starts first", async () => {
   const on = fake({ list: list("on"), install: installed });
-  assert.deepEqual(await startOnTv("a.wgt", "9", on.run), {
+  const theirs = { shared: true };
+  assert.deepEqual(await startOnTv("a.wgt", "9", theirs, on.run), {
     version: "9",
     id: "Abcdefghij.App",
     devtools: true
   });
   assert.deepEqual(on.asked.slice(1), [["install", "a.wgt", "9", "--devtools"]]);
   const off = fake({ list: list("off"), install: installed });
-  await startOnTv("a.wgt", "9", off.run);
+  const ours = new Set();
+  await startOnTv("a.wgt", "9", { ours }, off.run);
   assert.deepEqual(off.asked[1], ["start", "9"]);
+  assert.deepEqual([...ours], ["9"]);
+});
+
+test("a TV that somebody else started is not used without a word", async () => {
+  const { asked, run } = fake({ list: list("on"), install: installed });
+  await assert.rejects(startOnTv("a.wgt", "9", {}, run), /somebody may use it/);
+  assert.equal(asked.length, 1);
+  await startOnTv("a.wgt", "9", { ours: new Set(["9"]) }, run);
 });
 
 test("a TV that is not on this computer is not downloaded", async () => {
   const { asked, run } = fake({ list: list("off", false) });
-  await assert.rejects(startOnTv("a.wgt", "9", run), /A person downloads it once/);
-  await assert.rejects(startOnTv("a.wgt", "2.4", run), /no Tizen 2.4/);
+  await assert.rejects(startOnTv("a.wgt", "9", {}, run), /A person downloads it once/);
+  await assert.rejects(startOnTv("a.wgt", "2.4", {}, run), /no Tizen 2.4/);
   assert.equal(asked.length, 2);
 });
 
@@ -49,12 +59,13 @@ test("keys get the names of the TV, and Enter needs what must have focus", async
   const tv = { version: "9", id: "Abcdefghij.App", devtools: true };
   const { asked, run } = fake({});
   await pressOnTv(tv, "ArrowDown", 2, undefined, run);
-  await pressOnTv(tv, "Enter", 1, "#play:focus", run);
+  await pressOnTv(tv, "Enter", 2, "#play:focus", run);
   await assert.rejects(pressOnTv(tv, "Enter", 1, undefined, run), /needs expect/);
   await assert.rejects(pressOnTv(tv, "F5", 1, undefined, run), /no key F5/);
   await stopOnTv(tv, run);
   assert.deepEqual(asked, [
     ["key", "9", "Down", "Down"],
+    ["key", "9", "OK", "--expect=#play:focus"],
     ["key", "9", "OK", "--expect=#play:focus"],
     ["close", "Abcdefghij.App", "9"]
   ]);
@@ -77,7 +88,7 @@ test("an expression gives its value, a picture its bytes, and no file stays", as
 
 test("an app that is on the TV opens as from Home, and has a log but no DevTools", async () => {
   const { asked, run } = fake({ list: list("on"), log: "a line\n" });
-  const tv = await startOnTv("Abcdefghij.App", "9", run);
+  const tv = await startOnTv("Abcdefghij.App", "9", { shared: true }, run);
   await pressOnTv(tv, "Enter", 1, undefined, run);
   assert.equal(await logOfTv(tv, "-x|y", 5, run), "a line\n");
   assert.deepEqual(asked.slice(1), [
