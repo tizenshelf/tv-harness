@@ -2,7 +2,7 @@
 """tvs: real Samsung TV systems on this computer, from Tizen 3.0 (2017) to Tizen 10 (2026)."""
 import argparse, concurrent.futures, difflib, json, os, re, shutil, subprocess, sys, tempfile, time
 
-import check, devtools, images, tv
+import check, devtools, images, standin, tv
 from images import HERE, HOME, YEARS, Problem
 
 EXAMPLES = """start here:
@@ -292,6 +292,14 @@ def devmode(args):
     sys.exit(0 if state == {"mode": "1", "address": args.address} else 1)
 
 
+def stand_in(args):
+    v = next(iter(targets([args.version])))
+    try:
+        standin.serve(v, args.address, args.allow)
+    except OSError as error:
+        raise Problem("the stand-in cannot listen on %s:%d: %s" % (args.address, standin.PORT, error.strerror))
+
+
 def check_video(args):
     """With no app: the films of this tool. With the id of an installed app: a video of that app's website."""
     site = args.app if args.app and not re.fullmatch(r"\d+(\.\d+)?|all", args.app) else None
@@ -392,6 +400,9 @@ def main():
     command("devmode", devmode, "set Developer Mode with the remote's keys: tvs devmode 9 on 10.0.2.2, tvs devmode 9 address 127.0.0.1",
             (("version",), {}), (("what",), dict(choices=("on", "address"), help="on: turn it on and set the address; address: only the address")),
             (("address",), {}), (("--folder",), dict(default=".", help="where the pictures go (default: here)")))
+    command("standin", stand_in, "answer for a TV as a real one does: the REST port and the remote's socket on port 8001",
+            (("version",), {}), (("--address",), dict(default="127.0.0.1", help="where it listens (default 127.0.0.1; an Android emulator reaches it as 10.0.2.2)")),
+            (("--allow",), dict(choices=("ask", "yes", "no"), default="ask", help="what the person says to a new remote: ask reads yes or no from stdin")))
     command("type", type_text, "type digits with the remote: tvs type 9 192168", (("version",), {}), (("text",), dict(help="digits")))
     command("shot", shot, "save a picture of the screen", some, (("--width",), dict(type=int, default=1920, help="default 1920; 960 is enough to see what is on the screen")), (("--folder",), dict(default=".", help="where to (default: here)")))
     command("shell", root_shell, "run a command as root inside a TV", (("version",), {}), (("command",), dict(nargs="+")), (("--seconds",), dict(type=int, default=60, help="longest time it may take")))
