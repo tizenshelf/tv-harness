@@ -9,7 +9,8 @@ another terminal.
 - `shot <file.png>`: a screenshot at TV resolution.
 - `key <name> [times]`: a remote key, such as `ArrowUp`, `Enter` or `Back`. Enter needs
   `--expect <selector>`, a CSS selector that matches only while the right element has focus;
-  when it matches nothing, no key is sent and the command fails.
+  when it matches nothing, no key is sent and the command fails. With `times`, it is checked
+  before each press. `perf` asks for the same when its keys have an Enter.
 - `eval <expression>`: JavaScript in the running app, with the result as
   JSON.
 - `perf <keys>`: presses keys and reports time to screen, frames and long
@@ -71,6 +72,6 @@ node bin/tv-harness.mjs run --app App.wgt --instance two --port 4181 --cdp-port 
 node bin/tv-harness.mjs shot two.png --instance two
 ```
 
-An app's own Web Service ports are fixed in the app, so instances of the
-same app share its services, and two builds of one app cannot run at the
-same time.
+An app's own Web Service ports are fixed in the app. So `run` refuses an app
+with services while another harness runs it: both would use the services of
+the first, perhaps of another build. Stop the first one, then start again.

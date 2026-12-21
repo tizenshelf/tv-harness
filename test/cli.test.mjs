@@ -529,8 +529,8 @@ test("a running harness is driven from the command line", async (t) => {
       await evaluate(
         `console.error("broken"); setTimeout(() => { throw new Error("thrown later"); })`
       );
-      await harness.line(/\[page\] broken$/);
-      await harness.line(/\[page\] thrown later$/);
+      await harness.line(/\[page error\] broken$/);
+      await harness.line(/\[page error\] thrown later$/);
     });
 
     await t.test("hiding and exiting the app show in the output", async () => {
