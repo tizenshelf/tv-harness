@@ -274,9 +274,14 @@ const up = () => tvs.filter(t => t.display && t.state !== 'off') // each has a s
 const tv = v => tvs.find(t => t.version === v)
 const make = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text || '' })
 
-// ---- talking to the server: one after the other, so that a release never overtakes its press
+// ---- talking to the server: one after the other, so that a release never overtakes its press. A device that changed its
+// network has connections that nobody answers and nobody closes: each request has an end, and an old key is not sent
 function post(path, body) {
-  line = line.then(() => fetch(path, { method: 'POST', body })).then(async r => {
+  const asked = Date.now()
+  line = line.then(() => {
+    if (path.startsWith('/press/') && Date.now() - asked > 1500) throw 0
+    return fetch(path, { method: 'POST', body, signal: body ? undefined : AbortSignal.timeout(4000) })
+  }).then(async r => {
     if (!r.ok) say(r.status === 502 ? `That did not arrive: ${await r.text()}.` : 'That did not reach the TV. Is it still running?')
   }).catch(() => say('That did not reach the TV. Is it still running?'))
   return line
@@ -298,12 +303,16 @@ function wantFeed() {
   if (want && !document.hidden) read(feed = new AbortController(), want)
 }
 async function read(me, want) {
+  // the server sends something every two seconds
+  let heard = Date.now()
+  const watch = setInterval(() => { if (Date.now() - heard > 6000) me.abort() }, 1000)
   try {
     const from = (await fetch('/feed?' + want, { signal: me.signal })).body.getReader()
     let have = new Uint8Array(1 << 20), size = 0
     for (;;) {
       const { done, value } = await from.read()
       if (done) break
+      heard = Date.now()
       if (size + value.length > have.length) { const more = new Uint8Array((size + value.length) * 2); more.set(have.subarray(0, size)); have = more }
       have.set(value, size); size += value.length
       let at = 0
@@ -317,7 +326,8 @@ async function read(me, want) {
       have.copyWithin(0, at, size); size -= at
       for (const display in last) draw(+display, last[display])
     }
-  } catch (e) { if (me.signal.aborted) return }
+  } catch (e) { /* the connection ended, or the layout asked for other pictures */ }
+  clearInterval(watch)
   if (feed === me) { feedKey = ''; setTimeout(wantFeed, 1000) }
 }
 async function draw(display, jpeg) {
@@ -534,14 +544,14 @@ function offer() {
   acts.hidden = !can
   if (!$('#stop', acts).classList.contains('sure')) $('#stop', acts).lastChild.textContent = 'Stop'
 }
-let was = '', far = false, missed = 0
+let was = '', far = false, answered = Date.now()
 async function look() {
+  const answer = await fetch('/list', { signal: AbortSignal.timeout(3000) }).catch(() => null)
   setTimeout(look, 1000)
-  const answer = await fetch('/list').catch(() => null)
   if (answer && answer.status === 403) return door('off') // this device was removed, or the sharing was turned off and on
-  const heard = answer && answer.ok ? await answer.json() : null
-  missed = heard ? 0 : missed + 1
-  if (far) door(missed > 2 ? 'net' : null); else lost(!heard)
+  const heard = answer && answer.ok ? await answer.json().catch(() => null) : null
+  if (heard) answered = Date.now()
+  if (far) door(Date.now() - answered > 2500 ? 'net' : null); else lost(!heard)
   if (!heard) return slow()
   tvs = heard.tvs
   far = heard.phone === null
@@ -566,14 +576,14 @@ function slow() {
 }
 function lost(now) { $('#lost').hidden = !now; room.classList.toggle('dim', now) }
 // Another device: the sharing ended ('off'), or the computer is not reached ('net'). The page comes back by itself
-const DOOR = { off: ['The sharing is off', 'It was turned off on the other computer, this device was removed there, or nobody used it for two hours. To use the TVs again, press Share there, or type tvs share. Then scan the new code.'], net: ['The computer does not answer', ''] }
+const DOOR = { off: ['The sharing is off', 'It was turned off on the other computer, the view was started again there, this device was removed there, or nobody used it for two hours. To use the TVs again, press Share there, or type tvs share. Then scan the new code.'], net: ['The computer does not answer', ''] }
 function door(kind) {
   $('#door').hidden = !kind
   if (!kind) return
   $('#door h2').textContent = DOOR[kind][0]; $('#door p').textContent = DOOR[kind][1]
   $('#door p').hidden = kind === 'net'; $('#door ul').hidden = kind !== 'net'
 }
-$('#door button').onclick = () => fetch('/list').then(() => location.reload(), () => door('net'))
+$('#door button').onclick = () => fetch('/list', { signal: AbortSignal.timeout(3000) }).then(() => location.reload(), () => door('net'))
 
 // ---- keys
 function press(k) {
