@@ -22,6 +22,19 @@ export async function within(ms, answer, what) {
 const inShort = (error) =>
   new Error(error.message.split("\n    at ")[0].replace(/^(page|frame)\.\w+: (Error: )?/, ""));
 
+// A page that goes on to its next page, as a packed module does at its start, forgets the question.
+// Only for a question that changes nothing: it is asked again, for 2 seconds.
+export async function settled(target, question) {
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return await target.evaluate(question);
+    } catch (error) {
+      if (tries === 10 || !/context was destroyed/.test(error.message)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+}
+
 // Drives a running harness from another process (CLI, agents): the app is
 // the screen page's frame in a window, or the page itself when headless.
 async function withApp(callback, instance = "default") {
@@ -43,7 +56,7 @@ async function withApp(callback, instance = "default") {
     if (!page) throw new Error("No app page in the running harness");
     // In a window the app is the screen page's own frame; headless, the page is the app,
     // and frames inside the app (an embedded player, for example) are never the app.
-    const windowed = await page.evaluate(() => Boolean(globalThis.__tvScreen));
+    const windowed = await settled(page, () => Boolean(globalThis.__tvScreen));
     const frame = windowed ? page.mainFrame().childFrames()[0] : page.mainFrame();
     return await callback({ page, frame });
   } catch (error) {
@@ -60,7 +73,7 @@ export function shotBytes(instance, scale = 1) {
     if (!framed && scale === 1) return page.screenshot({ scale: "css" });
     // The frame at its real size in the top left corner, captured beyond the
     // window's edges, whatever the window's size.
-    const { width, height } = await frame.evaluate(() => ({
+    const { width, height } = await settled(frame, () => ({
       width: globalThis.innerWidth,
       height: globalThis.innerHeight
     }));
