@@ -112,7 +112,8 @@ def still(display):
     """Waits until the TV's picture stands still, 10 seconds at most, and returns it."""
     screen = Screen(display)
     try:
-        first, since = screen.picture(), 0
+        picture = first = screen.picture()
+        since = 0
         for n in range(10 * RATE):
             picture = screen.picture()
             if not same(picture, first):
@@ -161,7 +162,7 @@ def one(version, app, back, watch, folder):
     start is from Home: a TV that shows black after an app has ended gets the Home key."""
     display, start, pictures = tv.running()[version]["display"], {"crashes": [], "dumps": [], "pid": None, "alive": False, "first": None}, []
     find = "P=$(grep -ls 'bin/[%s]%s' /proc/[0-9]*/cmdline | head -n 1); P=${P#/proc/}; echo ${P%%/*}" % (app[0], app[1:])
-    mark, screen, log = "tvs-mark-" + uuid.uuid4().hex, None, ""
+    mark, screen, log, seen = "tvs-mark-" + uuid.uuid4().hex, None, "", []
     try:
         if back:
             start["was"] = int(tv.shell(version, find)[0].strip() or 0)
@@ -176,7 +177,7 @@ def one(version, app, back, watch, folder):
             before = screen.picture()
             answer = []
             ask = threading.Thread(target=lambda: answer.append(tv.shell(version, "su owner -c 'app_launcher -s %s' 2>&1 | tail -n 1" % app)[0].strip()), daemon=True)
-            begun, seen, last, shown = time.time(), [], None, None
+            begun, last, shown = time.time(), None, None
             ask.start()
             while time.time() - begun < (LONGEST_S if shown is None else shown + watch):
                 picture = screen.picture()

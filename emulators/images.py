@@ -6,6 +6,8 @@ downloaded. Each package is compared with the SHA-256 in Samsung's own list.
 """
 import fcntl, glob, hashlib, http.client, io, os, re, shutil, stat, subprocess, sys, time, urllib.request, zipfile
 
+from typing import Callable, Optional
+
 import sign
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -75,11 +77,11 @@ class RemoteFile(io.RawIOBase):
         return len(data)
 
 
-def packages(text):
+def packages(text: str) -> list[dict[str, str]]:
     """The packages of Samsung's list: blocks of "Name : value" lines."""
     found = []
     for block in re.split(r"\n\s*\n", text):
-        fields = dict(m.groups() for m in (re.match(r"([\w-]+)\s*:\s*(.*)", line) for line in block.splitlines()) if m)
+        fields = {m[1]: m[2] for m in (re.match(r"([\w-]+)\s*:\s*(.*)", line) for line in block.splitlines()) if m}
         if {"Package", "Path", "Size", "SHA256"} <= fields.keys():
             found.append(fields)
     return found
@@ -210,12 +212,12 @@ class Lock:
         self.file.close()
 
 
-def one(pattern, folder):
+def one(pattern: str, folder: str) -> Optional[str]:
     found = sorted(glob.glob(os.path.join(folder, "**", pattern), recursive=True))
     return found[0] if found else None
 
 
-def patched(version):
+def patched(version: str) -> str:
     """Where the prepared disk of a version is. The name changes when the preparation does."""
     mark = hashlib.sha1()
     for name in ("patch-image.sh", "guest-agent.sh", "disk.py"):
@@ -227,11 +229,11 @@ def patched(version):
     return os.path.join(HOME, "images", version, "disk-%s.raw" % mark.hexdigest()[:10])
 
 
-def have(version):
+def have(version: str) -> bool:
     return one("emulimg-*", os.path.join(HOME, "images", version)) is not None
 
 
-def prepare(version, say):
+def prepare(version: str, say: Callable[[str], object]) -> tuple[str, str, str]:
     """Everything a TV of this version needs: the disk, the kernel and the skin folder."""
     if not os.path.exists(os.path.join(PROGRAM, "bin/emulator-x86_64")) or not have(version):
         accept_licence(False)
@@ -253,6 +255,10 @@ def prepare(version, say):
             fetch(version, IMAGE, new, say)
             os.replace(new, folder)
         image, disk = one("emulimg-*", folder), patched(version)
+        kernel = one("bzImage.x86_64" if (image or "").endswith("x86_64") else "bzImage.x86", folder)
+        skin = one("tv-samsung/emulator-resources/skins/tv-1920x1080", folder)
+        if not (image and kernel and skin):
+            raise Problem("the files of Tizen %s are not complete\n       Delete %s and start it again: they are downloaded again" % (version, folder))
         if not os.path.exists(disk):
             say("preparing the disk, once")
             for old in glob.glob(os.path.join(folder, "disk-*.raw")):
@@ -265,5 +271,4 @@ def prepare(version, say):
             shutil.rmtree(work, ignore_errors=True)
             if done.returncode:
                 raise Problem("the disk of Tizen %s could not be prepared:\n%s" % (version, (done.stdout + done.stderr)[-1500:]))
-    kernel = one("bzImage.x86_64" if image.endswith("x86_64") else "bzImage.x86", folder)
-    return disk, kernel, one("tv-samsung/emulator-resources/skins/tv-1920x1080", folder)
+    return disk, kernel, skin

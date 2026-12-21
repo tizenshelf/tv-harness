@@ -26,7 +26,7 @@ def check_words(data):
     return rest[len(data):]
 
 
-def matrix(text):
+def matrix(text: str) -> "list[list[int | None]]":
     """The code as rows of 0 and 1 (1 is dark), without the quiet border."""
     raw = text.encode()
     if len(raw) > LONGEST:
@@ -35,7 +35,7 @@ def matrix(text):
     data = [int(bits[i:i + 8].ljust(8, "0"), 2) for i in range(0, len(bits), 8)][:DATA]
     data += [0xEC if n % 2 == 0 else 0x11 for n in range(DATA - len(data))]
     stream = "".join(format(word, "08b") for word in data + check_words(data)) + "0" * 7
-    cells = [[None] * SIZE for _ in range(SIZE)]
+    cells: "list[list[int | None]]" = [[None] * SIZE for _ in range(SIZE)]
 
     def square(row, column, rings, half):
         for r in range(-half, half + 1):

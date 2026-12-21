@@ -28,7 +28,7 @@ to tv-harness.
 4. Install the browser: `npx playwright-core install chromium`.
 5. Run the checks: `npm run check`.
 
-`npm run check` runs Prettier, ESLint and the tests, with a coverage gate.
+`npm run check` runs Prettier, ESLint, the types of the Python in `emulators` and the tests, with a coverage gate.
 
 The tests run the harness itself. They start headless browsers, a fixture
 app and its Web Service on free ports, in a home folder of their own. So they can run

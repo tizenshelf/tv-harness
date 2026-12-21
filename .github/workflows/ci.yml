@@ -2,7 +2,7 @@ name: ci
 
 # The check of every change: on each pull request and each push to main, and every week, when the
 # tests also run on Node 22. Its `required` job is the check the main ruleset asks for.
-# When it is red: open the failed job. Reproduce with npm ci, then npm run lint and npm test.
+# When it is red: open the failed job. Reproduce with npm ci, then npm run lint, npm run types:emulators and npm test.
 on:
   push:
     branches: [main]
@@ -102,6 +102,9 @@ jobs:
       - run: npm run format:check
       - if: steps.paths.outputs.code == 'true'
         run: npm run lint
+      # The types of the emulator tool's Python.
+      - if: steps.paths.outputs.code == 'true'
+        run: npm run types:emulators
       - if: steps.paths.outputs.code == 'true'
         name: coverage on Node 24
         run: npm run coverage
