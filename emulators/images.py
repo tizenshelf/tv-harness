@@ -202,22 +202,37 @@ def accept_licence(given):
 
 
 class Lock:
-    """One process at a time, on this name."""
+    """One process at a time, on this name. A process that was ended has no lock, whatever it left on the disk."""
 
-    def __init__(self, name, folder=None):
+    def __init__(self, name: str, folder: Optional[str] = None, longest: float = float("inf")) -> None:
+        self.longest = longest  # seconds to wait for the other process
         os.makedirs(folder or HOME, exist_ok=True)
         self.path = os.path.join(folder or HOME, "." + name + ".lock")
 
     def __enter__(self):
-        self.file = open(self.path, "w")
-        fcntl.flock(self.file, fcntl.LOCK_EX)
+        self.file = open(self.path, "a+")
+        late = time.time() + self.longest
+        while True:
+            try:
+                fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.time() > late:
+                    self.file.seek(0)
+                    owner = self.file.read()
+                    self.file.close()
+                    raise Refused("another tvs is in the way and does not go on\n       End it: kill -9 %s" % owner)
+                time.sleep(0.05)
+        self.file.truncate(0)
+        self.file.write(str(os.getpid()))
+        self.file.flush()
 
     def __exit__(self, *_):
         self.file.close()
 
     def held(self) -> bool:
         """Has a process this name now?"""
-        with open(self.path, "w") as file:
+        with open(self.path, "a") as file:
             try:
                 fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 return False
