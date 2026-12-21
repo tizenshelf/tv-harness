@@ -348,7 +348,16 @@ test("a running harness is driven from the command line", async (t) => {
         const until = Date.now() + 120;
         if (event.keyCode === 13) while (Date.now() < until);
       })`);
-      const result = await run("perf", "ArrowRight*2,Enter", "--interval", "50", "--settle", "500");
+      const result = await run(
+        "perf",
+        "ArrowRight*2,Enter",
+        "--interval",
+        "50",
+        "--settle",
+        "500",
+        "--expect",
+        "body"
+      );
       assert.equal(result.code, 0, result.stderr);
       const report = JSON.parse(result.stdout);
       assert.equal(report.keys, 3);
@@ -360,6 +369,9 @@ test("a running harness is driven from the command line", async (t) => {
       assert.equal(report.busiest, undefined);
       assert.equal(report.render, undefined);
       assert.deepEqual((await evaluate("window.codes")).slice(-3), [39, 39, 13]);
+      const refused = await run("perf", "ArrowRight,Enter", "--expect", "#nowhere");
+      assert.equal(refused.code, 1);
+      assert.match(refused.stderr, /Enter not sent, after 1 keys/);
     });
 
     await t.test("perf --profile saves a CPU profile and lists the busiest functions", async () => {
@@ -367,7 +379,16 @@ test("a running harness is driven from the command line", async (t) => {
       // the measurement is restarted after it.
       await watched.detach();
       const cpuProfile = path.join(home, "keys.cpuprofile");
-      const result = await run("perf", "Enter", "--settle", "100", "--profile", cpuProfile);
+      const result = await run(
+        "perf",
+        "Enter",
+        "--expect",
+        "body",
+        "--settle",
+        "100",
+        "--profile",
+        cpuProfile
+      );
       watched = await attach("main");
       assert.equal(result.code, 0, result.stderr);
       const report = JSON.parse(result.stdout);
@@ -436,7 +457,16 @@ test("a running harness is driven from the command line", async (t) => {
       assert.equal(report.keys, 2);
       assert.deepEqual(report.budget, { screen: "roomy", over: [] });
       // Keys given on the command line replace the screen's.
-      const tight = await run("perf", "Enter*3", "--budget", budgets, "--screen", "tight");
+      const tight = await run(
+        "perf",
+        "Enter*3",
+        "--expect",
+        "body",
+        "--budget",
+        budgets,
+        "--screen",
+        "tight"
+      );
       assert.equal(tight.code, 1);
       const over = JSON.parse(tight.stdout);
       assert.equal(over.keys, 3);

@@ -66,8 +66,8 @@ export function summarize({ frames = [], responses = [], longTasks = [] }) {
 }
 
 // Runs in the app's frame.
-/* global requestAnimationFrame */
-export async function pressAndMeasure({ keys, interval, settleMs }) {
+/* global document, requestAnimationFrame */
+export async function pressAndMeasure({ keys, interval, settleMs, expect }) {
   const frames = [];
   const longTasks = [];
   const responses = [];
@@ -90,6 +90,11 @@ export async function pressAndMeasure({ keys, interval, settleMs }) {
   }
   const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
   for (let index = 0; index < keys.length; index += 1) {
+    // Enter acts on whatever has focus (remote.mjs, key).
+    if (keys[index] === "Enter" && !document.querySelector(expect)) {
+      running = false;
+      throw new Error(`key Enter not sent, after ${index} keys: nothing matches ${expect}`);
+    }
     const startedAt = performance.now();
     globalThis.__tvKey(keys[index]);
     const handler = performance.now() - startedAt;

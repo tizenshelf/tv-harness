@@ -5,14 +5,34 @@ import { parseKeys, pressAndMeasure, readMarks, summarize, topFunctions } from "
 import { summarizeRender, watchAnimations } from "./render.mjs";
 import { sessionFile } from "./run.mjs";
 
+// An app that keeps its main thread busy, or a promise that never ends, answers nothing at all.
+export async function within(ms, answer, what) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} in ${ms / 1000} s`)), ms);
+  });
+  try {
+    return await Promise.race([answer, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// What the page said, without the harness's own lines of the stack.
+const inShort = (error) =>
+  new Error(error.message.split("\n    at ")[0].replace(/^(page|frame)\.\w+: (Error: )?/, ""));
+
 // Drives a running harness from another process (CLI, agents): the app is
 // the screen page's frame in a window, or the page itself when headless.
 async function withApp(callback, instance = "default") {
   const file = sessionFile(instance);
   if (!existsSync(file)) throw new Error(`No harness is running as instance "${instance}"`);
   const session = JSON.parse(readFileSync(file, "utf8"));
-  const browser = await chromium.connectOverCDP(session.cdp).catch((error) => {
+  const browser = await chromium.connectOverCDP(session.cdp, { timeout: 15000 }).catch((error) => {
     const gone = /ECONNREFUSED/.test(error.message);
+    /* c8 ignore next 2 -- takes the 15 seconds */
+    if (/Timeout/.test(error.message))
+      throw new Error("The app does not answer: its main thread is busy. Stop it and start again");
     throw gone ? new Error(`The harness "${instance}" no longer runs. Start the app again`) : error;
   });
   try {
@@ -26,6 +46,8 @@ async function withApp(callback, instance = "default") {
     const windowed = await page.evaluate(() => Boolean(globalThis.__tvScreen));
     const frame = windowed ? page.mainFrame().childFrames()[0] : page.mainFrame();
     return await callback({ page, frame });
+  } catch (error) {
+    throw inShort(error);
   } finally {
     await browser.close();
   }
@@ -64,20 +86,23 @@ export async function shot(file, instance) {
 
 // Enter acts on whatever has focus (an install, a purchase, a delete): it is only sent when the
 // caller names what must have focus, a CSS selector that matches only then (the focused element,
-// or one the app marks as focused), and nothing is sent when it does not match.
+// or one the app marks as focused), and nothing is sent when it does not match. Each press is
+// checked: the one before it can have moved the focus.
+const NEEDS_EXPECT = "key Enter needs --expect <selector>: what must have focus";
+
 export function key(name, times = 1, instance, expect) {
   return withApp(async ({ frame }) => {
-    if (name === "Enter") {
-      if (!expect) throw new Error("key Enter needs --expect <selector>: what must have focus");
-      const found = await frame.evaluate(
-        (selector) => document.querySelector(selector) !== null,
-        expect
-      );
-      if (!found) {
-        throw new Error(`key Enter not sent: nothing matches ${expect} (focus is elsewhere)`);
-      }
-    }
+    if (name === "Enter" && !expect) throw new Error(NEEDS_EXPECT);
     for (let index = 0; index < times; index += 1) {
+      const found =
+        !expect ||
+        (await frame.evaluate((selector) => document.querySelector(selector) !== null, expect));
+      if (!found) {
+        const sent = index ? `, after ${index} of ${times}` : "";
+        throw new Error(
+          `key ${name} not sent${sent}: nothing matches ${expect} (focus is elsewhere)`
+        );
+      }
       await frame.evaluate((keyName) => globalThis.__tvKey(keyName), name);
       await frame.waitForTimeout(120);
     }
@@ -85,7 +110,10 @@ export function key(name, times = 1, instance, expect) {
 }
 
 export function evaluate(expression, instance) {
-  return withApp(({ frame }) => frame.evaluate(expression), instance);
+  return withApp(
+    ({ frame }) => within(30000, frame.evaluate(expression), "The expression gave no value"),
+    instance
+  );
 }
 
 // Presses keys in the app and reports how it kept up (perf.mjs).
@@ -181,10 +209,12 @@ async function watchRender(session, frame) {
 // it also reports raster, layer births and main-thread animations per key.
 export function perf(
   spec,
-  { interval = 300, settleMs = 1000, profile = null, render = false } = {},
+  { interval = 300, settleMs = 1000, profile = null, render = false, expect } = {},
   instance
 ) {
   const keys = parseKeys(spec);
+  if (!keys.length) throw new Error('No keys to press: "ArrowRight*5,ArrowDown"');
+  if (keys.includes("Enter") && !expect) throw new Error(NEEDS_EXPECT);
   return withApp(async ({ page, frame }) => {
     const session = await page.context().newCDPSession(page);
     await session.send("Performance.enable");
@@ -195,7 +225,7 @@ export function perf(
       await session.send("Profiler.setSamplingInterval", { interval: 500 });
       await session.send("Profiler.start");
     }
-    const raw = await frame.evaluate(pressAndMeasure, { keys, interval, settleMs });
+    const raw = await frame.evaluate(pressAndMeasure, { keys, interval, settleMs, expect });
     const report = summarize(raw);
     report.perKey = perKeyWork(
       before,
