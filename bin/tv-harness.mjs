@@ -23,7 +23,7 @@ const USAGE = `tv-harness <command>
                                           right element has focus; no match sends nothing.
   eval <expression> [--instance name]     JavaScript in the running app.
   perf <keys> [--interval 300] [--settle 1000] [--profile out.cpuprofile] [--render]
-       [--budget file.json --screen name] [--instance name]
+       [--budget file.json --screen name] [--expect selector] [--instance name]
       Presses keys ("ArrowRight*5,ArrowDown") and reports each key's time
       to screen, frame pacing and long main-thread tasks. --render adds
       raster tiles by layer, layer births and main-thread animations per
@@ -118,6 +118,7 @@ try {
         settle: { type: "string", default: "1000" },
         profile: { type: "string" },
         render: { type: "boolean", default: false },
+        expect: { type: "string" },
         budget: { type: "string" },
         screen: { type: "string" }
       }
@@ -133,7 +134,8 @@ try {
         interval: Number(budget?.interval || values.interval),
         settleMs: Number(budget?.settle || values.settle),
         profile: values.profile,
-        render: values.render || Boolean(budget)
+        render: values.render || Boolean(budget),
+        expect: values.expect
       },
       instance
     );

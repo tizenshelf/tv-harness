@@ -148,7 +148,7 @@
   // For agents and the CLI: window.__tvKey("Back").
   window.__tvKey = function (name) {
     if (!Object.prototype.hasOwnProperty.call(KEYS, name))
-      throw new Error('Unknown remote key "' + name + '"');
+      throw new Error('Unknown remote key "' + name + '". Keys: ' + Object.keys(KEYS).join(", "));
     var target = document.activeElement || document;
     target.dispatchEvent(tvKeyEvent("keydown", name));
     target.dispatchEvent(tvKeyEvent("keyup", name));
