@@ -3,7 +3,7 @@ import base64, ctypes.util, fcntl, functools, glob, hashlib, http.server, os, re
 from typing import Any, Optional
 
 import devtools, images, rootsh, sign
-from images import HERE, HOME, Problem, Refused
+from images import HERE, HOME, LOW_DISK_MB, NoAnswer, Problem, Refused, free_disk, in_words
 
 TVS = os.path.join(HOME, "tvs")
 MOST = 10  # the emulator has ports for ten
@@ -152,10 +152,11 @@ def lost_card(graphics: str) -> tuple[str, str]:
 def listing() -> list[dict[str, Any]]:
     """Every version and its state, for a program (tvs list --json, the view)."""
     up = running()
-    tvs = []
+    tvs, look = [], bool(full) or free_disk() < LOW_DISK_MB
     for version, year in images.YEARS.items():
         tv, why = up.get(version, {}), ended(version, up.get(version))
         tv = dict(tv, version=version, year=year, downloaded=images.have(version), ended=why, state="off" if not tv or why else "on" if tv["ready"] else "starting")
+        tv["halted"] = look and tv["state"] == "on" and halted(version) == "full"
         tv["lost_card"], tv["repair"] = lost_card(tv.get("graphics", ""))
         tvs.append(tv)
     return tvs
@@ -170,6 +171,9 @@ def check_computer(count):
         raise Problem("this computer does not have: %s\n       %s" % (", ".join(missing), "Install: " + INSTALL[manager] if manager else "Install them with your package manager"))
     if not os.access("/dev/kvm", os.R_OK | os.W_OK):
         raise Problem("/dev/kvm cannot be used\n       Turn on virtualisation in the firmware, and add yourself to the group kvm: sudo usermod -aG kvm $USER")
+    if free_disk() < count * LOW_DISK_MB:
+        raise Refused("the disk is nearly full: %d MB are free, and %s\n       Free some space, then start again"
+                      % (free_disk(), "a TV needs %d" % LOW_DISK_MB if count == 1 else "%d TVs need %d" % (count, count * LOW_DISK_MB)))
     need = count * MEMORY_MB + KEEP_MB
     if free_memory() < need:
         for version, tv in running().items():
@@ -276,7 +280,7 @@ def start_alone(version, say, graphics, live_tv):
     except (Problem, OSError, TimeoutError, subprocess.CalledProcessError) as error:
         not_stopped(version)
         shutil.rmtree(save, ignore_errors=True)
-        tell, reason = say, (str(error).splitlines() or [type(error).__name__])[0]
+        tell, reason = say, in_words(error).splitlines()[0]
         say = lambda text: tell("%s (the quick start failed: %s)" % (text, reason))
     if boot(version, files, say, graphics, live_tv):
         return
@@ -303,6 +307,8 @@ def saved(version, disk):
 def keep(version, files, save, say, graphics):
     """Boots a TV up to its window manager and saves it: the memory, the disk and the swap disk."""
     here, new = folder(version), save + ".new"
+    if free_disk() < 4 << 10:
+        raise Problem("it needs 4 GB of free disk, and %d MB are free" % free_disk())
     with boot_turn(say):
         say("preparing the quick start, once")
         for old in glob.glob(os.path.join(os.path.dirname(save), "saved-*")):
@@ -331,10 +337,10 @@ def end(run):
         run.wait()
 
 
-def monitor(path, command):
+def monitor(path: str, command: str, seconds: float = 120) -> str:
     """Sends one command to QEMU's monitor and returns its answer."""
     with socket.socket(socket.AF_UNIX) as link:
-        link.settimeout(120)
+        link.settimeout(seconds)
         link.connect(path)
         for line in (b"", command.encode() + b"\n"):
             link.sendall(line)
@@ -597,7 +603,7 @@ def press(version, names):
         if name.startswith("sleep="):
             steps.append("sleep %g" % float(name[6:]))
             continue
-        code = codes.get(KEY_NAMES.get(name, name))
+        code = codes.get(KEY_NAMES.get(name) or name)
         if code is None:
             raise Problem("Tizen %s has no key %s\n       Keys: %s, and those in %s" % (version, name, " ".join(KEY_NAMES), LAYOUT))
         data = b"".join(struct.pack(event, 0, 0, 1, code, value) + struct.pack(event, 0, 0, 0, 0, 0) for value in (1, 0))
@@ -658,8 +664,40 @@ def wait_for_video(version):
     shell(version, "i=0; while [ ! -e %s ] && [ $i -lt 300 ]; do sleep 0.2; i=$((i+1)); done" % LIVE_TV_GONE, 90)
 
 
-def shell(version, command, seconds=60):
-    return rootsh.run(folder(version) + "/root.sock", command, seconds)
+def shell(version: str, command: str, seconds: float = 60) -> tuple[str, int]:
+    try:
+        return rootsh.run(folder(version) + "/root.sock", command, seconds)
+    except OSError:
+        now = running().get(version)
+        if not now:
+            raise Problem("Tizen %s %s\n       Start it: tvs start %s" % (version, ended(version, None) or "was stopped", version))
+        halt = halted(version)
+        if halt == "full":
+            raise NoAnswer("Tizen %s stands still: the disk of this computer is full\n       Free some space, then try again: the TV goes on where it was" % version)
+        if halt == "goes on":
+            raise NoAnswer("Tizen %s stood still, because the disk of this computer was full\n       It goes on now: try again" % version)
+        raise NoAnswer("Tizen %s did not answer in %g seconds\n       Try again, or stop it and start it again: tvs stop %s" % (version, seconds, version))
+
+
+full: set[str] = set()  # the TVs that stood still when this process last looked
+
+
+def halted(version: str) -> str:
+    """QEMU halts a TV that writes when the disk of this computer is full: "full". When there is space again it goes on
+    from here: "goes on". A TV that runs: ""."""
+    link = folder(version) + "/monitor.sock"
+    try:
+        if "io-error" not in monitor(link, "info status", 3):
+            full.discard(version)
+            return ""
+        if free_disk() < LOW_DISK_MB:
+            full.add(version)
+            return "full"
+        monitor(link, "cont", 3)
+        full.discard(version)
+        return "goes on"
+    except (OSError, Problem):
+        return ""
 
 
 def identity(app):

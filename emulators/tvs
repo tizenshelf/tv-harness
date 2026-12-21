@@ -3,7 +3,7 @@
 import argparse, concurrent.futures, difflib, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 
 import check, devtools, images, standin, tv
-from images import HERE, HOME, YEARS, Problem
+from images import HERE, YEARS, Problem, in_words
 
 EXAMPLES = """start here:
   tvs start 9                  boot a Tizen 9 TV (the first time it downloads it)
@@ -50,15 +50,6 @@ def targets(given):
                 raise Problem("Tizen %s is still starting\n       Try again when tvs list says that it is running" % v)
             raise Problem("Tizen %s %s\n       Start it: tvs start %s" % (v, tv.ended(v, now) or "is not running", v))
     return {v: up[v] for v in names}
-
-
-def in_words(error):
-    """An error for a person: a program that failed is named, and a full disk is the first thing to say."""
-    if isinstance(error, (OSError, subprocess.CalledProcessError)) and os.path.isdir(HOME) and shutil.disk_usage(HOME).free < 3 << 30:
-        return "the disk is nearly full: %d MB are free in %s, and a version needs 4 to 6 GB" % (shutil.disk_usage(HOME).free >> 20, HOME)
-    if isinstance(error, subprocess.CalledProcessError):
-        return "%s ended with code %d" % (os.path.basename(str(error.cmd[0] if isinstance(error.cmd, (list, tuple)) else error.cmd)), error.returncode)
-    return str(error)
 
 
 def side_by_side(names, work):
@@ -157,6 +148,8 @@ def status(args=None):
         t = up.get(v)
         age = "" if not t else "%d s" % t["age"] if t["age"] < 60 else "%d min" % (t["age"] // 60)
         state = paint("33", tv.ended(v, t)) if tv.ended(v, t) else paint("2", "off" if images.have(v) else "not downloaded") if not t else paint("32", "running, " + age) if t["ready"] else paint("33", "starting, " + age)
+        if t and t["ready"] and tv.free_disk() < tv.LOW_DISK_MB and tv.halted(v) == "full":
+            state = paint("31", "stands still: the disk is full")
         # who draws: the card, or why it does not, is said once below
         print("  Tizen %-4s %s  %s%s" % (v, paint("2", str(year)), state, paint("2", "  " + t["graphics"].partition(":")[0]) if t else ""))
     cards = sorted({t["graphics"][5:] for t in up.values() if t["graphics"].startswith("gpu: ")})
@@ -446,8 +439,10 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (Problem, TimeoutError) as error:
-        print(paint("31", "error: ") + str(error), file=sys.stderr)
+    except BrokenPipeError:  # tvs list | head -n 1
+        os._exit(1)
+    except (Problem, OSError, subprocess.CalledProcessError) as error:
+        print(paint("31", "error: ") + in_words(error), file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:
         os._exit(130)
