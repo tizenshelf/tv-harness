@@ -52,15 +52,16 @@ emulators/tvs install path/to/App.wgt 9
 
 ## Where to go next
 
-| You want to                                   | Read                                     |
-| --------------------------------------------- | ---------------------------------------- |
-| Make a TizenBrew module, from an empty folder | [Build a module](docs/build-a-module.md) |
-| See every command and option                  | [Commands](docs/commands.md)             |
-| Find out why a screen is slow                 | [Measuring](docs/measuring.md)           |
-| Run as another TV, or as your own             | [Profiles](docs/profiles.md)             |
-| Test on Tizen 3.0 to 10, without a TV         | [Emulators](emulators/README.md)         |
-| Work on it with an AI agent                   | [For agents](AGENTS.md)                  |
-| Help the project                              | [Contributing](CONTRIBUTING.md)          |
+| You want to                                   | Read                                       |
+| --------------------------------------------- | ------------------------------------------ |
+| Make a TizenBrew module, from an empty folder | [Build a module](docs/build-a-module.md)   |
+| See every command and option                  | [Commands](docs/commands.md)               |
+| Find out why a screen is slow                 | [Measuring](docs/measuring.md)             |
+| Run as another TV, or as your own             | [Profiles](docs/profiles.md)               |
+| Use real TVs in Samsung's Remote Test Lab     | [Remote Test Lab](docs/remote-test-lab.md) |
+| Test on Tizen 3.0 to 10, without a TV         | [Emulators](emulators/README.md)           |
+| Work on it with an AI agent                   | [For agents](AGENTS.md)                    |
+| Help the project                              | [Contributing](CONTRIBUTING.md)            |
 
 Run only apps that you trust: an app has a TV's freedoms here, not a
 browser's. [What the harness trusts](SECURITY.md#what-the-harness-trusts).
