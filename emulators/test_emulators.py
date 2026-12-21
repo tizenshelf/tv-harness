@@ -660,6 +660,8 @@ class Display(unittest.TestCase):
         window = ctypes.c_ulong(display.x.XCreateSimpleWindow(display.d, display.root, 0, 0, 2200, 1300, 0, 0, 0))
         display.x.XMapWindow(display.d, window)
         self.assertEqual([(display.down(at), display.up()) for at in keys.REMOTE.values()], [("ok", "ok")] * len(keys.REMOTE))
+        subprocess.run([sys.executable, "-I", HERE + "/keys.py", str(number)], input="down OK\n", capture_output=True, text=True, check=True)
+        self.assertFalse(display.pointer()[2], "a key stays down when the view was ended")
 
 
 class View(unittest.TestCase):
