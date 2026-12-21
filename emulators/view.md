@@ -14,7 +14,8 @@ For a person who uses `tvs view`: the keys, and how to open the view on your pho
 - On a touch screen, swipe for an arrow key and tap for OK.
 - Drop a `.wgt` file on a TV to install it.
 
-A TV that downloads or starts says so in its place. A TV that did not start says why, with **Start again**.
+A TV that downloads or starts says so in its place. A TV that did not start, or that stopped by itself,
+says so, with **Start again** and **Close**.
 
 Only your computer can open the view, until you say otherwise.
 
