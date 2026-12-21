@@ -168,8 +168,9 @@ test("an MCP client starts the fixture app, sees it and drives it", async (t) =>
     const codes = await tool("evaluate", { expression: "window.codes" });
     assert.deepEqual(JSON.parse(codes.result.content[0].text), [40, 40]);
 
-    const report = await tool("measure_keys", { keys: "ArrowDown", render: true });
-    assert.equal(JSON.parse(report.result.content[0].text).keys, 1);
+    const report = await tool("measure_keys", { keys: "ArrowDown", render: true, busiest: true });
+    const { keys, render, busiest } = JSON.parse(report.result.content[0].text);
+    assert.ok(keys === 1 && render && Array.isArray(busiest));
     const enter = (await tool("measure_keys", { keys: "ArrowDown,Enter" })).result;
     assert.match(enter.content[0].text, /needs --expect/);
     const none = (await tool("measure_keys", { keys: "" })).result;

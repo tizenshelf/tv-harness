@@ -204,8 +204,8 @@ async function watchRender(session, frame) {
   };
 }
 
-// With `profile` (a file name) it also records a CPU profile of the run,
-// saved there for DevTools, and lists the busiest functions. With `render`
+// With `profile` (a file name, or true for no file) it also records a CPU profile of
+// the run, saved there for DevTools, and lists the busiest functions. With `render`
 // it also reports raster, layer births and main-thread animations per key.
 export function perf(
   spec,
@@ -234,7 +234,7 @@ export function perf(
     );
     if (profile) {
       const { profile: cpuProfile } = await session.send("Profiler.stop");
-      writeFileSync(profile, JSON.stringify(cpuProfile));
+      if (profile !== true) writeFileSync(profile, JSON.stringify(cpuProfile));
       report.busiest = topFunctions(cpuProfile);
     }
     if (finishRender) report.render = await finishRender(keys.length);

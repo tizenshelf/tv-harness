@@ -108,7 +108,14 @@ const TOOLS = [
     properties: {
       keys: { type: "string" },
       expect: { type: "string", description: "As in press_key, for each Enter in keys." },
-      render: { type: "boolean", description: "Also report raster, layers and animations per key." }
+      render: {
+        type: "boolean",
+        description: "Also report raster, layers and animations per key."
+      },
+      busiest: {
+        type: "boolean",
+        description: "Also name the functions that kept the main thread busy."
+      }
     },
     required: ["keys"],
     instance: true
@@ -295,13 +302,13 @@ export function serve(input = process.stdin, output = process.stdout) {
       return text(`pressed ${name} x${times}${value}${news()}`);
     },
     evaluate: async ({ expression, instance }) => text(inJson(await read(expression, instance))),
-    measure_keys: async ({ keys, render, expect, instance }) => {
+    measure_keys: async ({ keys, render, busiest, expect, instance }) => {
       if (!instance) {
         throw new Error(
           "measure_keys works in the browser only: the speed of an emulator says nothing about a TV"
         );
       }
-      return text(inJson(await perf(keys, { render: Boolean(render), expect }, instance)));
+      return text(inJson(await perf(keys, { render, profile: busiest, expect }, instance)));
     },
     tv_log: async ({ only, lines = 30 }) => {
       if (app?.tv) return text(cutLog(await logOfTv(app.tv, only, lines)) || "no such lines");
