@@ -6,7 +6,8 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "tv-harness": "bin/tv-harness.mjs"
+    "tv-harness": "bin/tv-harness.mjs",
+    "rtl": "rtl/rtl.mjs"
   },
   "engines": {
     "node": ">=20"
