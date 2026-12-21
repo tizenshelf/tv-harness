@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests that need no TV: python3 emulators/test_emulators.py"""
-import base64, ctypes, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
+import base64, concurrent.futures, ctypes, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -236,14 +236,17 @@ class Starts(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.save, self.boots = os.path.join(self.folder.name, "saved-1"), []
+        self.enterContext(mock.patch.object(images, "HOME", self.folder.name))
+        self.enterContext(mock.patch.object(tv, "running", dict))
 
-    def start(self, keep, boot):
+    def start(self, keep, boot, times=1):
         def noted(version, files, say, graphics, live_tv, save=None):
             self.boots.append("save" if save else "cold")
             return boot(save)
         with mock.patch.multiple(tv, saved=lambda *_: self.save, keep=keep, boot=noted), \
-                mock.patch.object(images, "prepare", lambda *_: ("disk", "kernel", "skin")):
-            tv.start("9", lambda text: None)
+                mock.patch.object(images, "prepare", lambda *_: ("disk", "kernel", "skin")), concurrent.futures.ThreadPoolExecutor(times) as pool:
+            for one in [pool.submit(tv.start, "9", lambda text: None) for _ in range(times)]:
+                one.result()
 
     def test_a_save_is_made_once_and_used_by_each_start(self):
         made = []
@@ -276,6 +279,40 @@ class Starts(unittest.TestCase):
         with self.assertRaisesRegex(images.Problem, "ten TVs"):
             self.start(lambda *_: self.fail("the save was made again"), boot)
         self.assertEqual((self.boots, os.path.exists(self.save)), (["save"], True))
+
+    def test_a_tv_that_is_stopped_while_it_starts_stays_off_and_keeps_its_save(self):
+        self.enterContext(mock.patch.object(tv, "TVS", self.folder.name))
+        os.makedirs(self.save)
+        os.mkdir(self.folder.name + "/9")
+
+        def boot(save):
+            open(self.folder.name + "/9/stopped", "w").close()
+            raise TimeoutError("the TV did not answer")
+        with self.assertRaisesRegex(images.Refused, "stopped while it started"):
+            self.start(lambda *_: self.fail("the save was made again"), boot)
+        self.assertEqual((self.boots, os.path.exists(self.save)), (["save"], True))
+
+    def test_two_starts_of_one_tv_give_one_tv(self):
+        up = {}
+
+        def boot(save):
+            time.sleep(0.2)
+            up["9"] = {"ready": True}
+            return True
+        os.mkdir(self.save)
+        with mock.patch.object(tv, "running", lambda: up):
+            self.start(None, boot, times=2)
+        self.assertEqual(self.boots, ["save"])
+
+    def test_a_tv_whose_start_was_broken_off_is_said_and_started_anew(self):
+        up, stopped = {"9": {"ready": False}}, []
+        os.mkdir(self.save)
+        with mock.patch.object(tv, "running", lambda: up), mock.patch.object(tv, "stop", stopped.append):
+            with tv.start_lock("9"):
+                self.assertEqual(tv.ended("9", up["9"]), "")
+            self.assertEqual(tv.ended("9", up["9"]), "did not finish its start")
+            self.start(None, lambda save: True)
+        self.assertEqual((stopped, self.boots), (["9"], ["save"]))
 
     def test_a_start_copies_no_disk(self):
         ran, here = [], self.folder.name
@@ -351,15 +388,15 @@ class Ends(unittest.TestCase):
         self.assertFalse(tv.gone(other, 0))
 
     def test_a_tv_that_ended_by_itself_is_said_until_it_is_stopped(self):
-        self.assertFalse(tv.ended("9"))
+        self.assertEqual(tv.ended("9", None), "")
         open(self.here + "/ready", "w").close()
         with mock.patch.object(tv, "running", dict):
-            self.assertTrue(tv.ended("9"))
+            self.assertEqual(tv.ended("9", None), "stopped by itself")
             os.utime(self.here + "/ready", (0, 0))
-            self.assertFalse(tv.ended("9"), "the computer was restarted since")
+            self.assertEqual(tv.ended("9", None), "", "the computer was restarted since")
             os.utime(self.here + "/ready")
             tv.stop("9")
-            self.assertFalse(tv.ended("9"))
+            self.assertEqual(tv.ended("9", None), "")
 
 
 class Ports(unittest.TestCase):

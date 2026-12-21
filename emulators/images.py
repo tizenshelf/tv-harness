@@ -215,6 +215,15 @@ class Lock:
     def __exit__(self, *_):
         self.file.close()
 
+    def held(self) -> bool:
+        """Has a process this name now?"""
+        with open(self.path, "w") as file:
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return False
+            except OSError:
+                return True
+
 
 def one(pattern: str, folder: str) -> Optional[str]:
     found = sorted(glob.glob(os.path.join(folder, "**", pattern), recursive=True))

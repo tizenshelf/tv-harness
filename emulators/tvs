@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tvs: real Samsung TV systems on this computer, from Tizen 3.0 (2017) to Tizen 10 (2026)."""
-import argparse, concurrent.futures, difflib, json, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, concurrent.futures, difflib, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 
 import check, devtools, images, standin, tv
 from images import HERE, HOME, YEARS, Problem
@@ -45,9 +45,10 @@ def targets(given):
         raise Problem("which TV? Running: %s\n       Add the version, or: all" % ", ".join(sorted(up, key=float)))
     for v in names:
         if v not in up:
-            if v in tv.running():
+            now = tv.running().get(v)
+            if now and not tv.ended(v, now):
                 raise Problem("Tizen %s is still starting\n       Try again when tvs list says that it is running" % v)
-            raise Problem("Tizen %s %s\n       Start it: tvs start %s" % (v, "stopped by itself: its emulator ended" if tv.ended(v) else "is not running", v))
+            raise Problem("Tizen %s %s\n       Start it: tvs start %s" % (v, tv.ended(v, now) or "is not running", v))
     return {v: up[v] for v in names}
 
 
@@ -109,12 +110,12 @@ def say_lost_cards(up):
 def start(args):
     up, wanted = tv.running(), versions(args.version or ["9"])
     for v in wanted:
-        if v in up:
+        if v in up and up[v]["ready"]:
             print("Tizen %s runs already" % v)
-    wanted = [v for v in wanted if v not in up]
+    wanted = [v for v in wanted if v not in up or not up[v]["ready"]]
     if not wanted:
         return
-    tv.check_computer(len(wanted))
+    tv.check_computer(sum(v not in up for v in wanted))
     if not all(images.have(v) for v in wanted):
         images.accept_licence(args.accept_licence)
     graphics = os.environ.get("TVS_GRAPHICS", "auto")
@@ -124,10 +125,10 @@ def start(args):
         tv.no_more.set()
         with tv.ports():  # a TV that was on its way to the emulator is there now
             pass
-        ended = [v for v, t in tv.running().items() if v in wanted and not t["ready"]]
+        ended = [v for v, t in tv.running().items() if v in tv.launched and not t["ready"]]
         for v in ended:
             tv.stop(v)
-        ready = [v for v in wanted if v in tv.running()]
+        ready = [v for v in tv.launched if v in tv.running()]
         said = ["Ended the start of Tizen %s." % ", ".join(ended)] * bool(ended) + ["Tizen %s runs. Stop it: tvs stop %s" % (", ".join(ready), " ".join(ready))] * bool(ready)
         print("\n" + (" ".join(said) or "No TV was started."), file=sys.stderr)
         os._exit(130)
@@ -155,7 +156,7 @@ def status(args=None):
     for v, year in YEARS.items():
         t = up.get(v)
         age = "" if not t else "%d s" % t["age"] if t["age"] < 60 else "%d min" % (t["age"] // 60)
-        state = paint("33", "stopped by itself") if not t and tv.ended(v) else paint("2", "off" if images.have(v) else "not downloaded") if not t else paint("32", "running, " + age) if t["ready"] else paint("33", "starting, " + age)
+        state = paint("33", tv.ended(v, t)) if tv.ended(v, t) else paint("2", "off" if images.have(v) else "not downloaded") if not t else paint("32", "running, " + age) if t["ready"] else paint("33", "starting, " + age)
         # who draws: the card, or why it does not, is said once below
         print("  Tizen %-4s %s  %s%s" % (v, paint("2", str(year)), state, paint("2", "  " + t["graphics"].partition(":")[0]) if t else ""))
     cards = sorted({t["graphics"][5:] for t in up.values() if t["graphics"].startswith("gpu: ")})
@@ -433,6 +434,8 @@ def main():
         near = ["list"] if word in ("status", "ls", "ps") else difflib.get_close_matches(word, commands.choices, 1)
         raise Problem("there is no command %s\n       %s" % (word, "Did you mean: tvs %s" % near[0] if near else "The commands: tvs --help"))
     args = parser.parse_args()
+    for end in (signal.SIGTERM, signal.SIGHUP):  # a closed terminal, or a program that ends this one: as Ctrl-C
+        signal.signal(end, signal.default_int_handler)
     if not hasattr(args, "does"):
         status()
         print("\n" + EXAMPLES)
