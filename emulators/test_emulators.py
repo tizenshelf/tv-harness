@@ -229,6 +229,24 @@ class Apps(unittest.TestCase):
                     tv.identity(file.name)
 
 
+    def test_a_bad_file_is_refused_in_words_and_without_its_path(self):
+        good = archive({"config.xml": CONFIG, "index.html": "<p>hello</p>" * 50})
+        at = good.index(b"index.html") + 12
+        cases = {"is not a Tizen app": (b"hello", b"", good[:len(good) // 2]), "has no config.xml": (archive({"a": "b"}),),
+                 "is damaged": (good[:at] + bytes(b ^ 0xFF for b in good[at:at + 9]) + good[at + 9:],)}
+        with tempfile.TemporaryDirectory() as here:
+            for words, files in cases.items():
+                for data in files:
+                    with open(here + "/a.wgt", "wb") as file:
+                        file.write(data)
+                    with self.subTest(words), self.assertRaisesRegex(images.Problem, "^a.wgt .*" + words[3:]):
+                        tv.identity(here + "/a.wgt")
+            with mock.patch.object(tv, "LARGEST_APP", 100), open(here + "/a.wgt", "wb") as file:
+                file.write(good)
+                file.flush()
+                self.assertRaisesRegex(images.Problem, "too large", tv.identity, here + "/a.wgt")
+
+
 class Starts(unittest.TestCase):
     """The quick start from a save, with the emulator replaced."""
 
@@ -665,6 +683,12 @@ class View(unittest.TestCase):
         self.assertEqual(self.ask(self.here, "/press/9/OK", "POST")[0], 204)
         self.refused = "the TV has stopped"
         self.assertEqual(self.ask(self.here, "/press/9/OK", "POST")[::2], (502, b"the TV has stopped"))
+
+    def test_a_file_that_came_in_part_is_not_installed(self):
+        with mock.patch.object(view, "background", side_effect=AssertionError("it was installed")), socket.create_connection(self.here, 5) as link:
+            link.sendall(b"POST /install/9 HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Length: 1000\r\n\r\nPK" % self.here[1])
+            link.shutdown(socket.SHUT_WR)
+            self.assertIn(b"only a part of the file came", link.makefile("rb").read())
 
     def test_a_picture_that_ffmpeg_does_not_make_is_not_an_empty_file(self):
         with mock.patch.object(view.subprocess, "run", lambda *a, **k: mock.Mock(returncode=1, stdout=b"")):
