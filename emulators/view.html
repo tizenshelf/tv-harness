@@ -605,7 +605,13 @@ document.querySelectorAll('#mode button').forEach(b => b.onclick = () => { setMo
 $('#none button').onclick = () => start('9')
 $('#file', acts).onclick = () => picker.click()
 picker.onchange = () => { install(picker.files[0], toAll ? up().filter(t => t.state === 'on').map(t => t.version) : [chosen]); picker.value = '' }
-$('#shot', acts).onclick = () => Object.assign(make('a'), { href: '/picture/' + chosen, download: '' }).click()
+$('#shot', acts).onclick = async () => {
+  const answer = await fetch('/picture/' + chosen).catch(() => null)
+  if (!answer || !answer.ok) return say(answer && answer.status === 502 ? `No picture: ${await answer.text()}.` : 'No picture: that TV does not run.')
+  const url = URL.createObjectURL(await answer.blob())
+  Object.assign(make('a'), { href: url, download: /"(.+)"/.exec(answer.headers.get('Content-Disposition'))[1] }).click()
+  setTimeout(() => URL.revokeObjectURL(url), 60000)
+}
 $('#stop', acts).onclick = () => sure($('#stop', acts), () => post('/stop/' + chosen))
 const lan = $('#lan')
 let link = '', who = ''

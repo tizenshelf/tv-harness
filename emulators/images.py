@@ -65,6 +65,8 @@ def in_words(error: BaseException) -> str:
         return "the disk is nearly full: %d MB are free, and a version needs 4 to 6 GB\n       Free some space, then try again" % free_disk()
     if isinstance(error, subprocess.CalledProcessError):
         return "%s ended with code %d" % (os.path.basename(str(error.cmd[0] if isinstance(error.cmd, (list, tuple)) else error.cmd)), error.returncode)
+    if isinstance(error, FileNotFoundError) and error.filename and "/" not in str(error.filename):
+        return "this computer does not have %s\n       Install it with your package manager" % error.filename
     return getattr(error, "strerror", None) or str(error) or type(error).__name__
 
 
