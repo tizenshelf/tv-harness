@@ -436,6 +436,9 @@ def settle(live_tv):
     # for it: an app then hung in its start.
     steps.append("ln -f /dev/urandom /dev/random")
     steps.append(MODEL + "; " + NO_DRM)
+    # Samsung's own server for the REST port and the remote (3.0 to 5.0; later images have none) waits in a part of the
+    # start that a fast start leaves out.
+    steps.append("[ ! -x /usr/bin/msf-server ] || systemctl start --no-block remote-server msf-server")
     # sdbd tells the emulator every second that it is there, and each of these packets leaves a thread in the emulator. After
     # some hours with ten TVs this computer had no threads left, and TVs crashed.
     rule = "OUTPUT -d 10.0.2.2 -p udp --dport 26100:26299 -j DROP"
