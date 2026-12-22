@@ -276,6 +276,7 @@ class Starts(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.save, self.boots = os.path.join(self.folder.name, "saved-1"), []
+        self.draws = "gpu"
         self.enterContext(mock.patch.object(images, "HOME", self.folder.name))
         self.enterContext(mock.patch.object(tv, "TVS", self.folder.name))
         os.mkdir(self.folder.name + "/9")
@@ -286,6 +287,8 @@ class Starts(unittest.TestCase):
         def noted(version, files, say, graphics, live_tv, save=None):
             say("starting")
             self.boots.append("save" if save else "cold")
+            with open(self.folder.name + "/9/graphics", "w") as file:
+                file.write(self.draws + ": why")
             return boot(save)
 
         def say(state, **step):
@@ -299,17 +302,21 @@ class Starts(unittest.TestCase):
         made = []
 
         def keep(version, files, save, say, graphics):
-            made.append(save)
-            os.mkdir(save)
-        self.start(keep, lambda save: True)
-        self.start(keep, lambda save: True)
-        self.assertEqual((made, self.boots), ([self.save], ["save", "save"]))
+            made.append(self.draws)
+            os.mkdir(save + "-" + self.draws)
+
+        def boot(save):  # as run.sh, which ends without a save for who draws
+            return os.path.exists(save + "-" + self.draws)
+        for self.draws in ("gpu", "gpu", "software", "gpu", "software"):
+            self.start(keep, boot)
+        self.assertEqual((made, self.boots), (["gpu", "software"], ["save"] * 6), "the card and the processor have a save each")
 
     def test_a_save_that_does_not_load_is_removed_and_the_tv_boots(self):
         for error in (None, BlockingIOError(), TimeoutError("no answer"), images.Problem("no window manager")):
             with self.subTest(error=error):
                 self.boots = []
-                os.mkdir(self.save)
+                os.mkdir(self.save + "-gpu")
+                os.makedirs(self.save + "-software", exist_ok=True)
 
                 def boot(save):
                     if save and error:
@@ -317,18 +324,18 @@ class Starts(unittest.TestCase):
                     return not save
                 self.start(lambda *_: self.fail("the save was made again"), boot)
                 self.assertEqual(self.boots, ["save", "cold"])
-                self.assertFalse(os.path.exists(self.save))
+                self.assertEqual([os.path.exists(self.save + who) for who in ("-gpu", "-software")], [False, True])
 
     def test_a_computer_that_cannot_start_a_tv_now_keeps_the_save(self):
         def boot(save):
             raise images.Refused("ten TVs run already")
-        os.mkdir(self.save)
+        os.mkdir(self.save + "-gpu")
         with self.assertRaisesRegex(images.Problem, "ten TVs"):
             self.start(lambda *_: self.fail("the save was made again"), boot)
-        self.assertEqual((self.boots, os.path.exists(self.save)), (["save"], True))
+        self.assertEqual((self.boots, os.path.exists(self.save + "-gpu")), (["save"], True))
 
     def test_a_tv_that_is_stopped_while_it_starts_stays_off_and_keeps_its_save(self):
-        os.makedirs(self.save)
+        os.makedirs(self.save + "-gpu")
 
         def say(state, **step):
             if self.stopped:
@@ -343,10 +350,10 @@ class Starts(unittest.TestCase):
                     mock.patch.object(tv, "wake", side_effect=None if left == 0 else TimeoutError("the TV did not answer")), \
                     mock.patch.object(images, "prepare", lambda *_: ("disk", "kernel", "skin")), self.assertRaisesRegex(images.Refused, "stopped while it started"):
                 tv.start("9", say)
-            self.assertTrue(os.path.exists(self.save))
+            self.assertTrue(os.path.exists(self.save + "-gpu"))
 
     def test_a_tv_whose_start_was_broken_off_is_started_anew(self):
-        os.mkdir(self.save)
+        os.mkdir(self.save + "-gpu")
         stopped = []
         with mock.patch.object(tv, "stop", stopped.append):
             self.start(None, lambda save: True)
@@ -359,7 +366,7 @@ class Starts(unittest.TestCase):
                 mock.patch.object(tv.subprocess, "run", lambda command, **_: ran.append(command[0])), mock.patch.object(tv.subprocess, "Popen"):
             tv.launch("9", ("disk", "kernel", here + "/skin"), "auto", save=self.save)
         self.assertEqual(ran, [])
-        self.assertIn("file=%s/disk.raw,format=raw,if=none,index=0,id=drive,snapshot=on\n" % self.save, tv.read(here + "/tv/vm.conf"))
+        self.assertIn("file=%s/tv/save/disk.raw,format=raw,if=none,index=0,id=drive,snapshot=on\n" % here, tv.read(here + "/tv/vm.conf"))
 
     def test_a_tv_from_a_save_is_asked_once_and_only_when_it_runs(self):
         states, asked = iter(["VM status: paused (inmigrate)", "VM status: paused (inmigrate)", "VM status: running"]), []
@@ -894,6 +901,31 @@ class Script(unittest.TestCase):
         run.terminate()
         run.wait(2)
         self.assertFalse(os.path.exists("/proc/" + tv.read(here + "/up").strip()))
+
+    def test_run_sh_gives_a_tv_only_a_save_that_was_made_for_who_draws(self):
+        for draws, saves, says in (("gpu", ["gpu", "software"], "card"), ("software", ["gpu", "software"], "plain"), ("software", ["gpu"], None), ("gpu", ["software"], None)):
+            with self.subTest(draws=draws, saves=saves), tempfile.TemporaryDirectory() as here:
+                shutil.copy(os.path.join(HERE, "run.sh"), here)
+                os.mkdir(here + "/bin")
+                for who in saves:
+                    os.mkdir(here + "/saved-1-" + who)
+                for name, text in (("display.sh", "show_display() { GRAPHICS=%s; }; hide_display() { :; }" % draws),
+                                   ("bin/emulator-x86_64", '#!/bin/bash\ncase "$*" in *tvs_plain*) echo plain;; *) echo card;; esac > "$TVS_HOME/up"; readlink "$TVS_HOME/save" >> "$TVS_HOME/up"')):
+                    with open(os.path.join(here, name), "w") as file:
+                        file.write(text + "\n")
+                os.chmod(here + "/bin/emulator-x86_64", 0o755)
+                subprocess.run([here + "/run.sh", here, "0"], env=dict(os.environ, TVS_HOME=here, TVS_PROGRAM=here, TVS_SAVE=here + "/saved-1"), stdout=subprocess.DEVNULL)
+                self.assertEqual(tv.read(here + "/up").split(), [says, here + "/saved-1-" + draws] if says else [])
+
+    def test_only_a_tv_that_the_processor_draws_loses_its_smooth_edges(self):
+        with tempfile.TemporaryDirectory() as here:
+            for plain, level in (("", "4"), ("tvs_plain", "none")):
+                with open(here + "/edges.sh", "w") as file:
+                    file.write("export DALI_MULTI_SAMPLING_LEVEL=4\nexport DALI_DPI_VERTICAL=72\n")
+                line = next(line for line in tv.read(HERE + "/patch-image.sh").splitlines() if "sed" in line and "DALI_MULTI" in line)
+                said = subprocess.run(["bash", "-c", 'W=$1; eval "$2"; grep() { [ -n "$PLAIN" ]; }; . "$W/edges.sh"; echo "${DALI_MULTI_SAMPLING_LEVEL-none}"', "-", here, line],
+                                      env=dict(os.environ, PLAIN=plain), capture_output=True, text=True)
+                self.assertEqual(said.stdout.strip(), level, said.stderr)
 
 
 class Card(unittest.TestCase):
