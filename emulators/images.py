@@ -402,7 +402,9 @@ def prepare(version: str, say: Callable[..., object]) -> tuple[str, str, str]:
         if not have(version):
             new = folder + ".new"
             fetch(version, IMAGE, new, say)
-            os.replace(new, folder)
+            for name in os.listdir(new):  # the folder can be there, with its saves and without its image
+                shutil.rmtree(os.path.join(folder, name), ignore_errors=True)
+                os.renames(os.path.join(new, name), os.path.join(folder, name))
         image, disk = one("emulimg-*", folder), patched(version)
         kernel = one("bzImage.x86_64" if (image or "").endswith("x86_64") else "bzImage.x86", folder)
         skin = one("tv-samsung/emulator-resources/skins/tv-1920x1080", folder)

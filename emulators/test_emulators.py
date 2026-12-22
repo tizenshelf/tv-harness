@@ -251,6 +251,21 @@ class Images(unittest.TestCase):
                 images.prepare("9", lambda *_, **__: None)
 
 
+    def test_a_version_whose_image_was_deleted_is_downloaded_into_its_folder(self):
+        def fetch(version, pattern, folder, say):
+            for name in ("data/emulimg-9.x86_64", "data/kernel/bzImage.x86_64", "changelog"):
+                os.makedirs(os.path.dirname(os.path.join(folder, name)), exist_ok=True)
+                open(os.path.join(folder, name), "w").close()
+        with tempfile.TemporaryDirectory() as home, mock.patch.multiple(images, HOME=home, PROGRAM=home, fetch=fetch, accept_licence=lambda given: None):
+            for name in ("emulator/complete", "images/9/saved-1-gpu/state", "images/9/data/left", "images/9/changelog"):
+                os.makedirs(os.path.dirname(os.path.join(home, name)), exist_ok=True)
+                open(os.path.join(home, name), "w").close()
+            with self.assertRaisesRegex(images.Problem, "not complete"):  # there is no skin in this image
+                images.prepare("9", lambda *_, **__: None)
+            self.assertEqual(sorted(os.listdir(home + "/images")), ["9"])
+            self.assertEqual((images.have("9"), sorted(os.listdir(home + "/images/9")), os.listdir(home + "/images/9/data/kernel")),
+                             (True, ["changelog", "data", "saved-1-gpu"], ["bzImage.x86_64"]))
+
     def test_versions_that_are_prepared_together_do_not_count_the_same_free_disk(self):
         with tempfile.TemporaryDirectory() as home, mock.patch.object(images, "free_disk", lambda: 6000 - images.size(home)):
             ends, together, told = threading.Event(), threading.Barrier(3), []
