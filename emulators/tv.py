@@ -170,18 +170,24 @@ def free_memory():
     return int(re.search(r"MemAvailable:\s+(\d+)", read("/proc/meminfo")).group(1)) // 1024
 
 
-@functools.lru_cache(None)
+grouped: list[str] = []  # what own_group() found: only a good answer is kept, as systemd can be busy at the first one
+
+
 def own_group() -> list[str]:
     """The words before a command that put it in a memory group of its own, where the computer has systemd. The name of the
     group follows them.
 
     When memory ends, the system stops one group. Without this it can be the terminal that started the TVs, with all that
     runs in it."""
+    if grouped:
+        return grouped
     words = ["systemd-run", "--user", "--scope", "--quiet", "-p", "MemoryMax=%dM" % (TV_MB * 3 // 2), "--unit"]
     try:
-        return words if subprocess.run(words + ["tvs-%s" % secrets.token_hex(4), "true"], capture_output=True, timeout=10).returncode == 0 else []
+        if subprocess.run(words + ["tvs-%s" % secrets.token_hex(4), "true"], capture_output=True, timeout=10).returncode == 0:
+            grouped.extend(words)
     except (OSError, subprocess.TimeoutExpired):
-        return []
+        pass
+    return grouped
 
 
 def memory_was_full(version: str) -> bool:

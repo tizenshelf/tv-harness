@@ -1076,6 +1076,11 @@ class Queue(unittest.TestCase):
 
 
 class Memory(unittest.TestCase):
+    def test_a_memory_group_that_failed_once_is_tried_again(self):
+        codes = iter([1, 0])
+        with mock.patch.object(tv, "grouped", []), mock.patch.object(tv.subprocess, "run", lambda *_, **__: mock.Mock(returncode=next(codes))):
+            self.assertEqual([bool(tv.own_group()) for _ in range(3)], [False, True, True])
+
     def test_a_tv_that_the_system_ended_for_its_memory_is_told_apart(self):
         for states, full in ((["active", "active", "failed\nResult=oom-kill"], True), (["active", "inactive\nResult=success"], False)):
             said = iter(states)
