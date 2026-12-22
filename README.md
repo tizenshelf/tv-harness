@@ -10,11 +10,6 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/emulators.jpg" alt="Seven Samsung TVs, Tizen 3.0 to 10, side by side in the browser. Each one shows the TizenShelf store."></p>
 
-<p align="center">
-<a href="https://github.com/tizenshelf/tv-harness/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/ci.yml?branch=main&label=CI" alt="CI"></a>
-<a href="LICENSE"><img src="https://img.shields.io/github/license/tizenshelf/tv-harness?label=licence" alt="Licence: MIT"></a>
-</p>
-
 ## Start
 
 You need Node.js 20 or newer. The harness is developed on Linux.
