@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests that need no TV: python3 emulators/test_emulators.py"""
-import base64, concurrent.futures, ctypes, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
+import base64, concurrent.futures, ctypes, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, json, os, re, shutil, signal, socket, socketserver, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -754,6 +754,18 @@ class Service(unittest.TestCase):
     def test_the_socket_is_for_its_owner_only(self):
         self.said(HERE, "get", "list")
         self.assertEqual(os.stat(self.home + "/service.sock").st_mode & 0o777, 0o600)
+
+
+class Client(unittest.TestCase):
+    def test_a_service_that_closes_without_an_answer_is_not_asked_for_ever(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.multiple(client, SOCKET=home + "/s", START_S=0.2):
+            with socketserver.UnixStreamServer(client.SOCKET, socketserver.BaseRequestHandler) as server:
+                threading.Thread(target=server.serve_forever, args=(0.01,)).start()
+                try:
+                    with self.assertRaisesRegex(images.Problem, "gives no answer"):
+                        next(client.events())
+                finally:
+                    server.shutdown()
 
 
 class Queue(unittest.TestCase):
@@ -1623,4 +1635,7 @@ class Commands(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    # A run that is ended from outside finishes its test, which stops its service and removes its folder
+    for ended in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(ended, lambda *_: signal.raise_signal(signal.SIGINT))
+    unittest.main(catchbreak=True)
