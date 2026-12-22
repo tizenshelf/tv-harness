@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The service that owns the TVs of one home: it starts, stops and watches them, and serves the view. tvs starts it
 (client.py). It ends by itself when nobody needs it, and can be killed at any time: the TVs go on, and the next one finds them."""
-import fcntl, json, os, shutil, socket, socketserver, sys, threading, time
+import contextlib, fcntl, json, os, shutil, socket, socketserver, sys, threading, time
 
 import client, fleet, images, keys, tv, view
 
@@ -46,6 +46,7 @@ class Handler(view.Handler):
         """A client with other code gets its own service. `list` is for everybody: it waits for nothing."""
         if not super().parse_request():
             return False
+        in_place()
         if self.headers.get("Mark") in (self.MARK, None) or self.path == "/list":
             return True
         busy = fleet.busy() or ", ".join(doing)
@@ -107,13 +108,16 @@ def alone() -> bool:
     """Is this the one service of the home? The lock stays with the process."""
     global lock
     os.makedirs(images.HOME, exist_ok=True)
-    lock = open(os.path.join(images.HOME, ".service.lock"), "w")
+    lock = open(os.path.join(images.HOME, ".service.lock"), "a")
     late = time.monotonic() + client.START_S
     while time.monotonic() < late:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock.truncate(0)
+            lock.write(str(os.getpid()))  # client.py names it when this service hangs
+            lock.flush()
             return True
-        except OSError:
+        except BlockingIOError:
             with socket.socket(socket.AF_UNIX) as other:
                 if other.connect_ex(client.SOCKET) == 0:
                     return False
@@ -122,8 +126,26 @@ def alone() -> bool:
 
 
 def end() -> None:
-    os.remove(client.SOCKET)
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(client.SOCKET)
     os._exit(0)
+
+
+def in_place() -> None:
+    """Ends here when the home was moved or removed: all paths of this service lead to the old place. The TVs run on."""
+    try:
+        if os.path.samestat(os.stat(lock.name), os.fstat(lock.fileno())):
+            return
+    except FileNotFoundError:
+        pass
+    os._exit(0)
+
+
+def listen() -> None:
+    before = os.umask(0o177)
+    server = Socket(client.SOCKET, Handler)
+    os.umask(before)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
 def main() -> None:
@@ -135,10 +157,7 @@ def main() -> None:
     os.makedirs(tv.WORK)
     fleet.look()
     view.resume()
-    before = os.umask(0o177)
-    server = Socket(client.SOCKET, Handler)
-    os.umask(before)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    listen()
     used, said = time.monotonic(), ""
     while True:
         if fleet.busy() or doing or view.used() or any(one.facts["pid"] for one in fleet.tvs.values()):
@@ -147,6 +166,9 @@ def main() -> None:
             view.Here.off()  # nobody looks: the port is closed also for the next service
             end()
         time.sleep(0.5 if fleet.busy() else 2)
+        in_place()
+        if not os.path.lexists(client.SOCKET):  # somebody removed it, and no client finds this service
+            listen()
         try:
             fleet.wake()
             fleet.look()
