@@ -78,8 +78,8 @@ cd emulators
 ```
 
 The first start asks you to accept Samsung's licence, and downloads the TV from Samsung. The
-first start of a version also saves a TV that has almost finished its start, which takes about half a minute. Later
-starts go on from there: after 3 to 6 seconds you can install an app, and Home is complete after 5 to 15 seconds. This
+first start of a version also saves a TV that has almost finished its start, which takes about half a minute (`tvs get`
+does it too, when a TV can run then). Later starts go on from there: after 3 to 6 seconds you can install an app, and Home is complete after 5 to 15 seconds. This
 takes longer when several TVs start together. `./tvs` alone shows every version and its state.
 A start goes on when you close the terminal. `Ctrl-C` ends it.
 

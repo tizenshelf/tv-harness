@@ -271,6 +271,15 @@ def start(version, say, graphics="auto", live_tv=False):
         raise Problem("emulator-ended", said=re.sub(r"\S*/\S*", "...", why[-1])[:200] if why else "it said nothing")
 
 
+def ready_to_start(version: str, say: Callable[..., object]) -> None:
+    """Makes the first save of a version, so that its first start is as fast as every other."""
+    stop(version)
+    files = images.prepare(version, say)
+    save = saved(version, files[0])
+    if not glob.glob(save + "-*"):
+        keep(version, files, save, say, "auto")
+
+
 def drawn_by(version: str) -> str:
     """Who draws the TV that was started last: gpu or software."""
     return read(folder(version) + "/graphics").partition(":")[0]
