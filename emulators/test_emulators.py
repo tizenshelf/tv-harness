@@ -887,6 +887,18 @@ class Service(unittest.TestCase):
         self.assertEqual(self.said(self.other, "get", "list")[0]["pid"], pid)
         self.assertRegex(tv.read(log), "^could not look at the TVs: .*Too many open files\n$")
 
+    def test_a_service_whose_socket_was_removed_is_found_again(self):
+        pid = self.said(HERE, "get", "list")[0]["pid"]
+        os.remove(self.home + "/service.sock")
+        self.assertEqual(self.said(HERE, "get", "list")[0]["pid"], pid)
+
+    def test_a_home_that_is_moved_gets_a_service_of_its_own(self):
+        pid = self.said(HERE, "get", "list")[0]["pid"]
+        os.rename(self.home, self.home + "2")
+        self.home += "2"
+        self.assertNotEqual(self.said(HERE, "get", "list")[0]["pid"], pid)
+        self.assertTrue(tv.gone(pid, 5))
+
     def test_the_socket_is_for_its_owner_only(self):
         self.said(HERE, "get", "list")
         self.assertEqual(os.stat(self.home + "/service.sock").st_mode & 0o777, 0o600)
