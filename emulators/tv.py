@@ -716,11 +716,11 @@ def developer_mode(version):
     return {"mode": found.get("mode"), "address": found.get("ip")}
 
 
-def forward(version: str, address: str, port: int) -> str:
-    """Lets a port of the TV answer at an address of this computer. Returns what QEMU's monitor says."""
+def forward(version: str, address: str, port: int, on: bool = True) -> str:
+    """Lets a port of the TV answer at an address of this computer, or ends that. Returns what QEMU's monitor says."""
     link = folder(version) + "/monitor.sock"
-    monitor(link, "hostfwd_remove tcp:%s:%d" % (address, port))
-    return monitor(link, "hostfwd_add tcp:%s:%d-10.0.2.15:%d" % (address, port, port))
+    said = monitor(link, "hostfwd_remove tcp:%s:%d" % (address, port))
+    return said if not on else monitor(link, "hostfwd_add tcp:%s:%d-10.0.2.15:%d" % (address, port, port))
 
 
 def wait_for_video(version):

@@ -205,9 +205,12 @@ def serve(version, address, allow):
         if "could not" in said.lower():
             raise Problem("the TV's port 8001 could not be forwarded to %s: %s" % (address, said.strip()[-120:]))
         say("ready", tv=version, address="%s:%d" % (address, PORT), server="Samsung's own")
-        for _ in sys.stdin:
-            pass
-        threading.Event().wait()  # stdin ended: forwarded until Ctrl-C
+        try:
+            for _ in sys.stdin:
+                pass
+            threading.Event().wait()  # stdin ended: forwarded until Ctrl-C
+        finally:
+            client.forward(version, address, PORT, False)
         return
     standin = Standin(version, address, allow)
     server = http.server.ThreadingHTTPServer((address, PORT), handler(standin))
