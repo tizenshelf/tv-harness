@@ -1,4 +1,4 @@
-// The page of "tvs view" (emulators/view.html) on a phone whose network goes: nobody answers and nobody closes.
+// The page of "tvs view" (emulators/view.html), against a server that says what the service says.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import http from "node:http";
@@ -6,27 +6,35 @@ import test from "node:test";
 import { launch } from "./browser.mjs";
 
 const html = readFileSync(new URL("../emulators/view.html", import.meta.url));
+const on = (version, display) => ({
+  version,
+  display,
+  year: 2025,
+  state: "on",
+  picture: true,
+  age: 99,
+  downloaded: true
+});
 
-test("a phone says that the computer does not answer, comes back by itself, and sends no old key", async (t) => {
-  let silent = false;
-  let feeds = 0;
-  const pressed = [];
-  const tv = { version: "9", year: 2025, state: "on", display: 77, age: 9, downloaded: true };
+// The page with these TVs. view.silent: the network went, so nobody answers and nobody closes
+async function open(t, tvs, { far, ...options }) {
+  const view = { silent: false, feeds: 0, posts: [], tell: null };
   const server = http.createServer((request, answer) => {
-    if (silent) return;
+    if (view.silent) return;
     if (request.url === "/") return answer.setHeader("Content-Type", "text/html").end(html);
     if (request.url === "/events") {
-      const tell = (tvs) =>
-        silent || answer.write(`data: ${JSON.stringify({ tvs, far: true })}\n\n`);
+      view.tell = (changed) =>
+        view.silent ||
+        answer.write(`data: ${JSON.stringify({ tvs: changed, far, computer: "desk" })}\n\n`);
       answer.setHeader("Content-Type", "text/event-stream");
-      setInterval(tell, 1000, []).unref();
-      return tell([tv]);
+      setInterval(() => view.tell([]), 1000).unref();
+      return view.tell(tvs);
     }
     if (request.url.startsWith("/feed")) {
-      feeds += 1;
+      view.feeds += 1;
       return answer.write(Buffer.alloc(8));
     }
-    if (request.method === "POST") pressed.push(request.url);
+    if (request.method === "POST") view.posts.push(request.url);
     answer.end();
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -36,22 +44,60 @@ test("a phone says that the computer does not answer, comes back by itself, and 
     server.closeAllConnections();
     server.close();
   });
-  const page = await browser.newPage();
+  const page = await browser.newPage(options);
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.waitForFunction("tiles['9']");
-  assert.equal(feeds, 1);
+  return { page, view };
+}
 
-  silent = true;
+test("a phone says that the computer does not answer, comes back by itself, and sends no old key", async (t) => {
+  const { page, view } = await open(t, [on("9", 77)], {
+    far: true,
+    viewport: { width: 412, height: 812 },
+    hasTouch: true
+  });
+  await page.locator(".pic").tap();
+  await page.waitForTimeout(500);
+  const feeds = view.feeds;
+
+  view.silent = true;
   await page.evaluate("press('OK'); release(); press('Up'); release()");
-  await page.locator("#door").waitFor({ state: "visible", timeout: 10_000 });
-  assert.match(await page.locator("#door").innerText(), /does not answer/);
+  await page.locator("#lost").waitFor({ state: "visible", timeout: 10_000 });
+  assert.match(await page.locator("#lost").innerText(), /No answer from desk/);
   await page.waitForTimeout(3000);
 
-  silent = false;
-  await page.locator("#door").waitFor({ state: "hidden", timeout: 10_000 });
+  view.silent = false;
+  await page.locator("#lost").waitFor({ state: "hidden", timeout: 10_000 });
   await page.evaluate("press('Home'); release(); line");
-  assert.ok(!pressed.includes("/press/9/Up"), "a key from before arrives late");
-  assert.ok(pressed.includes("/press/9/Home"));
+  assert.ok(!view.posts.includes("/press/9/Up"), "a key from before arrives late");
+  assert.ok(view.posts.includes("/press/9/Home"));
   await page.waitForTimeout(3000);
-  assert.ok(feeds > 1, "the pictures are not asked for again");
+  assert.ok(view.feeds > feeds, "the pictures are not asked for again");
+
+  await page.goBack();
+  assert.equal(await page.evaluate("mode"), "wall", "Back does not go to all TVs");
+});
+
+test("a TV that opens turns round from where it stands, and one that did not start offers one way out", async (t) => {
+  const { page, view } = await open(t, [on("7", 78), on("9", 77)], {
+    viewport: { width: 1280, height: 800 }
+  });
+  await page.keyboard.press("ArrowUp");
+  assert.match(await page.locator("#hint").innerText(), /Choose a TV first/);
+  const [before, after] = await page.evaluate(async () => {
+    const width = () => globalThis.tiles9().getBoundingClientRect().width;
+    globalThis.eval("tiles9 = () => tiles['9'].el; open('9')");
+    await new Promise((done) => setTimeout(done, 100));
+    const now = width();
+    globalThis.eval("close()");
+    return [now, width()];
+  });
+  assert.ok(Math.abs(before - after) < 2, `it jumps from ${before} to ${after}`);
+
+  const reason = { code: "no-memory", free: 1126, needs: 2458, unused: "7", seconds: 2460 };
+  view.tell([{ ...on("8", null), state: "failed", age: 0, picture: false, reason }]);
+  await page.getByText("Nobody used Tizen 7 for 41 minutes").waitFor();
+  await page.getByRole("button", { name: "Stop Tizen 7 and start" }).click();
+  await page.evaluate("line");
+  assert.ok(view.posts.includes("/instead/8/7"));
 });

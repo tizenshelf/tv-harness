@@ -2,315 +2,295 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#181513">
+<meta name="theme-color" content="#0d0c0b">
 <title>TV emulators</title>
 <style>
 @font-face{font-family:Overpass;src:url(/font) format("woff2");font-weight:400 900}
-:root{--ground:#0d0c0b;--panel:#181513;--raised:#26211e;--rule:#3a322d;--ink:#f6f0ea;--ink2:#b9aea4;--action:#ff8a4c;--on-action:#26110a;--bad:#ffb4a6;color-scheme:dark;accent-color:var(--action)}
-*{box-sizing:border-box}
-html,body{height:100%;overscroll-behavior:none}
-body{margin:0;background:var(--ground);color:var(--ink);font:400 15px/1.35 Overpass,system-ui,sans-serif;display:grid;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) auto;grid-template-areas:"bar bar" "lost lost" "tvs remote"}
-::selection{background:var(--action);color:var(--on-action)}
-button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
-:focus-visible{outline:2px solid var(--action);outline-offset:2px}
-svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;flex:none}
+:root{--safe-top:env(safe-area-inset-top);--safe-bottom:env(safe-area-inset-bottom);--safe-left:env(safe-area-inset-left);--safe-right:env(safe-area-inset-right);--ground:#0d0c0b;--raised:#1a1817;--overlay:#2b2826;--text:#f5f5f7;--text-2:#d6d5d8;--muted:#a3a2a5;--hair:rgba(255,255,255,.12);--plate:#f5f5f7;--on-plate:#151413;--amber:#f7b955;--ok:#82e09f;color-scheme:dark;accent-color:var(--text)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+body{background:var(--ground);color:var(--text);font:500 15px/1.4 Overpass,system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+::selection{background:var(--text);color:var(--on-plate)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;flex:none;display:block}
+b{font-weight:700}i{font-style:normal}
 [hidden]{display:none!important}
-/* the bar: the ten versions, the two views, the remote, sharing */
-#bar{grid-area:bar;display:flex;align-items:center;gap:16px;height:52px;padding:0 16px;background:var(--panel);border-bottom:1px solid var(--rule)}
-h1{font-size:16px;margin:0 8px 0 0;font-weight:700;white-space:nowrap}
-#versions{display:flex;gap:4px;min-width:0;margin-right:auto;padding:3px;overflow-x:auto;scrollbar-width:none}
-.v{display:flex;align-items:center;gap:7px;height:32px;padding:0 10px;border-radius:8px;color:var(--ink2);font-weight:600;white-space:nowrap}
-.v:hover{color:var(--ink)}
-.v i,.dot{flex:none;width:8px;height:8px;border-radius:50%;border:2px solid currentColor;opacity:.55}
-[data-state=on].v{color:var(--ink);background:var(--raised)}
-[data-state=on] i{background:var(--action);border-color:var(--action);opacity:1}
-[data-state=starting].v{color:var(--ink)}
-[data-state=starting] i{border-color:var(--action);opacity:1;animation:wait 1.2s ease-in-out infinite alternate}
-[data-state=bad].v{color:var(--bad)}
-[data-state=bad] i{border-color:var(--bad);opacity:1}
-.v[aria-current=true]{box-shadow:inset 0 0 0 2px var(--action)}
-@keyframes wait{to{opacity:.25}}
-#mode{display:flex;background:var(--ground);border-radius:8px;padding:3px}
-#mode button{height:28px;padding:0 12px;border-radius:6px;color:var(--ink2);font-weight:600}
-#mode button:hover{color:var(--ink)}
-#mode [aria-pressed=true]{background:var(--raised);color:var(--ink)}
-.tool{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:17px;border:1px solid var(--rule);font-weight:600;white-space:nowrap}
-.tool:hover{background:var(--raised)}
-.tool[aria-pressed=true]{border-color:var(--action);color:var(--action)}
-.tool.icon{width:34px;padding:0;justify-content:center}
-.tool.icon[aria-pressed=true]{background:var(--raised);border-color:var(--raised);color:var(--ink)}
-#more{display:none}
-#lost{grid-area:lost;margin:16px 16px 0;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:12px 16px;border-radius:10px;background:var(--raised);border:1px solid var(--bad)}
-#slow{grid-area:lost;margin:16px 16px 0;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:12px 16px;border-radius:10px;background:var(--raised);border:1px solid var(--rule)}
-#slow span{color:var(--ink2)}
-#slow .small{margin-left:auto}
-code{font:600 14px/1.3 ui-monospace,monospace;background:var(--ground);border-radius:6px;padding:3px 8px}
-#hint{position:fixed;z-index:2;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);margin:0;padding:12px 16px;border-radius:10px;background:var(--raised);color:var(--bad)}
+/* everything stands where place() puts it; a move changes only transform and opacity */
+#room{position:fixed;inset:0;overflow:hidden;outline:0;scrollbar-width:none}
+#room.long{overflow-y:auto}
+#pics,.lay{position:absolute;left:0;right:0;top:0;height:0}
+#pics{z-index:0}
+.lay>*,#pics>*,.strip>*,#end{position:absolute}
+#end{left:0;width:1px;height:1px}
+
+/* a TV: one node that is large, in the wall, or in the line below; its corners scale with it */
+.pic{position:absolute;left:0;top:0;transform-origin:0 0;background:#040404;overflow:hidden;will-change:transform;touch-action:none;cursor:pointer}
+.long .pic{touch-action:pan-y}
+.pic canvas{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.pic i{position:absolute;inset:0;border-radius:inherit}
+.pic.drop::after{content:"Drop to install";position:absolute;inset:0;display:grid;place-items:center;background:rgba(13,12,11,.82);font-size:44px;font-weight:800}
+.ring{pointer-events:none;box-shadow:inset 0 0 0 2.5px var(--text);opacity:0}
+.say{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:var(--text-2);pointer-events:none;overflow:hidden}
+.say button{pointer-events:auto}
+.say b{color:var(--text)}
+.say p{max-width:36ch;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.big.say{font-size:18px}.big b{font-size:34px;line-height:1.15;font-weight:800;letter-spacing:-.02em;margin-bottom:8px}.big p{-webkit-line-clamp:5}
+.mid.say{font-size:14px;line-height:1.35}.mid b{font-size:18px;margin-bottom:4px}
+.say .btn{margin-top:18px;flex:none}.mid .btn{margin-top:10px;height:36px;padding:0 16px;font-size:14px}
+.line{width:160px;height:3px;border-radius:2px;background:var(--hair);overflow:hidden;margin:14px 0 12px;position:relative;flex:none}
+.line i{position:absolute;inset:0;background:var(--text);border-radius:2px;transform-origin:0 0;transition:transform .2s linear}
+.line.run i{animation:run 1.5s cubic-bezier(.4,0,.2,1) infinite}
+@keyframes run{from{transform:translateX(-32%) scaleX(.32)}to{transform:translateX(100%) scaleX(.32)}}
+.mid .line{width:120px;margin:8px 0}.tiny .line{width:44px;height:2px;margin:0}
+.tiny svg{color:var(--amber)}
+
+.cap{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.cap .n{font-weight:700}
+.cap .w{color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis}.am{color:var(--amber)!important}
+.cap .r{margin-left:auto;display:flex;gap:8px;flex:none}
+.cap .quiet{opacity:0;transition:opacity .12s}
+.cap:hover .quiet,.cap.hot .quiet,.cap:focus-within .quiet,.ph .quiet,.side .quiet{opacity:1}
+.cap.large .n{font-size:22px;font-weight:800;letter-spacing:-.01em}
+.who{display:flex;align-items:center;gap:5px;color:var(--text-2);min-width:0;overflow:hidden;text-overflow:ellipsis}.who svg{width:16px;height:16px}
+
+.btn{height:48px;padding:0 24px;border-radius:24px;display:inline-flex;flex:none;align-items:center;justify-content:center;gap:9px;font-weight:700;font-size:16px;white-space:nowrap;background:var(--raised);box-shadow:inset 0 0 0 1px var(--hair)}
+.btn:hover{background:var(--overlay)}
+.btn.plate{background:var(--plate);color:var(--on-plate);box-shadow:none}.btn.plate:hover{background:#fff}
+.btn.s{height:36px;padding:0 15px;font-size:14px;border-radius:18px;gap:7px}.btn.s svg{width:18px;height:18px}
+.btn.x{height:30px;padding:0 12px;font-size:13px}.btn.x svg{width:15px;height:15px}
+.ph .btn.s,.side .btn.s{height:44px;border-radius:22px;padding:0 14px}
+.ph .mid .btn,.side .mid .btn{height:44px;border-radius:22px;font-size:15px;padding:0 18px}
+.btn.bare{background:none;box-shadow:none;padding:0}
+.bar{display:flex;align-items:center;gap:20px;pointer-events:none}.bar>*{pointer-events:auto}
+.bar .gap{flex:1}
+h1{font-size:20px;font-weight:800;letter-spacing:-.01em}
+#device{position:absolute;height:40px;border-radius:20px;max-width:260px}
+#device span:last-child{overflow:hidden;text-overflow:ellipsis}
+.keyto{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:14px;font-weight:600;white-space:nowrap}
+.seg{display:flex;align-items:center;background:var(--raised);border-radius:20px;height:40px;padding:4px;box-shadow:inset 0 0 0 1px var(--hair)}
+.seg button{height:32px;padding:0 14px;border-radius:16px;font-weight:600;color:var(--muted)}
+.seg button:hover{color:var(--text)}
+.seg [aria-pressed=true]{background:var(--overlay);color:var(--text)}
+.ph .seg{height:44px;border-radius:22px}.ph .seg button{height:36px;border-radius:18px}
+.foot{color:var(--muted);font-size:14px;font-weight:600}
+.seat{background:#121110;box-shadow:inset 0 0 0 1px var(--hair);border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;color:var(--text-2)}
+.seat:hover{background:var(--raised);color:var(--text)}
+.slot{border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.slot.off{background:#121110;box-shadow:inset 0 0 0 1px var(--hair)}.slot svg{width:16px;height:16px}
+.slot.now{box-shadow:inset 0 0 0 2px var(--text)}
+.slot:hover{box-shadow:inset 0 0 0 1.5px var(--muted)}.slot.now:hover{box-shadow:inset 0 0 0 2px var(--text)}
+.tag{text-align:center;font-size:14px;font-weight:600;color:var(--muted);white-space:nowrap}.tag.now{color:var(--text)}
+#push{position:absolute;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;touch-action:pan-x;z-index:4}
+.none{text-align:center}
+.h{font-size:44px;line-height:1.08;font-weight:800;letter-spacing:-.02em;text-wrap:balance}.ph .h{font-size:32px;line-height:1.12}
+.lead{font-size:19px;color:var(--text-2)}.ph .lead{font-size:17px}
+.none .lead{margin:10px 0 26px}
+.dot{width:8px;height:8px;border-radius:4px;background:var(--ok);flex:none}.dot.am{background:var(--amber)}.dot.off{background:#77757a}.dot.wait{background:var(--text)}
+.stat{display:flex;align-items:center;gap:10px;font-weight:600;font-size:16px;color:var(--text-2)}
+.bar .stat{font-size:14px}
+
+/* the remote */
+#remote{position:absolute;left:0;top:0;width:0;height:0;opacity:0}
+#remote>*{position:absolute}
+#keys{justify-content:center}
+#pad{border-radius:50%;background:var(--raised);box-shadow:inset 0 0 0 1px var(--hair)}
+.key{display:flex;align-items:center;justify-content:center;border-radius:50%;touch-action:none}
+.key.b{background:var(--raised);box-shadow:inset 0 0 0 1px var(--hair)}.key.ok{background:var(--overlay);font-weight:800}
+/* the press: a white plate that is there at once and goes slowly */
+.key span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border-radius:50%;background:var(--plate);color:var(--on-plate);opacity:0;transition:opacity .16s linear}
+.key.down span{opacity:1;transition-duration:.04s}
+@media (hover:hover){.key:not(.ok):hover{background:var(--overlay)}}
+.legend{text-align:center;color:var(--muted);font-size:13px;font-weight:600;width:120px}
+
+/* over all: joining, the lost computer, and the small words at the bottom */
+.over{position:fixed;inset:0;background:var(--ground);opacity:0;visibility:hidden;z-index:6}
+.stage{position:absolute;left:50%;top:50%}
+.stage>*,.stage .part>*{position:absolute}
+#pair .stage{width:1280px;height:800px;margin:-400px 0 0 -640px}
+.part{inset:0;pointer-events:none}.part>*{pointer-events:auto}
+#joined{opacity:0}
+#qr{left:96px;top:150px;width:376px;height:376px;padding:14px;border-radius:28px;background:#fff}
+.fine{color:var(--muted);font-size:14px}
+.address{font-size:30px;line-height:1.4;font-weight:700;letter-spacing:-.01em}
+.digits{display:flex;gap:10px}
+.digits span{position:relative;width:58px;height:88px;font-size:76px;line-height:84px;font-weight:800;text-align:center;letter-spacing:-.02em}
+.digits span:nth-child(4){margin-left:18px}
+.digits u{position:absolute;left:4px;right:4px;bottom:0;height:3px;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden}
+.digits i{position:absolute;inset:0;background:var(--text);transform-origin:0 0;transform:scaleX(0);transition:transform .2s cubic-bezier(.16,1,.3,1)}
+.digits .on i{transform:none}
+code{font:600 15px/1.3 ui-monospace,monospace;background:var(--raised);box-shadow:inset 0 0 0 1px var(--hair);border-radius:10px;padding:11px 14px;display:inline-block;user-select:all}
+.row{display:flex;align-items:center;gap:12px}
+#devices{left:96px;top:590px;width:1088px;max-height:104px;overflow-y:auto;display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;scrollbar-width:thin}
+.dev{display:flex;align-items:center;gap:14px;height:60px;border-radius:18px;padding:0 10px 0 18px;background:var(--raised);box-shadow:inset 0 0 0 1px var(--hair);white-space:nowrap}
+.dev div{min-width:0;flex:1}.dev .n{display:block;max-width:100%;font-weight:700;overflow:hidden;text-overflow:ellipsis;text-align:left}.dev .n:hover{text-decoration:underline;text-underline-offset:3px}
+.dev .m{color:var(--muted);font-size:14px;overflow:hidden;text-overflow:ellipsis}
+.name{font:inherit;color:inherit;background:var(--overlay);border:0;border-radius:8px;padding:2px 8px;width:100%;outline:2px solid var(--text)}
+.link{color:var(--muted);font-weight:600;text-decoration:underline;text-underline-offset:3px}.link:hover{color:var(--text)}
+.tick{width:72px;height:72px;border-radius:50%;background:var(--plate);color:var(--on-plate);display:flex;align-items:center;justify-content:center}.tick svg{width:36px;height:36px;stroke-width:3}
+/* each screen shows the other one: a phone and a computer, drawn */
+.drawn>*{position:absolute}
+.drawn .body{background:#161413;box-shadow:inset 0 0 0 2px #4a4644}.drawn .glass{overflow:hidden;background:#060606}
+.drawn canvas{position:absolute;aspect-ratio:16/9;border-radius:4px;background:#121110}
+.a-phone{width:172.8px;height:360px}
+.a-computer{width:300px;height:240px}
+#in .stage{width:412px;height:812px;top:0;margin-left:-206px}
+#in.wide .stage{top:50%;margin-top:-380px}
+#stopped{background:none;text-align:center}
+#stopped .row{justify-content:center;gap:10px}
+#lost{z-index:5;visibility:hidden;opacity:0}#lost b{font-size:20px}
+#hint{position:fixed;z-index:8;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:min(640px,calc(100vw - 24px));padding:12px 18px;border-radius:16px;background:var(--overlay);font-weight:600}
 #hint:empty{display:none}
-/* the wall of TVs */
-#tvs{grid-area:tvs;position:relative;overflow:hidden}
-#tvs:focus-visible{outline:none}
-.tv{position:absolute;top:0;left:0}
-.dim .tv{opacity:.4}
-.pic{position:relative;aspect-ratio:16/9;touch-action:none;background:#000;border-radius:8px;box-shadow:0 0 0 1px var(--rule);overflow:hidden}
-.tv.on .pic{box-shadow:0 0 0 2px var(--rule)}
-.tv.on.live .pic,#tvs.all .tv.up .pic{box-shadow:0 0 0 2px var(--action)}
-.pic canvas{display:block;width:100%;height:100%}
-.tv.drop .pic::after{content:"Drop to install";position:absolute;inset:0;display:grid;place-items:center;background:rgba(13,12,11,.82);color:var(--action);font-size:20px;font-weight:700}
-.say{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;padding:16px;text-align:center;color:var(--ink2);background:#000}
-.say b{color:var(--ink);font-size:16px}
-.say p{margin:0;max-width:34ch;text-wrap:balance;font-variant-numeric:tabular-nums}
-.say .bar{width:120px;height:3px;border-radius:2px;background:var(--rule);overflow:hidden}
-.say .bar i{display:block;height:100%;background:var(--action)}
-.say .both{display:flex;gap:8px}
-.name{display:flex;gap:8px;align-items:center;height:24px;padding:4px 2px 0;font-size:14px;line-height:19px;font-weight:600;white-space:nowrap}
-.sub{font-weight:400;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-.sub.bad{color:var(--bad)}
-#acts{margin-left:auto;display:flex;gap:2px}
-#acts button{display:flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:6px;color:var(--ink2);font-weight:600}
-#acts button:hover{color:var(--ink);background:var(--raised)}
-#acts button.sure{color:var(--on-action);background:var(--action)}
-#acts svg{width:16px;height:16px}
-.narrow #acts button{font-size:0;gap:0}
-.narrow #acts button.sure{font-size:inherit}
-.small{height:32px;padding:0 14px;border-radius:16px;border:1px solid var(--rule);font-weight:600}
-.small:hover{background:var(--raised)}
-.small.main{height:32px;padding:0 14px;border-radius:16px;border:1px solid var(--action)}
-#none{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:24px}
-#none h2{margin:0 0 6px;font-size:22px;text-wrap:balance}
-#none p{margin:0 0 20px;color:var(--ink2);max-width:46ch}
-.main{height:44px;padding:0 22px;border-radius:22px;background:var(--action);color:var(--on-action);font-weight:700}
-.main:hover{background:#ffa06d}
-#end{position:absolute;left:0;width:1px;height:1px}
-/* the remote: a column beside the wall, when asked for */
-#remote{grid-area:remote;width:204px;background:var(--panel);border-left:1px solid var(--rule);padding:20px 12px;display:flex;flex-direction:column;align-items:center;gap:16px;overflow-y:auto}
-.bare #remote{display:none}
-.key{display:grid;place-items:center;background:var(--raised);width:46px;height:46px;border-radius:23px;touch-action:none}
-.key:hover{background:var(--rule)}
-.key.down{background:var(--action)!important;color:var(--on-action)}
-#pad{display:grid;grid-template:repeat(3,46px)/repeat(3,46px);background:var(--raised);border-radius:69px}
-#pad .key{background:none}
-#pad .key:hover{background:var(--rule)}
-#pad .ok{background:var(--panel);font-weight:700}
-.keys{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
-.caps{margin:0;color:var(--ink2);font-size:13px;text-align:center}
-#toall2{display:none}
-/* the list of versions, as a sheet in a narrow window */
-#list{inset:auto 0 0;width:auto;max-height:80dvh;margin:0 auto;border:0;color:inherit;list-style:none;overflow-y:auto;background:var(--panel);border-radius:18px 18px 0 0;padding:14px 10px calc(14px + env(safe-area-inset-bottom))}
-#list::backdrop{background:rgba(5,4,4,.72)}
-#list li{display:flex;align-items:center;border-radius:8px}
-#list li.on{background:var(--raised)}
-.pick{flex:1;display:grid;grid-template-columns:10px 1fr;column-gap:10px;align-items:center;text-align:left;padding:10px 8px 10px 14px;border-radius:8px;min-width:0}
-.pick:disabled{cursor:default}
-.pick b{font-weight:600}
-[data-state=off] .pick b{font-weight:400;color:var(--ink2)}
-.pick .sub{grid-column:2;font-size:13px}
-.power{min-width:84px;min-height:44px;margin-right:6px;padding:6px 10px;border-radius:22px;background:var(--rule);font-weight:600}
-.power.sure{color:var(--on-action);background:var(--action)}
-.power:disabled{visibility:hidden}
-/* sharing: a panel under its button, closed by a click beside it or Esc */
-#lan{inset:60px 16px auto auto;margin:0;border:1px solid var(--rule);border-radius:14px;padding:24px;background:var(--panel);color:var(--ink);width:min(540px,calc(100vw - 32px));box-shadow:0 12px 32px rgba(0,0,0,.5)}
-#lan h2{margin:0 0 16px;font-size:19px}
-#lan p{margin:0 0 4px;color:var(--ink2);text-wrap:pretty}
-.ways{display:grid;grid-template-columns:176px 1fr;gap:8px 24px}
-#lan img{display:block;width:176px;height:176px;border-radius:8px;background:#fff}
-.copy{display:block;margin:2px 0 14px;max-width:100%;overflow-wrap:anywhere;font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;text-align:left}
-.copy:hover{color:var(--action)}
-#lan-numbers{display:block;margin:-10px 0 14px;font-size:14px;font-weight:400;color:var(--ink2);text-align:left;font-variant-numeric:tabular-nums}
-#lan-numbers:hover{color:var(--ink)}
-#lan-code{display:block;font-size:34px;line-height:1.1;font-weight:700;letter-spacing:.06em;font-variant-numeric:tabular-nums;user-select:all}
-#lan-code.gone{font-size:15px;line-height:1.35;font-weight:400;letter-spacing:0;color:var(--ink2)}
-#lan-who{margin-top:16px;padding-top:14px;border-top:1px solid var(--rule)}
-#lan-who ul{margin:0;padding:0;list-style:none}
-#lan-who li{display:flex;gap:10px;align-items:baseline;padding:5px 0}
-#lan-who span{color:var(--ink2)}
-#lan-who button{margin-left:auto;color:var(--ink2);font-weight:600;text-decoration:underline;text-underline-offset:3px}
-#lan-who button:hover{color:var(--ink)}
-#lan .ends{display:flex;gap:10px 16px;align-items:center;margin-top:16px}
-#lan .ends p{flex:1;margin:0;font-size:14px}
-#lan .ends button{flex:none}
-/* what another device sees when it has lost the TVs */
-#door{position:fixed;inset:0;z-index:3;display:grid;place-content:center;padding:24px;background:var(--ground);font-size:17px;line-height:1.4}
-#door div{width:min(340px,calc(100vw - 48px))}
-#door h2{margin:0 0 8px;font-size:24px}
-#door p,#door ul{margin:0 0 20px;color:var(--ink2)}
-#door ul{padding-left:20px}
-#door li{margin:0 0 6px}
-#door .main{width:100%;height:52px;border-radius:10px}
-/* a narrow window, a tablet, a phone: one bar row, the versions in a sheet, the remote below */
-@media (max-width:900px){
-  .ways{grid-template-columns:1fr}
-  #lan{inset:auto 12px 12px auto;width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow-y:auto}
-  #lan .ends{flex-wrap:wrap}
-  #lan .ends p{flex-basis:100%}
-  body{height:100dvh;grid-template:auto auto minmax(0,1fr) auto/minmax(0,1fr);grid-template-areas:"bar" "lost" "tvs" "remote"}
-  #bar{height:auto;gap:8px;padding:8px 12px}
-  h1,#versions,#toall,.caps{display:none}
-  #mode{margin-right:auto}
-  .few #mode{visibility:hidden}
-  #more{display:flex}
-  #remote{width:auto;border-left:0;border-top:1px solid var(--rule);flex-flow:row wrap;justify-content:center;padding:12px;gap:16px}
-  #toall2{display:block}
+#note{position:fixed;z-index:5;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:12px 14px 12px 18px;border-radius:20px;background:var(--overlay);color:var(--text-2)}
+#note b{color:var(--amber)}
+@media (prefers-reduced-motion:reduce){
+  *,*::after{transition-duration:0s!important}
+  .line.run i{animation:breathe 2.4s ease-in-out infinite;transform:translateX(30%) scaleX(.32)}
+  @keyframes breathe{50%{opacity:.35}}
 }
-/* a phone or a tablet: larger buttons, words on the three actions */
-@media (pointer:coarse) and (max-width:900px),(pointer:coarse) and (max-height:500px){
-  #phone{display:none}
-  button,#tvs{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
-  #mode button{height:38px;padding:0 16px}
-  .tool{height:44px;border-radius:22px}.tool.icon{width:44px}
-  .name{height:44px;padding-top:0;font-size:16px}
-  .name:has(#acts:not([hidden])) .sub,#acts svg{display:none}
-  #acts button{height:44px;padding:0 10px;border-radius:10px;font-size:15px}
-  /* All is a page of TVs to scroll and to pinch, without the remote. One has it, until it is hidden */
-  .grid #remote,.grid #keys{display:none}
-  .grid #tvs{overflow-y:auto;touch-action:pan-y;scrollbar-width:none}
-  .grid .pic{touch-action:pan-y}
-  .grid .tv.on.live .pic{box-shadow:0 0 0 1px var(--rule)}
-  .tv{transition:transform .24s cubic-bezier(.2,.9,.25,1),width .24s cubic-bezier(.2,.9,.25,1)}
-  .tv.new,.tv[hidden]{transition:none}
-  .tv:active .pic{box-shadow:0 0 0 2px var(--action)}
-  #remote{animation:rise .24s cubic-bezier(.2,.9,.25,1)}
-}
-@keyframes rise{from{transform:translateY(24px);opacity:0}}
-/* a phone upright: one TV on top, the remote where the thumb is */
-@media (max-width:600px) and (orientation:portrait){
-  #bar{padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
-  #remote{gap:16px 10px;padding:16px 10px calc(16px + env(safe-area-inset-bottom))}
-  #pad{grid-template:repeat(3,72px)/repeat(3,72px);border-radius:108px;margin:0 60px}
-  #pad .key{width:72px;height:72px;border-radius:36px}
-  .key{width:52px;height:52px;border-radius:26px}
-  .keys{gap:10px;flex-wrap:nowrap}
-}
-@media (max-width:600px) and (max-height:700px) and (orientation:portrait){
-  #remote{gap:12px 8px;padding:12px 8px calc(12px + env(safe-area-inset-bottom))}
-  #pad{grid-template:repeat(3,56px)/repeat(3,56px);border-radius:84px}
-  #pad .key{width:56px;height:56px;border-radius:28px}
-  .key{width:46px;height:46px}
-  .keys{gap:8px}
-}
-/* a phone on its side: the picture, and the remote beside it */
-@media (max-height:500px) and (orientation:landscape){
-  body{height:100dvh;grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto;grid-template-areas:"lost lost" "tvs remote";padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
-  #bar{display:contents}
-  #bar>:not(#keys),[data-k^=Volume],#toall2{display:none}
-  #keys{position:fixed;z-index:1;top:10px;right:calc(10px + env(safe-area-inset-right));background:var(--panel)}
-  #remote{width:auto;border:0;flex-flow:column;justify-content:center;padding:10px 16px;gap:16px}
-  #pad{grid-template:repeat(3,64px)/repeat(3,64px);border-radius:96px}
-  #pad .key{width:64px;height:64px;border-radius:32px}
-  .keys{gap:16px;max-width:200px}
-}
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
-<header id="bar">
-  <h1>TV emulators</h1>
-  <nav id="versions" aria-label="Versions"></nav>
-  <button id="toall" class="tool" title="A" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8"/></svg>Keys to all TVs</button>
-  <div id="mode" role="group" aria-label="View">
-    <button data-mode="grid" title="G">All</button>
-    <button data-mode="one" title="G">One</button>
-  </div>
-  <button id="keys" class="tool icon" title="R"><svg viewBox="0 0 24 24"><path d="M8 2h8v20H8zM12 7h.01M11 12h2M11 16h2"/></svg></button>
-  <button id="more" class="tool"><span>TVs</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
-  <button id="phone" class="tool" popovertarget="lan" hidden><svg viewBox="0 0 24 24"><path d="M3 5h11v9H3zM6 18h5M16 9h5v11h-5z"/></svg><span>Share</span></button>
-</header>
-<p id="lost" role="alert" hidden><b>The view has stopped.</b><span>The TVs run on. Start the view again:</span><code>tvs view</code></p>
-<p id="slow" role="status" hidden><b>The graphics card is not used</b><span></span><code></code><button class="small">Hide</button></p>
-<ul id="list" popover aria-label="TVs"></ul>
-<main id="tvs" tabindex="0" aria-label="TV screens. The keyboard is the remote of the chosen TV.">
-  <div id="none" hidden><h2>No TV is running</h2><p>Start one here, or choose another version. One that is not on this computer yet downloads first.</p><button class="main">Start Tizen 9</button></div>
+<main id="room" tabindex="0" aria-label="TV screens. The keyboard is the remote of the chosen TV.">
+  <div id="layers"></div>
+  <div id="pics"></div>
+  <div id="says"></div>
+  <div id="push" hidden><i></i></div>
+  <button id="device" class="btn s" hidden></button>
+  <section id="remote" aria-label="Remote" inert>
+    <div id="keys" class="keyto"></div>
+    <div id="pad"></div>
+    <button class="key ok" data-k="OK">OK<span>OK</span></button>
+    <button class="key" data-k="Up" aria-label="Up"></button><button class="key" data-k="Down" aria-label="Down"></button>
+    <button class="key" data-k="Left" aria-label="Left"></button><button class="key" data-k="Right" aria-label="Right"></button>
+    <button class="key b" data-k="Back" aria-label="Back"></button><button class="key b" data-k="Home" aria-label="Home"></button>
+    <button class="key b" data-k="Play" aria-label="Play or pause"></button>
+    <button class="key b" data-k="VolumeDown" aria-label="Volume down"></button><button class="key b" data-k="VolumeUp" aria-label="Volume up"></button>
+  </section>
   <i id="end"></i>
 </main>
-<aside id="remote" aria-label="Remote">
-  <div id="pad">
-    <i></i><button class="key" data-k="Up" aria-label="Up"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button><i></i>
-    <button class="key" data-k="Left" aria-label="Left"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
-    <button class="key ok" data-k="OK">OK</button>
-    <button class="key" data-k="Right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
-    <i></i><button class="key" data-k="Down" aria-label="Down"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button><i></i>
+<div id="lost" class="say mid" role="alert" style="position:fixed"><b></b><div class="line run"><i></i></div><p></p></div>
+<div id="stopped" class="over" role="alert"><div style="position:absolute;left:24px;right:24px;top:31.25%">
+  <div class="h">The view has stopped</div><p class="lead" style="margin:10px 0 24px">The TVs run on. This page comes back when the view does.</p>
+  <div class="row"><code>tvs view</code><button class="btn plate s" data-copy="tvs view">Copy</button></div></div></div>
+
+<!-- the computer's side of joining, drawn on a stage of 1280 x 800 that fits the window -->
+<div id="pair" class="over" role="dialog" aria-label="Use the TVs on your phone"><div class="stage">
+  <div id="ask" class="part">
+    <img id="qr" alt="QR code with the address of this view">
+    <div class="h" style="left:552px;top:150px;width:660px">Use the TVs on your phone</div>
+    <p class="lead" style="left:552px;top:206px">Point its camera at the code.</p>
+    <div id="type" class="part">
+      <p class="fine" style="left:552px;top:270px;font-size:16px">On another computer, open</p>
+      <p style="left:552px;top:292px;white-space:nowrap"><button id="at" class="address" title="Copy the address"></button> <button id="numbers" class="fine" title="Copy the address" style="margin-left:10px;font-size:16px"></button></p>
+      <p id="and" class="fine" style="left:552px;top:350px;font-size:16px">and type</p>
+      <output id="digits" class="digits" style="left:548px;top:378px"><span><b></b><u><i></i></u></span><span><b></b><u><i></i></u></span><span><b></b><u><i></i></u></span><span><b></b><u><i></i></u></span><span><b></b><u><i></i></u></span><span><b></b><u><i></i></u></span></output>
+      <div id="locked" style="left:552px;top:356px"><p class="lead" style="margin-bottom:18px">Ten wrong codes were typed, so the digits are off.<br>The QR code still works.</p><button id="new" class="btn plate">New digits</button></div>
+    </div>
+    <div id="blocked" class="part" hidden>
+      <p class="lead" style="left:552px;top:268px"><b>The phone finds nothing?</b></p>
+      <div style="left:552px;top:306px;width:640px;font-size:17px;color:var(--text-2)"><p id="wall"></p><div id="open" class="row" style="gap:10px;margin:12px 0 22px"><code></code><button class="btn s plate">Copy</button></div><p id="wifi" style="margin-top:22px"></p></div>
+    </div>
+    <div style="left:552px;top:500px;white-space:nowrap" class="stat" role="status"><span class="dot wait"></span><span id="status"></span><button id="why" class="link" style="margin-left:14px" hidden></button></div>
+    <div id="devices"></div>
+    <div class="row" style="right:96px;top:704px"><button class="btn" id="link">Copy link</button><button class="btn" id="end-share">Stop sharing</button><button class="btn plate" id="done">Done</button></div>
   </div>
-  <div class="keys">
-    <button class="key" data-k="Back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M9 6L4 11l5 5M4 11h10a5 5 0 010 10h-2"/></svg></button>
-    <button class="key" data-k="Home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg></button>
-    <button class="key" data-k="Play" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path d="M5 5v14l8-7zM17 6v12M21 6v12"/></svg></button>
-    <button class="key" data-k="VolumeDown" aria-label="Volume down"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 12h5"/></svg></button>
-    <button class="key" data-k="VolumeUp" aria-label="Volume up"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 12h5M19.500 9.500v5"/></svg></button>
+  <div id="joined" class="part" inert>
+    <div class="drawn" style="left:198px;top:158px"></div><div class="tick" style="left:248px;top:482px"></div>
+    <div id="who" style="left:552px;top:236px;width:620px"><div class="h">Connected</div><p class="lead" style="margin:10px 0 26px"></p>
+      <div class="row"><button class="btn plate" data-do="done">Done</button><button class="btn" data-do="name">Give it a name</button><button class="btn" data-do="more">Add another</button></div></div>
   </div>
-  <button id="toall2" class="small" aria-pressed="false" hidden>Keys to all TVs</button>
-  <p class="caps">Your keyboard does the same:<br>arrows, Enter, Esc, H, Space,<br>+ and &minus; for the volume.<br>A sends keys to all TVs.<br>R hides the remote.</p>
-</aside>
-<span id="acts" hidden>
-  <button id="file" title="Install app"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Install app</button>
-  <button id="shot" title="Save a picture of this screen"><svg viewBox="0 0 24 24"><path d="M4 7h4l2-3h4l2 3h4v12H4zM12 10a3 3 0 100 6 3 3 0 000-6"/></svg>Picture</button>
-  <button id="stop" title="Stop this TV"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>Stop</button>
-</span>
-<input type="file" accept=".wgt" hidden>
-<p id="hint" role="status"></p>
-<div id="lan" popover role="dialog" aria-labelledby="lan-title">
-  <h2 id="lan-title">Use the TVs on another device</h2>
-  <div class="ways">
-    <img alt="QR code with the address of this view">
-    <div><p>Phone: scan the code.</p><p style="margin-top:14px">Another computer: open</p><button class="copy" id="lan-at" title="Copy the address"></button><button id="lan-numbers" title="Copy the address" hidden></button><p>and type</p><output id="lan-code"></output></div>
-  </div>
-  <div id="lan-who" hidden><p>Connected</p><ul></ul></div>
-  <div class="ends"><p>Who has the code or the link controls the TVs. Only in this network, and not encrypted. It closes after two hours without use.</p>
-    <button class="small" id="lan-link">Copy link</button><button class="small main" id="lan-off">Stop sharing</button></div>
-</div>
-<div id="door" role="alert" hidden><div>
-  <h2></h2><p></p>
-  <ul><li>Is this device in the same Wi-Fi as the computer, and not in a guest network?</li><li>Is the computer awake?</li><li>On the computer, <code>tvs share</code> says if its firewall is closed, and how to open it.</li></ul>
-  <button class="main">Try again</button>
+  <p class="fine" style="left:96px;top:706px;width:560px">Who has the code controls your TVs. Only in your network, and not encrypted. It closes after two hours without use.</p>
 </div></div>
+
+<!-- the device's side: the computer that it is now in, which becomes the list of TVs -->
+<div id="in" class="over" role="status"><div class="stage">
+  <div class="drawn" style="left:56px;top:190px;transform-origin:150px 94px"></div><div class="tick" style="left:170px;top:342px"></div>
+  <div class="ph" style="left:24px;top:460px;width:364px;text-align:center"><div class="h">Connected</div><p class="lead" style="margin-top:8px"></p></div>
+</div></div>
+<p id="hint" role="status"></p>
+<p id="note" role="status" hidden><span></span><code></code><button class="btn s">Hide</button></p>
+<input type="file" accept=".wgt" hidden>
 <script>
 'use strict'
 const KEYS = { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Enter: 'OK', Escape: 'Back', Backspace: 'Back', h: 'Home', ' ': 'Play', '+': 'VolumeUp', '=': 'VolumeUp', '-': 'VolumeDown' }
+const ICONS = { // one stroke each
+  phone: 'M8 2.500h8a1.500 1.500 0 011.500 1.500v16a1.500 1.500 0 01-1.500 1.500H8A1.500 1.500 0 016.500 20V4A1.500 1.500 0 018 2.500zM11 18.500h2', all: 'M4 5h7v5H4zM13 5h7v5h-7zM4 14h7v5H4zM13 14h7v5h-7z',
+  Left: 'M15 6l-6 6 6 6', Right: 'M9 6l6 6-6 6', Up: 'M6 15l6-6 6 6', Down: 'M6 9l6 6 6-6', Back: 'M9 6L4 11l5 5M4 11h10a5 5 0 010 10h-2', Home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', Play: 'M5 5v14l8-7zM17 6v12M21 6v12',
+  VolumeDown: 'M4 9v6h4l5 4V5L8 9zM17 12h5', VolumeUp: 'M4 9v6h4l5 4V5L8 9zM17 12h5M19.500 9.500v5', install: 'M12 4v11M7 10l5 5 5-5M5 20h14', picture: 'M4 7h4l2-3h4l2 3h4v12H4zM12 10a3 3 0 100 6 3 3 0 000-6',
+  stop: 'M7 7h10v10H7z', open: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7', go: 'M8 5v14l11-7z', warn: 'M12 4L2.500 20h19zM12 10v5M12 17.500v.01', tick: 'M5 12.500l4.500 4.500L19 7'
+}
 const $ = (s, from = document) => from.querySelector(s)
-const list = $('#list'), room = $('#tvs'), hint = $('#hint'), picker = $('input[type=file]'), acts = $('#acts')
-const finger = matchMedia('(pointer:coarse) and (max-width:900px),(pointer:coarse) and (max-height:500px)').matches
-let tvs = [], chosen = null, mode = localStorage.mode || 'grid', perRow = +localStorage.perRow || 1, held = null, line = Promise.resolve(), toAll = false
-const rows = {}, tiles = {}, chips = {}
-const failed = t => t.state === 'failed' || t.state === 'ended'
-const idle = t => t.state === 'off' || failed(t)
-const starts = t => ['downloading', 'preparing', 'starting'].includes(t.state)
-const shown = () => tvs.filter(t => t.state !== 'off') // each has a tile
-const up = () => tvs.filter(t => t.display && !failed(t)) // each has a screen that takes keys
+const make = (tag, cls, ...inside) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...inside); return e }
+const icon = name => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path'); s.setAttribute('viewBox', '0 0 24 24'); p.setAttribute('d', ICONS[name]); s.append(p); return s }
+const button = (cls, does, ...inside) => { const b = make('button', cls, ...inside); b.onclick = e => { does(e); if (room.contains(b)) room.focus() }; return b }
+const at = (e, x, y, w, h) => { e.style.cssText += `left:${x}px;top:${y}px;` + (w ? `width:${w}px;` : '') + (h ? `height:${h}px;` : ''); return e }
+const room = $('#room'), pics = $('#pics'), hint = $('#hint'), picker = $('input[type=file]'), remote = $('#remote'), push = $('#push'), device = $('#device')
+
+// ---- what is known, and what was chosen
+let tvs = [], chosen = null, mode = 'wall', toAll = false, far = false, computer = '', guests = [], silent = false, over = ''
+const tiles = {} // by version: the TVs that have a picture here
 const tv = v => tvs.find(t => t.version === v)
-const make = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text || '' })
+const failed = t => t.state === 'failed' || t.state === 'ended'
+const shown = () => tvs.filter(t => t.state !== 'off')
+const lit = t => t.picture || !t.taking || age(t) > 12 // it shows something, or stays black without an app
+const up = () => tvs.filter(t => t.display && t.state === 'on' && lit(t)) // each takes keys
+const age = t => t.age + (Date.now() - t.heard) / 1000
+
+// ---- moves. Each begins where the thing stands now, so that a second press turns it round
+const OUT = 'cubic-bezier(.16,1,.3,1)', FADE = 'cubic-bezier(.4,0,.2,1)', less = matchMedia('(prefers-reduced-motion:reduce)')
+function go(e, to, ms, ease = FADE, wait = 0, from = {}) {
+  const now = getComputedStyle(e), start = {}, names = Object.keys(to)
+  for (const name of names) start[name] = from[name] !== undefined ? from[name] : now[name]
+  for (const a of e.getAnimations()) if (names.includes(a.id)) a.cancel()
+  Object.assign(e.style, to)
+  let last
+  for (const name of names) {
+    if (less.matches && name === 'transform') continue // less motion: things fade, nothing travels
+    last = e.animate([{ [name]: start[name] }, { [name]: to[name] }], { id: name, duration: less.matches ? 160 : ms, easing: ease, delay: wait, fill: 'backwards' })
+  }
+  return last
+}
+const rise = (e, wait, ms, y) => { go(e, { transform: 'none' }, ms, OUT, wait, { transform: `translateY(${y}px)` }); go(e, { opacity: 1 }, 200, FADE, wait, { opacity: 0 }) }
+const show = (e, on, ms = 200) => { e.style.visibility = 'visible'; e.inert = !on; const a = go(e, { opacity: on ? 1 : 0 }, ms); if (!on) a.onfinish = () => { e.style.visibility = 'hidden' } }
 
 // ---- talking to the server: one after the other, so that a release never overtakes its press. A device that changed its
 // network has connections that nobody answers and nobody closes: each request has an end, and an old key is not sent
+let line = Promise.resolve()
 function post(path, body) {
   const asked = Date.now()
   line = line.then(() => {
     if (path.startsWith('/press/') && Date.now() - asked > 1500) throw 0
     return fetch(path, { method: 'POST', body, signal: body ? undefined : AbortSignal.timeout(4000) })
   }).then(async r => {
-    if (!r.ok) say(r.status === 502 ? `That did not arrive: ${await r.text()}.` : 'That did not reach the TV. Is it still running?')
-  }).catch(() => say('That did not reach the TV. Is it still running?'))
+    if (!r.ok) tell(r.status === 502 ? `That did not arrive: ${await r.text()}.` : 'That did not reach the TV. Is it still running?')
+  }).catch(() => silent || tell('That did not reach the TV. Is it still running?'))
   return line
 }
 let quiet = 0
-function say(text) { hint.textContent = text; clearTimeout(quiet); quiet = setTimeout(() => { hint.textContent = '' }, 4000) }
+function tell(text, ms = 4000) { hint.textContent = text; clearTimeout(quiet); quiet = setTimeout(() => { hint.textContent = '' }, ms) }
 
-// ---- the pictures: one connection that carries every TV, opened again when the layout wants other sizes
+// ---- the pictures: one connection that carries every TV. When the layout wants other sizes, the old one goes on until the
+// new one has its first picture
 let feed = null, feedKey = ''
 function wantFeed() {
-  const want = visible().filter(t => t.display && near(t)).map(t => {
-    const w = (tiles[t.version].width || 400) * (finger && !single() ? 1.5 : devicePixelRatio), on = t.version === chosen
-    return `${t.display}.${w <= 560 ? 480 : w <= 1150 ? 960 : 1920}.${on ? 25 : 8}`
+  const want = shown().filter(t => t.display && !failed(t) && tiles[t.version] && !g[t.version].hide && near(tiles[t.version])).map(t => {
+    const r = g[t.version], w = r.w * (K.finger && !r.big ? 1.5 : devicePixelRatio)
+    return `${t.display}.${w <= 560 ? 480 : w <= 1150 ? 960 : 1920}.${t.version === chosen ? 25 : 8}`
   }).join()
   if (want === feedKey) return
   feedKey = want
-  if (feed) feed.abort()
+  const old = feed
   feed = null
-  if (want && !document.hidden) read(feed = new AbortController(), want)
+  if (old) want ? setTimeout(() => old.abort(), 2000) : old.abort()
+  if (want && !document.hidden) read(feed = new AbortController(), want, old)
 }
-async function read(me, want) {
+async function read(me, want, old) {
   // the server sends something every two seconds
   let heard = Date.now()
   const watch = setInterval(() => { if (Date.now() - heard > 6000) me.abort() }, 1000)
   try {
     const from = (await fetch('/feed?' + want, { signal: me.signal })).body.getReader()
     let have = new Uint8Array(1 << 20), size = 0
+    const wanted = new Set(want.split(',').map(part => part.split('.')[0]))
     for (;;) {
       const { done, value } = await from.read()
       if (done) break
@@ -321,12 +301,12 @@ async function read(me, want) {
       const head = new DataView(have.buffer), last = {}
       while (size - at >= 8 && size - at - 8 >= head.getUint32(at + 4)) {
         const n = head.getUint32(at + 4)
-        if (head.getUint32(at) === 0xFFFFFFFF) door('off')
         if (n) last[head.getUint32(at)] = have.slice(at + 8, at + 8 + n)
         at += 8 + n
       }
       have.copyWithin(0, at, size); size -= at
-      for (const display in last) draw(+display, last[display])
+      for (const display in last) { draw(+display, last[display]); wanted.delete(display) }
+      if (old && !wanted.size) { old.abort(); old = null }
     }
   } catch (e) { /* the connection ended, or the layout asked for other pictures */ }
   clearInterval(watch)
@@ -342,381 +322,662 @@ async function draw(display, jpeg) {
     const c = tile.canvas
     if (c.width !== picture.width) { c.width = picture.width; c.height = picture.height }
     c.getContext('2d').drawImage(picture, 0, 0)
+    for (const m of mirrors) if (m.version === t.version) m.canvas.getContext('2d').drawImage(picture, 0, 0, m.canvas.width, m.canvas.height)
   }
   if (picture) picture.close()
 }
+const near = tile => !K.long || tile.y + tile.h > room.scrollTop - tile.h && tile.y < room.scrollTop + K.H + tile.h
 
-// ---- layout: the number of columns that makes the pictures largest; on a phone, the number that the fingers chose
-const single = () => mode === 'one' || finger && shown().length < 2
-const near = t => !finger || single() || (({ top, height }) => top + height > room.scrollTop - height && top < room.scrollTop + room.clientHeight + height)(tiles[t.version])
-const visible = () => single() ? shown().filter(t => t.version === chosen) : shown()
-function layout() {
-  const show = visible(), gap = finger ? 12 : 16, label = finger ? 44 : 24, W = room.clientWidth - 2 * gap, H = room.clientHeight - 2 * gap
-  let best = { w: 0, cols: 1 }
-  for (let cols = 1; cols <= show.length; cols++) {
-    const r = Math.ceil(show.length / cols), w = Math.min((W - gap * (cols - 1)) / cols, ((H - gap * (r - 1)) / r - label) * 16 / 9)
-    if (w > best.w) best = { w, cols }
+// ---- where each TV stands: in the wall, or one large and the rest in a line. K: the window, g: the places by version
+let K = {}, g = {}
+function measure() {
+  const W = innerWidth, H = innerHeight, safe = getComputedStyle(document.documentElement), inset = side => parseFloat(safe.getPropertyValue('--safe-' + side)) || 0
+  const kind = H <= 500 && W > H ? 'side' : W <= 600 || W <= 900 && H > W ? 'ph' : 'pc', finger = kind !== 'pc'
+  K = { W, H, kind, finger, m: 12, bottom: inset('bottom') }
+  if (kind === 'pc') {
+    const hd = W >= 1600, side = hd ? 400 : 288
+    K.m = hd ? 40 : W >= 1000 ? 32 : 20; K.top = hd ? 76 : 72; K.hd = hd
+    const w = Math.floor(Math.max(320, Math.min(W - 2 * K.m - side, (H - K.top - 96) / .61875)))
+    K.big = { x: Math.round(K.m + Math.max(0, (W - 2 * K.m - side - w) / 2)), y: K.top, w }; K.r = (hd ? 24 : 20) / w
+  } else if (kind === 'ph') {
+    K.top = 44 + inset('top')
+    const w = Math.floor(Math.min(W - 24, H * .45 * 16 / 9))
+    K.big = { x: Math.round((W - w) / 2), y: K.top, w }; K.r = 15.5 / w
+  } else {
+    K.m = 16 + inset('left')
+    const w = Math.floor(Math.min((H - 72) * 16 / 9, W - K.m - 16 - 256 - inset('right')))
+    K.top = 52; K.big = { x: K.m, y: 14, w }; K.r = 15 / w
   }
-  const pages = finger && !single()
-  if (pages) best = { cols: Math.min(perRow, show.length), w: Math.min((W - gap * (perRow - 1)) / perRow, (H - label) * 16 / 9) }
-  const w = Math.max(0, Math.floor(best.w)), h = Math.floor(w * 9 / 16), rowsN = Math.ceil(show.length / best.cols)
-  const left = gap + (W - best.cols * w - (best.cols - 1) * gap) / 2, top = gap + (finger ? 0 : Math.max(0, H - rowsN * (h + label) - (rowsN - 1) * gap) / 2)
-  for (const v in tiles) tiles[v].box.hidden = true
-  show.forEach((t, i) => {
-    const tile = tiles[t.version]
-    tile.box.classList.toggle('new', tile.box.hidden || !tile.width)
-    tile.box.hidden = false; tile.width = w; tile.height = h
-    tile.top = top + Math.floor(i / best.cols) * (h + label + gap)
-    tile.box.style.cssText = `width:${w}px;transform:translate(${left + i % best.cols * (w + gap)}px,${tile.top}px)`
-  })
-  $('#end').style.top = (pages ? top + rowsN * (h + label + gap) : 0) + 'px'
-  document.body.classList.toggle('grid', !single()); document.body.classList.toggle('bare', bare)
-  $('#keys').setAttribute('aria-label', bare ? 'Show the remote' : 'Hide the remote'); $('#keys').setAttribute('aria-pressed', !bare)
-  room.className = (single() ? 'one' : 'grid') + (toAll ? ' all' : '') + (!finger && w < 420 ? ' narrow' : '')
-  document.querySelectorAll('#mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode))
-  wantFeed()
+  document.body.className = kind
 }
-function choose(v) {
-  chosen = v
-  if (v) history.replaceState(history.state, '', '#' + v)
-  for (const k in rows) rows[k].row.classList.toggle('on', k === v && !idle(tv(k)))
-  for (const k in chips) chips[k].setAttribute('aria-current', k === v && shown().some(t => t.version === k))
-  for (const k in tiles) { tiles[k].box.classList.toggle('on', k === v); tiles[k].box.classList.toggle('live', k === v && (finger || document.hasFocus())) }
-  layout(); offer()
+function place() {
+  const all = tvs, run = shown(), rest = all.filter(t => t.state === 'off'), at = {}, { W, H, m, top, big } = K
+  K.long = K.finger && mode === 'wall'
+  if (mode === 'one') {
+    const h = big.w * 9 / 16, phone = K.kind === 'ph', gap = phone ? 10 : 12, w = phone ? 92 : Math.floor((big.w - 9 * gap) / 10), y = big.y + h + (phone ? 60 : 72)
+    const x0 = phone ? 12 : big.x, full = all.length * (w + gap) - gap + 24
+    K.line = { y, w, h: w * 9 / 16, full, shift: 0 }
+    if (phone) K.line.shift = Math.max(0, Math.min(full - W, all.findIndex(t => t.version === chosen) * (w + gap) - 160))
+    all.forEach((t, i) => { const slot = { x: x0 + i * (w + gap), y, w }; at[t.version] = t.version === chosen ? { ...big, big: true, slot } : { ...slot, x: slot.x - K.line.shift, slot } })
+    // the remote: the pad gets smaller on a small phone, and then the line of the others goes
+    if (phone) {
+      const left = under => H - K.bottom - under - 26 - 56 - 16
+      let pad = y + 146
+      if (left(pad) < 168) { K.line = null; pad = y + 58 }
+      K.pad = { x: W / 2, y: pad, D: Math.max(132, Math.min(256, left(pad))), keys: pad - 58 }
+    } else if (K.kind === 'side') { K.line = null; K.pad = { x: (big.x + big.w + W) / 2 + 6, y: 14, D: Math.min(196, H - 14 - 14 - 56 - 16) } }
+    else K.pad = { x: big.x + big.w + (K.hd ? 200 : 164), y: 136, D: K.hd ? 300 : 216, keys: 76 }
+    K.end = 0
+    return at
+  }
+  const phone = K.finger, gap = phone ? 12 : 16, label = phone ? 32 : 42, foot = rest.length ? phone ? 170 : 96 : 16, space = W - 2 * m, n = run.length
+  let best = { w: 0, cols: 1 }
+  if (K.kind === 'ph') { const cols = n > 2 || W > 600 ? 2 : 1; best = { cols, w: (space - gap * (cols - 1)) / cols } }
+  else {
+    const high = K.kind === 'side' ? Math.max(H - top - 20, 160) : H - top - foot
+    for (let cols = 1; cols <= n; cols++) {
+      const r = K.kind === 'side' ? 1 : Math.ceil(n / cols), w = Math.min((space - gap * (cols - 1)) / cols, ((high - gap * (r - 1)) / r - label) * 16 / 9)
+      if (w > best.w && (K.kind !== 'side' || cols < 5)) best = { w, cols }
+    }
+    if (K.kind === 'side') { best.cols = Math.min(n, 4); best.w = Math.min((space - gap * (best.cols - 1)) / best.cols, (high - label) * 16 / 9) }
+  }
+  const w = Math.floor(best.w), step = w * 9 / 16 + label + gap, x0 = Math.round((W - best.cols * w - (best.cols - 1) * gap) / 2)
+  run.forEach((t, i) => { at[t.version] = { x: x0 + i % best.cols * (w + gap), y: Math.round(top + Math.floor(i / best.cols) * step), w } })
+  const under = n ? top + Math.ceil(n / best.cols) * step : top + 276, pitch = Math.min(96, (W - m - 148) / rest.length), row = Math.max(5, Math.floor((space + 7) / 79))
+  rest.forEach((t, i) => { at[t.version] = phone ? { x: m + i % row * (space + 7) / row, y: under + 34 + Math.floor(i / row) * 56, w: (space + 7) / row - 7, h: 48, seat: true } : { x: m + 116 + i * pitch, y: H - 76, w: pitch - 12, h: 48, seat: true } })
+  at.foot = phone ? { x: m, y: under + 4 } : { x: m, y: H - 62 }
+  K.end = phone ? under + (rest.length ? 34 + Math.ceil(rest.length / row) * 56 + 16 : 0) + K.bottom : 0
+  return at
 }
-function setMode(m) {
-  if (finger && m === 'one' && mode !== 'one') history.pushState({ one: true }, '', '#' + chosen) // the phone's Back goes to All
-  mode = localStorage.mode = m
-  layout(); offer()
-  if (finger && m === 'grid' && tiles[chosen]) room.scrollTop = tiles[chosen].top - (room.clientHeight - tiles[chosen].height) / 2
-}
-addEventListener('popstate', () => { if (finger && mode === 'one') setMode('grid') })
+const stand = r => `translate(${r.x}px,${r.y}px) scale(${r.w / K.big.w})`
 
-// ---- a phone: two fingers go from many TVs to one and back
-let pinch = null, resting = 0
-const steps = [3, 2, 1, 'one']
-function step(by) {
-  const now = steps.indexOf(single() ? 'one' : perRow), next = steps[now + by]
-  if (!next || shown().length < 2) return
-  if (by > 0 || single()) chosen = single() ? chosen : pinch.on || chosen
-  if (next !== 'one') perRow = localStorage.perRow = next
-  choose(chosen)
-  if (next === 'one') setMode('one')
-  else { if (mode === 'one') setMode('grid'); else layout(); const at = tiles[pinch.on || chosen]; if (at) room.scrollTop = at.top - (room.clientHeight - at.height) / 2 }
+// ---- the arrangement: a layer of words and buttons over the pictures. It is new when a TV comes or goes or opens
+let L = null, arranged = ''
+function render(ms = 440) {
+  const key = [K.W, K.H, mode, mode === 'one' && chosen, ...tvs.map(t => t.version + (t.state !== 'off'))].join()
+  if (key !== arranged) arrange(arranged && !arranged.startsWith([K.W, K.H].join() + ',') ? 0 : ms)
+  arranged = key
+  words(); wantFeed()
 }
-const apart = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY)
-if (finger) {
-  room.addEventListener('touchstart', e => {
-    if (e.touches.length !== 2) return
-    e.preventDefault()
-    const on = document.elementsFromPoint((e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2).find(x => x.classList.contains('tv'))
-    pinch = { from: apart(e), on: Object.keys(tiles).find(v => tiles[v].box === on) }
-  }, { passive: false })
-  room.addEventListener('touchmove', e => {
-    if (!pinch || e.touches.length !== 2) return
-    if (e.cancelable) e.preventDefault()
-    const now = apart(e), by = now > pinch.from * 1.3 ? 1 : now < pinch.from / 1.3 ? -1 : 0
-    if (by) { step(by); pinch.from = now }
-  }, { passive: false })
-  for (const end of ['touchend', 'touchcancel']) room.addEventListener(end, e => { if (!e.touches.length) pinch = null })
-  room.addEventListener('scroll', () => { clearTimeout(resting); resting = setTimeout(wantFeed, 120) }, { passive: true })
+function arrange(ms) {
+  const was = g, old = L, first = !old, from = {}, scrolled = room.scrollTop, back = mode === 'wall' && old && old.mode === 'one'
+  for (const v in tiles) from[v] = getComputedStyle(tiles[v].el).transform // before anything is changed
+  const ghost = ms && !first && less.matches ? still() : null
+  g = place()
+  room.classList.toggle('long', K.long); $('#end').style.top = K.end + 'px'
+  if (old) old.scrolled = scrolled
+  room.scrollTop = K.long ? back ? room.wall || 0 : scrolled : 0
+  if (old && old.mode === 'wall') room.wall = scrolled
+  const moved = scrolled - room.scrollTop
+
+  for (const t of shown()) {
+    const v = t.version, r = g[v], tile = tiles[v] || tileFor(v), W = K.big.w, before = was[v]
+    Object.assign(tile.el.style, { width: W + 'px', height: W * 9 / 16 + 'px', borderRadius: W * K.r + 'px', zIndex: r.big || before && before.big ? 2 : 1 })
+    tile.hair.style.boxShadow = `inset 0 0 0 ${W / r.w}px rgba(255,255,255,.14)`
+    tile.y = r.y; tile.h = r.w * 9 / 16
+    const hide = r.hide = mode === 'one' && !r.big && !K.line, to = { transform: stand(r) }
+    tile.el.style.visibility = 'visible'
+    if (first || !ms) { for (const a of tile.el.getAnimations()) a.cancel(); Object.assign(tile.el.style, to, { opacity: hide ? 0 : 1 }) }
+    else if (from[v]) {
+      const m = new DOMMatrix(from[v]); m.f -= moved
+      go(tile.el, to, ms, OUT, 0, { transform: m.toString() }); go(tile.el, { opacity: hide ? 0 : 1 }, 200)
+      if (ghost) tile.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: FADE })
+    } else { // it was a number, and grows from there
+      go(tile.el, to, ms, OUT, 0, { transform: stand(before ? { ...before, y: before.y - moved } : { ...r, x: r.x + r.w * .1, y: r.y + r.w * .05, w: r.w * .8 }) })
+      go(tile.el, { opacity: 1 }, 60, FADE, 0, { opacity: 0 })
+    }
+    tile.el.style.pointerEvents = hide || mode === 'one' && !r.big ? 'none' : ''
+  }
+  for (const v in tiles) if (!shown().some(t => t.version === v)) { const { el } = tiles[v]; delete tiles[v]; const end = go(el, { opacity: 0 }, 160); end.onfinish = () => el.remove() }
+
+  L = build()
+  if (old) {
+    for (const e of [old.el, old.says]) {
+      e.inert = true; e.style.top = -moved + 'px'
+      if (ms) go(e, { opacity: 0 }, 180).onfinish = () => e.remove(); else e.remove()
+    }
+  }
+  if (ms && !first) {
+    go(L.el, { opacity: 1 }, 200, FADE, 20, { opacity: 0 })
+    if (!less.matches) L.late = performance.now() + 260 // what lies on a TV waits for the TV that travels
+  }
+  // the remote comes from its side, and stays when another TV comes forward
+  const now = mode === 'one'
+  if (now) placeRemote()
+  if (now !== !!(old && old.mode === 'one')) {
+    const side = K.kind === 'ph' ? 'translateY(40px)' : 'translateX(28px)'
+    if (now) go(remote, { transform: 'none' }, ms && 380, OUT, ms && 120, remote.getAnimations().length ? {} : { transform: side })
+    go(remote, { opacity: now ? 1 : 0 }, ms && 200, FADE, now && ms ? 20 : 0)
+  }
+}
+// Less motion: the old arrangement as a picture, which fades into the new one
+function still() {
+  const copy = make('div', 'lay')
+  for (const v in tiles) {
+    const { el, canvas } = tiles[v], one = el.cloneNode(true), c = $('canvas', one)
+    c.width = canvas.width; c.height = canvas.height; c.getContext('2d').drawImage(canvas, 0, 0); copy.append(one)
+  }
+  copy.inert = true; $('#says').after(copy)
+  go(copy, { opacity: 0 }, 160).onfinish = () => copy.remove()
+  return copy
 }
 
-// ---- the remote: beside the wall when asked for (R); on a phone it is there until it is put away
-let bare = localStorage.remote ? localStorage.remote === '0' : !finger
-function setRemote(on) { bare = !on; localStorage.remote = on ? '1' : '0'; layout(); room.focus() }
-$('#keys').onclick = () => setRemote(bare)
-function setAll(on) {
-  toAll = on && up().length > 1
-  for (const b of [$('#toall'), $('#toall2')]) { b.hidden = up().length < 2; b.setAttribute('aria-pressed', toAll) }
-  layout(); room.focus()
+const TINY = 130
+function build() {
+  const el = make('div', 'lay'), one = mode === 'one', layer = { el, mode, tvs: {}, late: 0 }
+  $('#layers').append(el); $('#says').append(layer.says = make('div', 'lay')); layer.strips = []
+  if (K.kind !== 'side' || !one) { el.append(layer.bar = at(make('div', 'bar'), K.m, K.kind === 'pc' ? 12 : K.top - 44, K.W - 2 * K.m, K.kind === 'pc' ? 48 : 36)) }
+  let row = el
+  if (one && K.line) {
+    row = make('div', 'strip'); row.style.cssText = `left:0;top:0;transform:translateX(${-K.line.shift}px)`; el.append(row)
+    const above = row.cloneNode(); layer.says.append(above); layer.strips = [row, above]
+  }
+  for (const t of tvs) {
+    const v = t.version, r = g[v], parts = layer.tvs[v] = { r }
+    if (r.seat) { const s = at(button('seat', () => start(v), v), r.x, r.y, r.w, r.h); s.setAttribute('aria-label', 'Start Tizen ' + v); s.title = t.downloaded ? 'Start Tizen ' + v : `Download Tizen ${v} and start it`; el.append(s); continue }
+    const h = r.w * 9 / 16
+    if (one && K.line) {
+      const p = r.slot, off = t.state === 'off', slot = at(button('slot' + (r.big ? ' now' : off ? ' off' : ''), () => off ? start(v) : open(v)), p.x, p.y, p.w, K.line.h)
+      slot.setAttribute('aria-label', (r.big ? 'This is Tizen ' : off ? 'Start Tizen ' : 'Open Tizen ') + v)
+      if (off) slot.append(icon('go'))
+      row.append(slot, at(make('div', 'tag' + (r.big ? ' now' : ''), v), p.x, p.y + K.line.h + 4, p.w, 22)); parts.slot = slot
+    }
+    if (one && !r.big) continue
+    if (!one) { el.append(parts.ring = at(make('div', 'ring'), r.x - 5, r.y - 5, r.w + 10, h + 10)); parts.ring.style.borderRadius = r.w * K.r + 5 + 'px' }
+    parts.cap = at(make('div', one ? 'cap large' : 'cap'), r.x, r.y + h + (one ? K.kind === 'pc' ? 12 : 8 : K.finger ? 4 : 9), r.w, one ? 44 : 30)
+    if (K.finger && r.w < 200) parts.cap.style.fontSize = '14px'
+    el.append(parts.cap)
+  }
+  if (g.foot && tvs.some(t => t.state === 'off')) el.append(at(make('div', 'foot', 'Start a TV'), g.foot.x, g.foot.y))
+  if (!shown().length && tvs.length) {
+    const last = tv(localStorage.last) ? localStorage.last : '9'
+    const none = make('div', 'none', make('div', 'h', 'No TV is running'), make('p', 'lead', localStorage.last ? `Tizen ${last} was the last one here.` : 'Start one here, or choose a version below.'), button('btn plate', () => start(last), 'Start Tizen ' + last))
+    el.append(at(none, 24, K.finger ? 100 : Math.round(K.H * .3125), K.W - 48))
+  }
+  push.hidden = !(one && K.line && K.kind === 'ph')
+  if (!push.hidden) { at(push, 0, K.line.y, K.W, K.line.h + 26); at(push.firstElementChild, 0, 0, K.line.full, 1).style.display = 'block'; push.scrollLeft = K.line.shift }
+  return layer
 }
-$('#toall').onclick = $('#toall2').onclick = () => setAll(!toAll)
+// a phone pushes the line sideways: the browser scrolls an empty strip, and the pictures follow it
+push.onscroll = () => {
+  if (!K.line || Math.abs(push.scrollLeft - K.line.shift) < .5) return
+  K.line.shift = push.scrollLeft
+  for (const strip of L.strips) strip.style.transform = `translateX(${-K.line.shift}px)`
+  for (const v in tiles) if (g[v] && !g[v].big && g[v].slot) { g[v].x = g[v].slot.x - K.line.shift; for (const a of tiles[v].el.getAnimations()) if (a.id === 'transform') a.cancel(); tiles[v].el.style.transform = stand(g[v]) }
+}
+push.onclick = e => { const x = e.clientX + K.line.shift, hit = tvs.find(t => { const s = g[t.version].slot; return s && x >= s.x && x <= s.x + s.w }); if (hit) L.tvs[hit.version].slot.click() }
 
-// ---- a version: a chip in the bar, a row in the sheet of a narrow window, and a tile while it runs
-const start = v => post('/start/' + v)
-function chipFor(v) {
-  const chip = make('button', 'v')
-  chip.append(make('i'), v); $('#versions').append(chip)
-  chip.onclick = () => { if (idle(tv(v))) start(v); else { choose(v); room.focus() } }
-  return chips[v] = chip
+// ---- the words on a TV and below it
+const gb = mb => (mb / 1024).toFixed(1) + '\u00a0GB', mb = n => n.toLocaleString('en')
+const minutes = s => s < 5400 ? Math.round(s / 60) + ' minutes' : Math.round(s / 3600) + ' hours'
+const clock = ago => new Date(Date.now() - ago * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+// Why a TV did not start or has ended, by the code of the reason: what is wrong, and what helps
+const WHY = {
+  'no-memory': r => ['Not enough memory', `${gb(r.free)} is free, this start needs ${gb(r.needs)}. ` + (r.unused ? `Nobody used Tizen ${r.unused} for ${minutes(r.seconds + r.ago)}.` : 'Stop a TV, or close other programs.')],
+  'no-disk': r => ['The disk is nearly full', `${gb(r.free)} is free, this start needs ${gb(r.needs)}. Free some space.`],
+  'no-ports': () => ['Ten TVs run already', 'The emulator has ports for ten. Stop one.'],
+  'no-kvm': () => ['This computer cannot run a TV yet', '/dev/kvm cannot be used. Turn on virtualisation in the firmware, and type: sudo usermod -aG kvm $USER'],
+  'missing-programs': r => ['Something is not installed', `Missing: ${r.names}. Type: ${r.install}`],
+  'display-taken': r => ['Another program is in the way', `It uses the display :${r.display}, which this TV needs. End it: its process is ${r.pid}.`],
+  'no-licence': () => ['Samsung\u2019s licence', 'It is not accepted yet. Type in a terminal: tvs get 9'],
+  'emulator-ended': r => ['The emulator ended', `${r.said}. If it ends again, see when-it-fails.md.`],
+  stopped: () => ['The start was stopped', ''],
+  'not-finished': () => ['The start did not finish', 'The program that started it was ended.'],
+  'by-itself': r => ['The TV stopped by itself', `At ${clock(r.ago)}.`],
+  memory: r => ['The memory was full', `The system stopped this TV at ${clock(r.ago)}. Close other programs.`],
+  other: r => ['The TV did not start', r.text.split('\n').map(line => line.trim().replace(/^./, c => c.toUpperCase()).replace(/[.:]?$/, '.')).join(' ')]
 }
-$('#more').onclick = () => list.togglePopover()
-function rowFor(v) {
-  const row = make('li'), pick = make('button', 'pick'), power = make('button', 'power'), sub = make('span', 'sub')
-  pick.append(make('i', 'dot'), make('b', '', 'Tizen ' + v), sub); row.append(pick, power); list.append(row)
-  pick.onclick = () => { choose(v); list.hidePopover(); if (finger) setMode('one'); room.focus() }
-  power.onclick = () => idle(tv(v)) ? start(v) : sure(power, () => post('/stop/' + v))
-  return rows[v] = { row, pick, power, sub }
+const STEP = { unpack: 'Unpacking', disk: 'Preparing the disk', save: 'Preparing the quick start' }
+const slow = t => taking(t) > (t.usual ? Math.max(2 * t.usual, t.usual + 15) : 60)
+const taking = t => (t.taking || 0) + (Date.now() - t.heard) / 1000
+// What stands on a TV that has no picture. line: a part that is done, or true for a wait of unknown length
+function says(t) {
+  const s = t.step || {}, tile = tiles[t.version]
+  if (failed(t)) {
+    const [title, text] = WHY[t.reason.code]({ ...t.reason, ago: age(t) }), other = t.reason.unused
+    return { title, text, short: t.state === 'ended' ? 'At ' + clock(age(t)) : '', word: t.state === 'ended' ? 'Stopped' : 'Did not start', warn: true, button: other ? [`Stop Tizen ${other} and start`, () => { chosen = t.version; post(`/instead/${t.version}/${other}`) }] : ['Start again', () => start(t.version)] }
+  }
+  if (t.state === 'halted') return { title: 'The TV stands still', text: 'The disk of the computer is full. Free some space, and it goes on.', short: 'The disk is full', word: 'Stands still', warn: true }
+  if (t.state === 'stopping') return { title: 'Stopping', text: '', short: '', line: true, word: 'Stopping' }
+  if (s.percent !== undefined) { const done = `${mb(Math.round(s.percent * s.mb / 100))} of ${mb(s.mb)} MB`; return { title: 'Downloading from Samsung', text: done + '. Only this once.', short: done, line: s.percent / 100, word: `Downloading, ${s.percent} %` } }
+  if (t.state === 'downloading' || t.state === 'preparing') return { title: 'Preparing', text: `${STEP[s.step] || 'Downloading'}. Only this once.`, short: STEP[s.step] || '', line: true, word: 'Preparing' }
+  if (t.picture) return null
+  if (t.state === 'on' && lit(t)) return Date.now() - tile.since < 1500 ? null : { title: 'Nothing on its screen', text: 'The TV is on. Install or open an app.', short: 'It is on', word: '', ready: true }
+  const now = Math.floor(taking(t)), late = slow(t)
+  return { title: late ? 'Still starting' : t.state === 'on' ? 'Waiting for its picture' : 'Starting', text: `${now} s.` + (t.usual ? ` It usually takes ${t.usual} s.` : ''), short: `${now} s` + (t.usual ? `, usually ${t.usual}` : ''),
+    line: true, word: late ? 'Slower than usual' : 'Starting', warn: late, button: late && ['Start again', () => post(`/instead/${t.version}/${t.version}`)] }
 }
-// Stop asks once more: the first press changes the word for three seconds
-function sure(button, then) {
-  if (button.classList.contains('sure')) { button.classList.remove('sure'); paint(); return then() }
-  button.classList.add('sure'); button.lastChild.textContent = 'Stop it?'
-  setTimeout(() => { button.classList.remove('sure'); paint() }, 3000)
+function words() {
+  const live = up().length
+  toAll = toAll && live > 1
+  for (const t of shown()) {
+    const v = t.version, parts = L.tvs[v], tile = tiles[v], s = says(t), r = parts.r
+    // the picture: there, dark behind the words, or not yet
+    const light = failed(t) || t.state === 'stopping' || t.state === 'halted' ? .16 : t.picture ? 1 : 0
+    if (light !== tile.light) { go(tile.canvas, { opacity: light }, tile.light === 0 && light === 1 ? 500 : 260); tile.light = light }
+    if (t.state === 'ended' && !tile.last && !tile.drawn) { tile.last = true; last(tile, v) }
+    if (t.state === 'starting') { tile.last = false; tile.drawn = tile.turn = 0 }
+    onTv(t, s, parts)
+    if (parts.ring) { const on = toAll ? up().includes(t) : v === chosen && !K.finger, o = !on ? 0 : document.hasFocus() || toAll ? 1 : .4; if (parts.on !== o) { go(parts.ring, { opacity: o }, 160, FADE, Math.max(0, L.late - performance.now())); parts.on = o } }
+    if (parts.cap) caption(t, s, parts, r)
+  }
+  bar(live)
+  const t = tv(chosen), ready = mode === 'one' && t && up().includes(t) && !silent
+  if (mode === 'one' && remote.ready !== ready) { go(remote, { opacity: ready ? 1 : .3 }, 260); remote.ready = ready }
+  if (mode === 'wall') remote.ready = undefined
+  remote.inert = !ready
 }
+async function last(tile, v) {
+  const answer = await fetch('/last/' + v).catch(() => null)
+  if (!answer || !answer.ok) return
+  const picture = await createImageBitmap(await answer.blob()).catch(() => null)
+  if (picture && !tile.drawn) { tile.canvas.width = picture.width; tile.canvas.height = picture.height; tile.canvas.getContext('2d').drawImage(picture, 0, 0) }
+}
+function onTv(t, s, parts) {
+  const { r } = parts, tiny = r.w < TINY, narrow = r.w < 260, size = tiny ? 'tiny' : r.w > 560 ? 'big' : 'mid'
+  const kind = s && [s.title, !!s.line, typeof s.line, s.button && s.button[0]].join()
+  if (kind !== parts.kind) {
+    parts.kind = kind
+    const old = parts.say, came = !!old || !L.late || performance.now() > L.late
+    parts.say = null
+    if (old) go(old, { opacity: 0 }, 160).onfinish = () => old.remove()
+    if (s && !(tiny && !parts.slot)) {
+      const e = parts.say = make('div', 'say ' + size), h = r.w * 9 / 16
+      if (!tiny) e.append(make('b', '', s.title))
+      if (s.line) { const l = make('div', 'line' + (s.line === true ? ' run' : ''), make('i')); e.append(l) }
+      else if (tiny && s.warn) e.append(icon('warn'))
+      if (!tiny && !(narrow && s.ready)) e.append(parts.text = make('p'))
+      if (s.button && r.w > 260) e.append(button('btn plate' + (size === 'big' ? '' : ' s'), () => says(tv(t.version)).button[1]()))
+      if ($('button', e)) $('button', e).append(s.button[0])
+      if (tiny) L.strips[1].append(at(e, r.slot.x, r.slot.y, r.w, h))
+      else L.says.append(at(e, r.x + 8, r.y, r.w - 16, h))
+      go(e, { opacity: 1 }, 160, FADE, came ? 0 : Math.max(0, L.late - performance.now()), { opacity: 0 })
+    }
+  }
+  if (!s || !parts.say) return
+  if (parts.text) parts.text.textContent = narrow ? s.short : s.text
+  if (typeof s.line === 'number') $('.line i', parts.say).style.transform = `scaleX(${s.line})`
+}
+let sure = '' // the version whose Stop asks once more
+function caption(t, s, parts, r) {
+  const v = t.version, one = mode === 'one', good = t.state === 'on' && (!s || s.ready), narrow = K.finger && r.w < 200, app = t.app && t.app.code
+  const word = app ? { installing: 'Installing', installed: 'Installed and open' }[app] || WHY.other(t.app)[1] : s && s.word || (one && K.finger ? '' : String(t.year))
+  const warn = app === 'failed' || !app && s && s.warn, sees = guests.filter(d => d.here && d.tv === v).map(d => d.name)
+  const key = [word, warn, good, v === chosen, silent, sees, sure === v].join('|')
+  if (key === parts.capKey) return
+  parts.capKey = key
+  if (app === 'failed' && parts.told !== t.app.text) { parts.told = t.app.text; tell(`Tizen ${v} did not install it. ${word}`, 9000) }
+  const inside = [make('span', 'n', 'Tizen ' + v)]
+  if (one && K.kind === 'side') { const all = button('btn s', close, icon('all'), ...r.w < 560 ? [] : ['All TVs']); all.setAttribute('aria-label', 'All TVs'); inside.unshift(all) }
+  if (narrow && !good) { if (warn) inside.push(make('span', 'dot am')) }
+  else { const w = make('span', 'w' + (warn ? ' am' : ''), word); w.title = word; inside.push(w) }
+  if (sees.length) { const w = make('span', 'who', icon('phone')); w.title = sees.join(', '); if (r.w > 420 && (v !== chosen || one)) w.append(sees[0]); inside.push(w) }
+  const size = one ? 's' : 's x', named = (name, text) => K.kind === 'ph' || one && r.w < 560 ? [text] : [icon(name), text], acts = make('span', 'r')
+  const stop = button('btn ' + size + (sure === v ? ' plate' : ''), () => { if (sure === v) { sure = ''; post('/stop/' + v) } else { sure = v; setTimeout(() => { if (sure === v) { sure = ''; words() } }, 3000) } words() }, ...named('stop', sure === v ? 'Sure?' : 'Stop'))
+  if (good && (one || v === chosen && !K.finger)) {
+    if (!one) acts.append(button('btn s x', () => open(v), icon('open'), 'Open'))
+    if (one || r.w > 470) acts.append(button('btn ' + size, () => picker.click(), ...named('install', one && K.kind !== 'ph' ? 'Install app' : 'Install')), button('btn ' + size, picture, ...named('picture', 'Picture')), stop)
+  } else if (one || !K.finger) { // a TV without a picture has at most the one press on it; to end it is here, for the pointer
+    acts.classList.add('quiet')
+    if (failed(t)) acts.append(button('btn ' + size, () => post('/stop/' + v), 'Close'))
+    else if (t.state !== 'stopping') acts.append(stop)
+  }
+  if (acts.firstChild) { inside.push(acts); acts.inert = silent; if (silent) acts.style.opacity = .28 }
+  parts.cap.replaceChildren(...inside)
+}
+function bar(live) {
+  const one = mode === 'one', t = tv(chosen), key = [live, toAll, chosen, silent, over, computer].join()
+  if (L.barKey === key) return
+  L.barKey = key
+  const seg = () => {
+    const both = [[one ? 'This TV' : 'Tizen ' + chosen, false], [`All ${live} TVs`, true]].map(([text, all]) => { const b = button('', () => setAll(all), text); b.setAttribute('aria-pressed', toAll === all); return b })
+    return make('span', 'seg', ...both)
+  }
+  if (one) $('#keys').replaceChildren(...live > 1 && t && up().includes(t) && !silent ? [seg()] : [])
+  if (!L.bar) return
+  const inside = [one ? button('btn bare', close, icon(K.kind === 'ph' ? 'Left' : 'all'), 'All TVs') : make('h1', '', K.finger ? 'TVs' : 'TV emulators'), make('span', 'gap')]
+  if (one) inside[0].style.height = '44px'
+  if (!one && live > 1 && t && !K.finger) inside.push(make('span', 'keyto', 'Keys go to', seg()))
+  if (far) inside.push(make('span', 'stat', make('span', 'dot' + (silent ? ' am' : '')), silent ? 'Not connected' : computer))
+  else inside.push(make('span', 'room')) // the button of this computer's phone stands here, over all arrangements
+  L.bar.replaceChildren(...inside)
+  if (!far) { const spare = $('.room', L.bar); spare.style.width = device.offsetWidth + 'px' }
+}
+
+// ---- a TV's picture: a press chooses it, one more opens it. A finger: swipe is an arrow key (a longer swipe, more steps),
+// tap is OK, as on a phone's remote; in the wall a tap opens the TV
 function tileFor(v) {
-  const box = make('div', 'tv'), pic = make('div', 'pic'), canvas = make('canvas'), name = make('div', 'name'), sub = make('span', 'sub')
+  const canvas = make('canvas'), hair = make('i'), el = make('div', 'pic', canvas, hair)
   canvas.width = 1920; canvas.height = 1080
-  pic.append(canvas); name.append('Tizen ' + v, sub); box.append(pic, name); room.append(box)
-  // a finger: swipe is an arrow key (a longer swipe, more steps), tap is OK, as on a phone remote.
-  // In a phone's All, a swipe scrolls and a tap opens the TV.
+  pics.append(el)
   let from = null
-  pic.onpointerdown = e => { if (e.pointerType === 'touch' && !e.target.closest('button')) { from = { x: e.clientX, y: e.clientY, swiped: false }; pic.setPointerCapture(e.pointerId) } }
-  pic.onpointermove = e => {
-    if (pinch) from = null
-    if (!from || chosen !== v || finger && !single()) return
+  el.onpointerdown = e => { if (e.pointerType === 'touch' && mode === 'one') { from = { x: e.clientX, y: e.clientY, swiped: false }; el.setPointerCapture(e.pointerId) } }
+  el.onpointermove = e => {
+    if (!from || chosen !== v) return
     const dx = e.clientX - from.x, dy = e.clientY - from.y
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 48) return
     press(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'Right' : 'Left') : dy > 0 ? 'Down' : 'Up'); release()
     from = { x: e.clientX, y: e.clientY, swiped: true }
   }
-  pic.onpointercancel = () => { from = null }
-  pic.onpointerup = e => { const tap = from && !from.swiped; from = null; if (tap && !pinch) { if (finger && !single()) { choose(v); setMode('one') } else if (chosen === v) { press('OK'); release() } else choose(v) } }
-  // a click only chooses: a TV has no mouse, and Samsung's Home shows white text on white after one
-  pic.onclick = e => {
-    if (e.pointerType === 'touch' || e.target.closest('button')) return
+  el.onpointercancel = () => { from = null }
+  el.onclick = e => {
+    const tap = from; from = null
     room.focus()
-    if (chosen !== v || !e.shiftKey) return choose(v)
+    if (mode === 'wall') return K.finger || chosen === v ? open(v) : choose(v)
+    if (tap) { if (!tap.swiped) { press('OK'); release() } return }
+    if (!e.shiftKey) return // a click does nothing: a TV has no mouse, and Samsung's Home shows white text on white after one
     const r = canvas.getBoundingClientRect()
     post(`/click/${v}/${Math.round((e.clientX - r.left) / r.width * 1920)}/${Math.round((e.clientY - r.top) / r.height * 1080)}`)
   }
-  pic.ondblclick = () => setMode(mode === 'one' ? 'grid' : 'one')
-  box.ondragover = e => { e.preventDefault(); box.classList.add('drop') }
-  box.ondragleave = () => box.classList.remove('drop')
-  box.ondrop = e => { e.preventDefault(); box.classList.remove('drop'); install(e.dataTransfer.files[0], [v]) }
-  return tiles[v] = { box, pic, canvas, name, sub }
+  const over = on => { const p = L.tvs[v]; if (p && p.cap) p.cap.classList.toggle('hot', on) }
+  el.onpointerenter = () => over(true); el.onpointerleave = () => over(false)
+  el.ondragover = e => { e.preventDefault(); el.classList.add('drop') }
+  el.ondragleave = () => el.classList.remove('drop')
+  el.ondrop = e => { e.preventDefault(); el.classList.remove('drop'); install(e.dataTransfer.files[0], [v]) }
+  return tiles[v] = { el, canvas, hair, light: 0, since: Date.now(), version: v }
 }
+function choose(v) { chosen = v; if (v) localStorage.last = v; history.replaceState(history.state, '', v ? '#' + v : location.pathname); render() }
+function open(v) {
+  const was = mode
+  mode = 'one'; toAll = false; chosen = localStorage.last = v
+  if (K.finger && was === 'wall') { history.pushState({ one: true }, '', '#' + v); opened = true } // the phone's Back goes to the wall
+  else history.replaceState({ one: true }, '', '#' + v)
+  render(); here()
+}
+function close() {
+  if (opened) return history.back()
+  wall()
+}
+let opened = false // this page has an entry of the wall before the one of the TV
+function wall() { mode = 'wall'; opened = false; if (K.finger) chosen = null; history.replaceState(null, '', chosen ? '#' + chosen : location.pathname); render(400); here() }
+addEventListener('popstate', () => { if (mode === 'one') wall() })
+const here = () => { if (far) fetch('/open/' + (mode === 'one' ? chosen : 'none'), { method: 'POST' }).catch(() => {}) } // this computer shows it
+function start(v) { waiting = v; localStorage.last = v; post('/start/' + v) }
+let waiting = '' // the TV that was started here: it is chosen when it comes
+function setAll(on) { toAll = on && up().length > 1; words(); room.focus() }
+
+function placeRemote() {
+  const { x, y, D } = K.pad, pc = K.kind === 'pc', side = K.kind === 'side', a = D * .34, b = K.hd && pc ? 72 : Math.min(56, (K.W - 48) / 5 - 8), mid = y + D / 2, put = (k, cx, cy, d) => { const e = $(`[data-k=${k}]`); e.hidden = false; at(e, cx - d / 2, cy - d / 2, d, d) }
+  $('#keys').hidden = !K.pad.keys; at($('#keys'), x - 128, K.pad.keys || 0, 256, 40)
+  at($('#pad'), x - D / 2, y, D, D); put('OK', x, mid, a)
+  for (const [k, dx, dy] of [['Up', 0, -1], ['Down', 0, 1], ['Left', -1, 0], ['Right', 1, 0]]) put(k, x + dx * D * .335, mid + dy * D * .335, Math.min(64, D * .3))
+  remote.querySelectorAll('.legend').forEach(e => e.remove())
+  const legend = (cx, top, text) => pc && remote.append(at(make('div', 'legend', text), cx - 60, top))
+  legend(x, y + D + 8, 'Arrow keys, Enter')
+  const row = (keys, top, texts) => keys.forEach((k, i) => { const cx = x + (i - (keys.length - 1) / 2) * (b + Math.min(20, (K.W - 24 - 5 * b) / 4)); put(k, cx, top + b / 2, b); if (texts) legend(cx, top + b + 5, texts[i]) })
+  if (K.kind === 'ph') return row(['Back', 'Home', 'Play', 'VolumeDown', 'VolumeUp'], y + D + 26)
+  row(['Back', 'Home', 'Play'], side ? y + D + 16 : y + D + 44, ['Esc', 'H', 'Space'])
+  row(['VolumeDown', 'VolumeUp'], side ? y + D + 90 : y + D + b + 82, ['\u2212', '+'])
+  if (side && y + D + 90 + b > K.H) for (const k of ['VolumeDown', 'VolumeUp']) $(`[data-k=${k}]`).hidden = true
+}
+
 function install(file, to) {
   if (!file) return
-  if (!/\.wgt$/i.test(file.name)) return say(file.name + ' is not a .wgt file.')
-  if (file.size > 2 ** 30) return say(file.name + ' is too large: a TV has no space for an app of more than 1 GB.')
-  if (!file.size) return say(file.name + ' is empty.')
+  if (!/\.wgt$/i.test(file.name)) return tell(file.name + ' is not a .wgt file.')
+  if (file.size > 2 ** 30) return tell(file.name + ' is too large: a TV has no space for an app of more than 1 GB.')
+  if (!file.size) return tell(file.name + ' is empty.')
   to.forEach(v => post('/install/' + v, file))
 }
-// Why a TV did not start or has ended, by the code of the reason: what is wrong, and what helps
-const gb = mb => (mb / 1024).toFixed(1) + '\u00a0GB'
-const WHY = {
-  'no-memory': r => `This start needs ${gb(r.needs)} of free memory, and ${gb(r.free)} are free. Stop a TV, or close other programs.`,
-  'no-disk': r => `The disk is nearly full: ${gb(r.free)} are free, and ${gb(r.needs)} are needed. Free some space, then start again.`,
-  'no-ports': () => 'Ten TVs run already, and the emulator has ports for ten. Stop one.',
-  'no-kvm': () => '/dev/kvm cannot be used. Turn on virtualisation in the firmware, and add yourself to the group kvm: sudo usermod -aG kvm $USER',
-  'missing-programs': r => `This computer does not have: ${r.names}. Install: ${r.install}`,
-  'display-taken': r => `Another program uses the display :${r.display}, which this TV needs. End that program (its process is ${r.pid}), then start the TV again.`,
-  'no-licence': () => 'Samsung\u2019s licence is not accepted yet. Run in a terminal: tvs get 9',
-  'emulator-ended': r => `Its emulator ended: ${r.said}. Start it again. If it ends again, see when-it-fails.md.`,
-  stopped: () => 'It was stopped while it started.',
-  'not-finished': () => 'The program that started it was ended.',
-  'by-itself': () => 'Its emulator ended. What was installed on it is gone.',
-  memory: () => 'The memory was full, and the system ended it. Close other programs, then start it again. What was installed on it is gone.',
-  other: r => r.text.split('\n').map(line => line.trim().replace(/^./, c => c.toUpperCase()).replace(/[.:]?$/, '.')).join(' ')
+picker.onchange = () => { install(picker.files[0], toAll ? up().map(t => t.version) : [chosen]); picker.value = '' }
+async function picture() {
+  const answer = await fetch('/picture/' + chosen).catch(() => null)
+  if (!answer || !answer.ok) return tell(answer && answer.status === 502 ? `No picture: ${await answer.text()}.` : 'No picture: that TV does not run.')
+  const url = URL.createObjectURL(await answer.blob()), name = /"(.+)"/.exec(answer.headers.get('Content-Disposition'))[1]
+  Object.assign(make('a'), { href: url, download: name }).click()
+  tell('Saved: ' + name)
+  setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
-const STEP = { unpack: 'Unpacking', disk: 'Preparing the disk, once', save: 'Preparing the quick start, once' }
-const mb = n => n.toLocaleString('en')
-// What a TV without a picture says in its box: [title, text, percent done or the word of its button]
-function words(t) {
-  const s = t.step || {}
-  if (failed(t)) return [`Tizen ${t.version} ${ended(t)}`, WHY[t.reason.code](t.reason), 'Start again']
-  if (t.display || !starts(t)) return null
-  if (s.percent !== undefined) return ['Downloading from Samsung', `${mb(Math.round(s.percent * s.mb / 100))} of ${mb(s.mb)} MB. This is done once.`, s.percent]
-  return ['Starting', t.state === 'preparing' ? STEP[s.step] + '.' : 'Home comes in a few seconds.']
-}
-const ended = t => t.reason.code === 'not-finished' ? 'did not finish its start' : t.state === 'ended' ? 'stopped by itself' : 'did not start'
-const age = t => t.age + (Date.now() - t.heard) / 1000
-function doing(t) {
-  const s = t.step || {}
-  if (t.state === 'halted') return 'stands still: the disk of the computer is full'
-  if (failed(t)) return ended(t)
-  if (t.state === 'stopping') return 'Stopping'
-  if (t.app) return { installing: 'Installing', installed: 'Installed and open' }[t.app.code] || 'Failed: ' + WHY.other(t.app)
-  if (t.state === 'on') return age(t) < 4 ? 'Ready' : ''
-  if (t.state === 'off') return ''
-  if (s.percent !== undefined) return `downloading, ${s.percent} % of ${mb(s.mb)} MB`
-  return t.state === 'preparing' ? STEP[s.step].toLowerCase() : `starting, ${Math.floor(age(t))} s`
-}
-function paint() {
-  for (const t of tvs) {
-    const v = t.version, r = rows[v] || rowFor(v), chip = chips[v] || chipFor(v), does = doing(t)
-    const card = t.display && t.graphics ? (t.graphics.startsWith('gpu') ? 'graphics card' : 'software graphics') : ''
-    r.row.dataset.state = chip.dataset.state = failed(t) ? 'bad' : starts(t) ? 'starting' : t.state === 'off' ? 'off' : 'on'
-    chip.title = idle(t) ? (t.downloaded === false ? 'Download and start' : 'Start') + ` Tizen ${v}` : `Tizen ${v}: ${does || 'runs'}`
-    r.pick.disabled = !shown().includes(t)
-    r.sub.textContent = does || [t.year && t.year + ' TVs', card].filter(Boolean).join(', ')
-    if (!r.power.classList.contains('sure')) r.power.textContent = !idle(t) ? 'Stop' : t.downloaded === false ? 'Get' : 'Start'
-    r.power.setAttribute('aria-label', `${r.power.textContent} Tizen ${v}`)
-    r.power.disabled = t.state === 'stopping'
-    if (!shown().includes(t)) continue
-    const tile = tiles[v] || tileFor(v), say = words(t), key = JSON.stringify(say)
-    tile.sub.textContent = does || t.year || ''
-    tile.box.classList.toggle('up', up().includes(t))
-    tile.sub.classList.toggle('bad', /^(Failed|did not|stopped by|stands)/.test(does))
-    tile.name.title = [t.year && t.year + ' TVs', card].filter(Boolean).join(', ')
-    if (tile.said === key) continue
-    tile.said = key
-    if (tile.say) tile.say.remove()
-    if (!say) continue
-    tile.say = make('div', 'say')
-    tile.say.append(make('b', '', say[0]), make('p', '', say[1]))
-    if (typeof say[2] === 'number') { const bar = make('div', 'bar'), done = make('i'); done.style.width = say[2] + '%'; bar.append(done); tile.say.children[0].after(bar) }
-    if (typeof say[2] === 'string') { const again = make('button', 'small main', say[2]); again.onclick = () => start(v); const close = make('button', 'small', 'Close'); close.onclick = () => post('/stop/' + v); const both = make('div', 'both'); both.append(again, close); tile.say.append(both) }
-    tile.pic.append(tile.say)
-  }
-  for (const v in tiles) if (!shown().some(t => t.version === v)) { tiles[v].box.remove(); delete tiles[v] }
-  $('#none').hidden = shown().length > 0 || !tvs.length
-  document.body.classList.toggle('few', shown().length < 2)
-  $('#more span').textContent = single() && tv(chosen) ? 'Tizen ' + chosen : shown().length ? shown().length + (shown().length > 1 ? ' TVs' : ' TV') : 'TVs'
-  if (toAll !== (toAll && up().length > 1) || $('#toall').hidden !== up().length < 2) setAll(toAll)
-  offer()
-}
-// Install app, Picture and Stop are under the chosen TV, when it runs
-function offer() {
-  const t = tv(chosen), tile = tiles[chosen], can = t && tile && (t.state === 'on' || t.state === 'halted') && (!finger || single())
-  if (can && acts.parentNode !== tile.name) tile.name.append(acts)
-  if (!can) acts.remove()
-  acts.hidden = !can
-  if (!$('#stop', acts).classList.contains('sure')) $('#stop', acts).lastChild.textContent = 'Stop'
-}
+
 // ---- news: the server sends all TVs, then each that changed, and something each second. A network that went away
 // closes nothing, so silence ends the connection here
-let was = '', far = false, answered = Date.now(), opened = 0, events = null
+let answered = Date.now(), began = 0, events = null, joining = location.hash === '#in', known = false
+if (joining) { history.replaceState(null, '', '/'); $('#in').style.cssText = 'opacity:1;visibility:visible' }
 function listen() {
   if (events) events.close()
-  opened = Date.now()
+  began = Date.now()
+  let first = true
   events = new EventSource('/events')
-  events.onmessage = e => hear(JSON.parse(e.data))
+  events.onmessage = e => { hear(JSON.parse(e.data)); if (first && !over) here(); first = false }
   events.onerror = () => {
-    if (events.readyState === 2) return far ? door('off') : lost(true) // refused: this device was removed, or the sharing was turned off and on
+    if (events.readyState === 2) return far ? location.replace('/') : lost(true) // refused: this device is not in any more, and that page says why
     answered = Math.min(answered, Date.now() - 1500) // it was closed: a view that starts again has a moment
   }
 }
 setInterval(() => {
-  const silent = Date.now() - answered > 2500
-  if (far) { if (silent) door('net') } else lost(silent)
-  if (silent && !document.hidden && events.readyState !== 2 && Date.now() - opened > 2500) listen()
-  if (tvs.length) paint() // the seconds of a start
-  slow()
+  const now = Date.now() - answered > 2500
+  if (now !== silent) lost(now)
+  if (now && !document.hidden && (over || events.readyState !== 2) && Date.now() - began > 2500) listen()
+  if (tvs.length) words() // the seconds of a start
+  pairing(); note()
 }, 1000)
 function hear(news) {
-  if (news.gone) return door('off')
-  answered = Date.now()
-  far = news.far
-  if (far) door(null); else lost(false)
+  if (news.gone === 'removed') return location.replace('/')
+  if (news.gone) { over = news.gone; answered = 0; return lost(true) } // its server ends too: the page tries again until it is on
+  answered = Date.now(); far = news.far; computer = news.computer; over = ''
   for (const t of news.tvs) { t.heard = Date.now(); const i = tvs.findIndex(o => o.version === t.version); if (i < 0) tvs.push(t); else tvs[i] = t }
+  if (silent) lost(false)
   if (news.share) share(news.share)
-  if (!news.tvs.length) return
-  paint(); slow()
-  const tiled = shown().map(t => t.version), now = shown().map(t => t.version + t.pid + t.display).join()
-  if (!tiled.includes(chosen)) choose(tiled.includes(location.hash.slice(1)) ? location.hash.slice(1) : tiled[tiled.length - 1] || null)
-  else if (now !== was) layout()
-  was = now
+  if (!news.tvs.length && known) return
+  const run = shown().map(t => t.version)
+  if (!known) { // with more than one TV none is chosen, so that no key goes into somebody's test; a page that is loaded again keeps its TV
+    known = true
+    const was = location.hash.slice(1)
+    chosen = run.includes(was) ? was : run.length === 1 && !K.finger ? run[0] : null
+    if (chosen === was && history.state && history.state.one) mode = 'one'
+    else if (K.finger) chosen = null
+  }
+  if (run.includes(waiting)) { if (mode === 'one' || !K.finger) chosen = waiting; waiting = '' }
+  if (chosen && !run.includes(chosen)) { chosen = null; if (mode === 'one') { mode = 'wall'; history.replaceState(null, '', location.pathname) } }
+  render(); note()
+  if (joining) { joining = false; join() }
+}
+// The connection is lost: the TVs stay, dark, and the page comes back by itself
+function lost(now) {
+  silent = now
+  const stopped = $('#stopped'), sorry = $('#lost')
+  if (!far) {
+    go(room, { opacity: now ? .07 : 1 }, 260); room.inert = now
+    if (now !== (stopped.style.opacity === '1')) show(stopped, now)
+    if (now && pair.open) closePair()
+  } else {
+    const r = g[chosen] && g[chosen].big ? g[chosen] : { x: 12, y: K.top, w: K.W - 24 }
+    at(sorry, r.x, r.y, r.w, Math.max(200, Math.min(r.w * 9 / 16, K.H * .6)))
+    $('b', sorry).textContent = over ? 'The sharing is off' : 'No answer from ' + computer
+    $('p', sorry).textContent = over === 'idle' ? `Nobody used it for two hours. This page comes back when it is on again on ${computer}.` : over ? `This page comes back when it is on again on ${computer}.` : 'Trying again. The TVs run on.'
+    sorry.style.visibility = 'visible'
+    go(pics, { opacity: now ? .22 : 1 }, 260, FADE, now ? 0 : 40)
+    if (L) { for (const v in L.tvs) if (L.tvs[v].say) L.tvs[v].say.style.visibility = now ? 'hidden' : '' }
+    const end = go(sorry, { opacity: now ? 1 : 0 }, now ? 220 : 140, FADE, now ? 60 : 0)
+    if (!now) end.onfinish = () => { sorry.style.visibility = 'hidden' }
+  }
+  if (now) release()
+  if (L) words()
 }
 // The processor draws a TV that the card should draw: said until it is repaired or hidden, on the computer that can repair it
-let hidden = ''
-function slow() {
-  const t = tvs.find(t => t.lost_card && t.lost_card !== hidden), many = tvs.filter(t => t.lost_card).map(t => t.version)
-  $('#slow').hidden = !t || far || !$('#lost').hidden
-  if (!t) return
-  $('#slow span').textContent = `Tizen ${many.join(', ')} ${many.length > 1 ? 'are' : 'is'} slower: ${t.lost_card}.` + (t.repair ? ' Repair it, then stop and start the TV:' : '')
-  $('#slow code').textContent = t.repair; $('#slow code').hidden = !t.repair
-  $('#slow button').onclick = () => { hidden = t.lost_card; slow() }
+function note() {
+  const t = tvs.find(t => t.lost_card && t.lost_card !== localStorage.hidden), many = tvs.filter(t => t.lost_card).map(t => t.version), e = $('#note')
+  e.hidden = !t || far || silent || pair.open
+  if (e.hidden) return
+  $('span', e).replaceChildren(make('b', '', 'No graphics card. '), `Tizen ${many.join(', ')} ${many.length > 1 ? 'are' : 'is'} slower: ${t.lost_card}.` + (t.repair ? ' Repair it, then start the TV again:' : ''))
+  $('code', e).textContent = t.repair; $('code', e).hidden = !t.repair
+  $('button', e).onclick = () => { localStorage.hidden = t.lost_card; note() }
 }
-function lost(now) { $('#lost').hidden = !now; room.classList.toggle('dim', now) }
-// Another device: the sharing ended ('off'), or the computer is not reached ('net'). The page comes back by itself
-const DOOR = { off: ['The sharing is off', 'It was turned off on the other computer, the view was started again there, this device was removed there, or nobody used it for two hours. To use the TVs again, press Share there, or type tvs share. Then scan the new code.'], net: ['The computer does not answer', ''] }
-function door(kind) {
-  $('#door').hidden = !kind
-  if (!kind) return
-  $('#door h2').textContent = DOOR[kind][0]; $('#door p').textContent = DOOR[kind][1]
-  $('#door p').hidden = kind === 'net'; $('#door ul').hidden = kind !== 'net'
-}
-$('#door button').onclick = () => fetch('/', { signal: AbortSignal.timeout(3000) }).then(() => location.reload(), () => door('net'))
 
 // ---- keys
+let held = null
 function press(k) {
   release()
   const to = toAll ? up().map(t => t.version) : up().some(t => t.version === chosen) ? [chosen] : []
+  if (!to.length) { if (up().length) tell(chosen ? `Tizen ${chosen} takes no keys now.` : 'Choose a TV first: your keys go to it.'); return }
   held = { k, to }; mark(k, true)
   to.forEach(v => post(`/press/${v}/${k}`))
 }
 function release() { if (!held) return; const h = held; held = null; mark(h.k, false); h.to.forEach(v => post('/release/' + v)) }
-function mark(k, down) { const b = $(`[data-k=${k}]`); if (b) b.classList.toggle('down', down) }
+function mark(k, down) { $(`[data-k=${k}]`).classList.toggle('down', down) }
 addEventListener('keydown', e => {
-  if (e.ctrlKey || e.altKey || e.metaKey || lan.matches(':popover-open')) return
-  const on = e.target.closest && e.target.closest('button,input')
-  if (on && (e.key === 'Enter' || e.key === ' ')) return
-  if (e.key === 'g') return setMode(mode === 'one' ? 'grid' : 'one')
+  if (e.ctrlKey || e.altKey || e.metaKey || e.target.matches('input')) return
+  if (pair.open) { if (e.key === 'Escape') closePair(); return }
+  if (e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return
+  if (e.key === 'g') return mode === 'one' ? close() : chosen && open(chosen)
   if (e.key === 'a') return setAll(!toAll)
-  if (e.key === 'r') return setRemote(bare)
-  if (/^[0-9]$/.test(e.key)) { const t = shown()[(+e.key + 9) % 10]; return t && choose(t.version) }
+  if (/^[0-9]$/.test(e.key)) { const t = shown()[(+e.key + 9) % 10]; return t && (mode === 'one' ? open : choose)(t.version) }
   const k = KEYS[e.key]
   if (k) { e.preventDefault(); if (!e.repeat) press(k) }
 })
 addEventListener('keyup', e => { if (held && KEYS[e.key] === held.k) release() })
-addEventListener('blur', () => { release(); choose(chosen) })
-addEventListener('focus', () => choose(chosen))
+addEventListener('blur', () => { release(); if (L) words() })
+addEventListener('focus', () => { if (L) words() })
 document.querySelectorAll('.key').forEach(b => {
+  if (b.dataset.k !== 'OK') b.append(icon(b.dataset.k), make('span', '', icon(b.dataset.k)))
   b.onpointerdown = e => { e.preventDefault(); b.setPointerCapture(e.pointerId); press(b.dataset.k) }
   b.onpointerup = b.onpointercancel = () => { release(); room.focus() }
   b.onclick = e => { if (e.detail === 0) { press(b.dataset.k); release() } }
 })
-document.querySelectorAll('#mode button').forEach(b => b.onclick = () => { setMode(b.dataset.mode); room.focus() })
-$('#none button').onclick = () => start('9')
-$('#file', acts).onclick = () => picker.click()
-picker.onchange = () => { install(picker.files[0], toAll ? up().filter(t => t.state === 'on').map(t => t.version) : [chosen]); picker.value = '' }
-$('#shot', acts).onclick = async () => {
-  const answer = await fetch('/picture/' + chosen).catch(() => null)
-  if (!answer || !answer.ok) return say(answer && answer.status === 502 ? `No picture: ${await answer.text()}.` : 'No picture: that TV does not run.')
-  const url = URL.createObjectURL(await answer.blob())
-  Object.assign(make('a'), { href: url, download: /"(.+)"/.exec(answer.headers.get('Content-Disposition'))[1] }).click()
-  setTimeout(() => URL.revokeObjectURL(url), 60000)
+
+// ---- joining: each screen shows the other device at the same moment, with the same tick
+let mirrors = [] // the small screens in the drawn devices, with the pictures of these TVs
+function mirror(version, css) {
+  const canvas = make('canvas'); canvas.width = 480; canvas.height = 270; canvas.style.cssText = css
+  const now = tiles[version]
+  if (now && now.drawn) canvas.getContext('2d').drawImage(now.canvas, 0, 0, 480, 270)
+  mirrors.push({ version, canvas })
+  return canvas
 }
-$('#stop', acts).onclick = () => sure($('#stop', acts), () => post('/stop/' + chosen))
-const lan = $('#lan')
-let link = '', who = '', guests = []
-const since = s => s < 60 ? 'now' : s < 5400 ? Math.round(s / 60) + ' minutes' : Math.round(s / 3600) + ' hours'
-async function phone(want) {
-  const s = await (await fetch('/phone' + want, { method: 'POST' })).json()
-  if (s.why) { lan.hidePopover(); say('Not opened: ' + s.why) }
+const part = (cls, css, ...inside) => { const e = make('div', cls, ...inside); e.style.cssText = css; return e }
+function drawPhone() {
+  const t = tv(chosen) && up().includes(tv(chosen)) ? tv(chosen) : up()[0]
+  return [part('body', 'inset:0;border-radius:30.6px'), part('glass', 'inset:7px;border-radius:24.5px', ...t ? [mirror(t.version, 'left:6%;top:9%;width:88%;border-radius:5px')] : [],
+    part('', 'position:absolute;left:20%;top:52%;width:60%;aspect-ratio:1;border-radius:50%;background:#2b2826'), part('', 'position:absolute;left:39%;top:60.6%;width:22%;aspect-ratio:1;border-radius:50%;background:#45403d'))]
 }
+const drawComputer = () => [part('', 'left:132px;top:180px;width:36px;height:39px;background:#2f2c2a'), part('', 'left:96px;top:216px;width:108px;height:7.500px;border-radius:4px;background:#4a4644'), part('body', 'left:0;top:0;width:300px;height:187.500px;border-radius:14px'),
+  part('glass', 'left:7px;top:7px;width:286px;height:173.500px;border-radius:8px', ...up().slice(0, 4).map((t, i) => mirror(t.version, `width:42%;left:${6 + i % 2 * 46}%;top:${9 + (i >> 1) * 44}%`)))]
+function meet(drawn, tick, text) {
+  rise(drawn, 80, 460, 28); rise(text, 200, 360, 14)
+  go(tick, { transform: 'none' }, 320, OUT, 320, { transform: 'scale(.7)' }); go(tick, { opacity: 1 }, 120, FADE, 320, { opacity: 0 })
+}
+for (const t of document.querySelectorAll('.tick')) t.append(icon('tick'))
+// this device came in: the computer comes up, and becomes the list of its TVs
+function join() {
+  const e = $('#in'), [drawn, tick, text] = $('.stage', e).children
+  e.classList.toggle('wide', K.kind !== 'ph'); if (K.kind === 'side') $('.stage', e).style.zoom = K.H / 640
+  drawn.className = 'drawn a-computer'; drawn.replaceChildren(...drawComputer()); $('p', text).textContent = 'to ' + computer
+  meet(drawn, tick, text)
+  setTimeout(() => {
+    if (!less.matches) go(drawn, { transform: 'scale(1.9)' }, 360, OUT)
+    go(e, { opacity: 0 }, 200, FADE, 40).onfinish = () => { e.style.visibility = 'hidden'; mirrors = [] }
+    go(pics, { opacity: 1 }, 240, FADE, 120, { opacity: 0 }); go(pics, { transform: 'none' }, 380, OUT, 100, { transform: 'scale(.94)' })
+    if (L) for (const e of [L.el, L.says]) go(e, { opacity: 1 }, 240, FADE, 160, { opacity: 0 })
+  }, 1700)
+}
+// this computer: the code fills its screen
+const pair = { e: $('#pair'), open: false, state: null, since: 0, wrong: 0, said: '', help: false, came: null }
 function share(s) {
-  $('#phone').hidden = false
-  $('#phone').setAttribute('aria-pressed', s.on)
-  $('#phone span').textContent = s.on ? 'Shared' : 'Share'
-  if (!s.on) return lan.hidePopover()
-  if (link !== s.url) $('img', lan).src = '/phone.svg?' + Date.now()
-  link = s.url
-  if ($('#lan-at').textContent !== 'Copied') $('#lan-at').textContent = s.at
-  // the name is easier to type; the numbers work where the other device does not know it
-  $('#lan-numbers').hidden = s.at === s.numbers
-  if ($('#lan-numbers').textContent !== 'Copied') $('#lan-numbers').textContent = 'or ' + s.numbers
-  $('#lan-code').textContent = s.code ? s.code.slice(0, 3) + ' ' + s.code.slice(3) : 'Somebody typed ten wrong codes. Stop sharing and share again for a new one.'
-  $('#lan-code').classList.toggle('gone', !s.code)
-  $('#lan-who').hidden = !s.guests.length
-  const now = s.guests.map(g => g.id).join()
-  if (now !== who) {
-    $('#lan-who ul').replaceChildren(...s.guests.map(g => {
-      const row = make('li'), remove = make('button', '', 'Remove')
-      remove.setAttribute('aria-label', `Remove ${g.name}`)
-      remove.onclick = () => phone('/remove/' + g.id)
-      row.append(make('b', '', g.name), make('span'), remove)
-      return row
-    }))
-  }
-  who = now
-  guests = s.guests.map(g => ({ ...g, came: Date.now() - g.seen * 1000 }))
-  times()
+  const was = pair.state
+  pair.state = s; guests = s.guests
+  const first = guests.filter(d => d.here).concat(guests)[0], here = guests.filter(d => d.here)
+  device.hidden = false
+  device.replaceChildren(...!s.on || !guests.length ? [icon('phone'), make('span', '', 'Use on your phone')] : [make('span', 'dot' + (here.length ? '' : ' off')), make('span', '', here.length > 1 ? here.length + ' devices' : first.name + (here.length ? '' : ', away'))])
+  at(device, 0, 16); device.style.left = 'auto'; device.style.right = K.m + 'px'
+  if (L) { L.barKey = ''; words() }
+  if (!pair.open) return
+  if (!s.on && was && was.on) return closePair()
+  const came = was && was.on && guests.find(d => d.here && !was.guests.some(o => o.id === d.id && o.here))
+  if (came) joined(came)
+  if (was && s.typed) { pair.since = Date.now(); pair.said = '' }
+  if (was && s.wrong > was.wrong) pair.said = 'wrong'
+  if (was && s.left > was.left && s.left === 10 && pair.said === 'wrong') pair.said = ''
+  pairing()
 }
-const times = () => guests.forEach((g, i) => { $('#lan-who ul').children[i].children[1].textContent = `${g.program}, ${g.here ? 'now' : since((Date.now() - g.came) / 1000)}` })
-const copied = (b, text) => navigator.clipboard.writeText(text).then(() => { const was = b.textContent; b.textContent = 'Copied'; setTimeout(() => { b.textContent = was }, 1200) })
-lan.ontoggle = e => { if (e.newState === 'open') phone('/on'); else room.focus() }
-$('#lan-at').onclick = e => copied(e.target, 'http://' + e.target.textContent)
-$('#lan-numbers').onclick = e => copied(e.target, 'http://' + e.target.textContent.replace(/^or /, ''))
-$('#lan-link').onclick = e => copied(e.target, link)
-$('#lan-off').onclick = () => phone('/off')
-setInterval(times, 10000)
+device.onclick = async () => {
+  Object.assign(pair, { open: true, since: Date.now(), said: '', help: false, came: null })
+  room.inert = true; ask(0); show(pair.e, true, 160); pairing(); $('#done').focus()
+  const s = await ways('/on')
+  if (s && s.why) { closePair(); tell('Not opened: ' + s.why, 9000) }
+}
+const ways = path => fetch('/phone' + path, { method: 'POST' }).then(r => r.status === 200 ? r.json() : null, () => null)
+function closePair() { pair.open = false; room.inert = false; mirrors = []; show(pair.e, false); room.focus() }
+// the code is there again
+function ask(ms = 160) {
+  pair.came = null; pair.since = Date.now()
+  $('#ask').inert = false; $('#joined').inert = true
+  go($('#ask'), { opacity: 1 }, ms); go($('#joined'), { opacity: 0 }, ms)
+}
+function joined(d) {
+  pair.came = d.id
+  $('#ask').inert = true; $('#joined').inert = false
+  go($('#ask'), { opacity: 0 }, 120); go($('#joined'), { opacity: 1 }, 60, FADE, 60, { opacity: 0 })
+  const drawn = $('#joined .drawn'), small = /phone|pad/i.test(d.name)
+  mirrors = []
+  drawn.className = 'drawn ' + (small ? 'a-phone' : 'a-computer'); at(drawn, small ? 198 : 134, small ? 158 : 210)
+  drawn.replaceChildren(...small ? drawPhone() : drawComputer())
+  meet(drawn, $('#joined .tick'), $('#who'))
+  $('[data-do=done]').focus({ focusVisible: true })
+}
+function pairing() {
+  const s = pair.state
+  if (!pair.open || !s || !s.on) return
+  if (pair.url !== s.url) { pair.url = s.url; $('#qr').src = '/phone.svg?' + Date.now() }
+  if ($('#at').textContent !== 'Copied') $('#at').textContent = s.at
+  $('#numbers').hidden = s.at === s.numbers; if ($('#numbers').textContent !== 'Copied') $('#numbers').textContent = 'or ' + s.numbers
+  const lockedOut = !s.code, none = !guests.some(d => d.here), waits = Date.now() - pair.since > 20000 && none && !s.typed && !lockedOut
+  if (waits && s.closed) pair.help = true // nobody can come in, so the digits are of no use
+  $('#type').hidden = pair.help; $('#blocked').hidden = !pair.help
+  $('#locked').hidden = !lockedOut; $('#and').hidden = $('#digits').hidden = lockedOut
+  document.querySelectorAll('#digits span').forEach((cell, i) => { cell.firstChild.textContent = s.code[i] || ''; cell.className = i < s.typed ? 'on' : '' })
+  const port = s.numbers.split(':')[1]
+  $('#wall').textContent = s.closed ? `This computer\u2019s firewall is closed for port ${port}. Open it:` : s.closed === false ? 'This computer\u2019s firewall is open for it.' : s.command ? `This computer\u2019s firewall may be closed for port ${port}. Open it:` : `Allow TCP port ${port} in this computer\u2019s firewall.`
+  $('#open').hidden = !s.command || s.closed === false; $('#open code').textContent = s.command; $('#open button').onclick = e => copy(e.currentTarget, s.command)
+  $('#wifi').replaceChildren(...s.wifi ? ['The phone must be in the Wi-Fi ', make('b', '', s.wifi), ', and not in a guest network.'] : ['The phone must be in the same network, and not in a guest network.'])
+  const [dot, text] = lockedOut ? ['am', 'Nobody new can type a code now'] : s.typed ? ['wait', 'Somebody types the code'] : pair.said === 'wrong' ? ['am', `A wrong code was typed. ${s.left === 1 ? '1 try' : s.left + ' tries'} left.`] : ['wait', pair.said || 'Waiting for a device']
+  $('#ask .stat .dot').className = 'dot ' + dot
+  if ($('#status').textContent !== text) $('#status').textContent = text
+  $('#why').hidden = !(waits || pair.help) || !!s.closed; $('#why').textContent = pair.help ? 'Show the digits' : 'The phone finds nothing?'
+  const d = guests.find(d => d.id === pair.came)
+  if (d && $('#who p')) $('#who p').textContent = `${d.name}${d.program ? ', ' + d.program : ''}. It shows the TVs now.`
+  if (!pair.came) devices()
+}
+function devices() {
+  const list = $('#devices')
+  if ($('input', list)) return // a name is being typed
+  const key = JSON.stringify(guests.map(d => [d.id, d.name, d.here, d.tv, d.here || clock(d.seen)]))
+  if (key === pair.key) return
+  pair.key = key
+  list.replaceChildren(...guests.map(d => {
+    const name = make('button', 'n', d.name), away = d.seen < 72000 ? clock(d.seen) : new Date(Date.now() - d.seen * 1000).toLocaleDateString([], { day: 'numeric', month: 'short' })
+    name.title = 'Change the name'; name.onclick = () => rename(d, name)
+    const remove = make('button', 'btn s', 'Remove'); remove.setAttribute('aria-label', 'Remove ' + d.name)
+    remove.onclick = () => { pair.said = `${d.name} was removed. The codes are new.`; ways('/remove/' + d.id) }
+    return make('div', 'dev', make('span', 'dot' + (d.here ? '' : ' off')), make('div', '', name, make('div', 'm', d.here ? 'Here now' + (d.tv ? `, looks at Tizen ${d.tv}` : '') : `Away since ${away}. Comes back by itself.`)), remove)
+  }))
+}
+function rename(d, e) {
+  const box = make('input', 'name'), end = keep => { if (box.done) return; box.done = true; const name = box.value.trim(); box.replaceWith(e); if (keep && name && name !== d.name) fetch('/phone/name/' + d.id, { method: 'POST', body: name }); pair.key = '' }
+  box.value = d.name; box.maxLength = 40; box.setAttribute('aria-label', 'Name of this device')
+  box.onkeydown = k => { if (k.key === 'Enter') end(true); if (k.key === 'Escape') { k.stopPropagation(); end(false) } }
+  box.onblur = () => end(true)
+  e.replaceWith(box); box.select(); box.focus()
+}
+const copy = (b, text) => navigator.clipboard.writeText(text).then(() => { const was = b.textContent; b.textContent = 'Copied'; setTimeout(() => { b.textContent = was }, 1200) })
+$('#new').onclick = () => { pair.said = ''; fetch('/phone/digits', { method: 'POST' }) }
+$('#why').onclick = () => { pair.help = !pair.help; if (!pair.help) pair.since = Date.now(); pairing() }
+$('#at').onclick = e => copy(e.target, 'http://' + pair.state.at); $('#numbers').onclick = e => copy(e.target, 'http://' + pair.state.numbers)
+$('#link').onclick = e => copy(e.target, pair.state.url)
+$('#end-share').onclick = () => ways('/off')
+$('#done').onclick = $('[data-do=done]').onclick = closePair
+$('[data-do=more]').onclick = () => ask()
+$('[data-do=name]').onclick = () => { const d = guests.find(d => d.id === pair.came); if (d) rename(d, $('#who p')) }
+$('[data-copy]').onclick = e => copy(e.target, e.target.dataset.copy)
+
 addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => e.preventDefault())
 document.addEventListener('visibilitychange', () => { feedKey = ''; wantFeed(); if (document.hidden) events.close(); else { answered = Date.now(); listen() } }) // a browser opens only six connections to one address, for all its tabs
-new ResizeObserver(layout).observe(room)
-listen(); room.focus()
+let resting = 0
+room.addEventListener('scroll', () => { clearTimeout(resting); resting = setTimeout(wantFeed, 120) }, { passive: true })
+function fit() {
+  measure()
+  $('#pair .stage').style.zoom = Math.max(.5, Math.min(1.5, K.W / 1280, K.H / 800))
+  if (known) { at(device, 0, 16); device.style.left = 'auto'; device.style.right = K.m + 'px'; render() }
+}
+addEventListener('resize', fit)
+fit(); listen(); room.focus()
 </script>
 </html>
