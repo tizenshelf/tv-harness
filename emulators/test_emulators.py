@@ -1080,6 +1080,15 @@ class Memory(unittest.TestCase):
     def test_a_tv_has_its_memory_also_when_the_emulator_does_not_answer(self):
         self.assertEqual(self.give_back(1600, [])[1][-1], "balloon 2048")
 
+    def test_a_tv_that_has_just_started_is_counted_with_what_it_will_take(self):
+        up = {"9": {"ready": True, "age": 5}, "8": {"ready": True, "age": 300}, "7": {"ready": False, "age": 3}}
+        for age, needs in ((5, 1800 + 3000 + 500), (61, 1800 + 3000)):
+            up["9"]["age"] = age
+            with mock.patch.multiple(tv, running=lambda: up, memory_of=lambda version: 1000, free_memory=lambda: 100, all_give_back=lambda need: None), \
+                    mock.patch.object(tv.computer, "check"), mock.patch.object(images, "free_disk", lambda: 50000), self.assertRaises(images.Problem) as said:
+                tv.check_computer(1)
+            self.assertEqual(said.exception.reason["needs"], needs)
+
     def test_the_tvs_are_asked_side_by_side_and_one_that_fails_stops_no_start(self):
         free, together = [1000], threading.Barrier(3)
 
