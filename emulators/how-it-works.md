@@ -20,10 +20,9 @@ For a person who wants to know what `tvs` does to Samsung's images and to the co
   computer only: the developer port (26101, 26111, and so on), which installs apps, and the one after it. The third, the
   emulator's control port (26103, 26113, and so on), stays open to the network. Do not run a TV in a network that
   you do not trust, or close these ports in the firewall.
-- Everything is in `~/.local/share/tv-harness/emulators`. `TVS_HOME` names another folder. The
-  emulator cannot read a path with a space, a comma or a sign such as `[` or `&`, or a very long one: such a folder gets a link in `/tmp`, by which
-  `tvs` names it. Delete a folder in
-  `images` to remove a version.
+- Everything is in `~/.local/share/tv-harness/emulators`. `TVS_HOME` names another folder. The programs
+  cannot read a path with a space, a comma or a sign such as `[` or `&`, or a very long one: such a folder gets a link
+  in `/tmp`, by which `tvs` names it. Delete a folder in `images` to remove a version.
 
 ## The service
 
@@ -39,6 +38,9 @@ Only a start or a stop that was under way must be done again.
   cookie. The file does not let anybody in.
 - Each TV has one queue: a command waits for the one before it, and `tvs` says for what. The keys of the drawn
   remote wait for nothing.
+- When you delete `service.sock`, the service makes it again. When you move the folder of the TVs, the service ends, and
+  the next command starts one in the new place.
+- A program in the network can hold at most 64 connections to the view, and one that says nothing is closed after 30 seconds.
 - When you use `tvs` from two folders with different code, the service with the other code is replaced as soon as it has
   nothing to do. `tvs list` names the other folder.
 
@@ -50,15 +52,22 @@ nothing yet. The memory and the disk of this TV go to `images/<version>/saved-*`
 has the devices, sets the clock, and lets the window manager start. `tvs` makes a new save when the disk, the settings
 or your processor change. The programs in a save were started for the graphics card or for the processor, so each of
 the two has a save of its own (`-gpu`, `-software`; about 3 GB each). With less than 4 GB of free disk only the one in
-use is kept. You can delete a `saved-*` folder at any time.
+use is kept. A save that does not load in time is tried once more at the next start, because the computer can have been
+busy; one that is damaged is made again. You can delete a `saved-*` folder at any time.
+
+The answer to "does the graphics card draw a correct picture?" is kept in `.card` until the computer or the driver
+changes. Delete the file to ask again.
 
 ## Memory
 
 A TV has 2 GB. Of your computer's memory, a TV that does nothing takes 0.8 to 1 GB up to Tizen 6.0 and about 1.5 GB on
 Tizen 9 and 10, and 1.7 GB there while a video plays. The emulator keeps each page that the TV ever touched, so a TV
-grows when an app uses memory. When your computer has less than a third of its memory free, each TV gives back what it
+grows when an app uses memory. In its first minute `tvs` counts a TV with 1.5 GB, which it soon has. When your computer has less than a third of its memory free, each TV gives back what it
 does not use, once a minute. With systemd, each TV also has a memory group of its own with a limit: when memory ends,
 a TV stops, and not your terminal.
+
+Versions that are downloaded or saved at the same time each reserve their disk space first: the one for which there is
+no room is refused at once.
 
 ## The files
 

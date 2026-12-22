@@ -12,6 +12,10 @@ and the known differences between an emulator and a TV.
 | "did not finish its start"                             | The service was ended while it started the TV. Start the TV again                              |
 | "stands still: the disk is full"                       | Free some space. The TV goes on by itself                                                      |
 | "another tvs is in the way"                            | A halted program of `tvs` holds the ports. Run the command that is below it                    |
+| "the service that owns the TVs hangs"                  | Run the command that is below it. The TVs go on                                                |
+| "tvs cannot write to"                                  | Make that folder yours, or set `TVS_HOME` to a folder that is                                  |
+| "screen does not answer"                               | The hidden display of that TV hangs. Stop and start the TV: the others go on                   |
+| "the disk of Tizen ... could not be prepared"          | Start it again. When it fails again, delete the folder that is named: it is downloaded again   |
 | "the quick start failed"                               | Nothing: the TV boots as a real one does. The next start tries it again, or makes a new save   |
 | "The graphics card is not used"                        | Run the command that is below it, then stop and start the TV. An update can cause this         |
 | "an app with this id from another author is installed" | Add `--replace`. This also removes the data of that app                                        |
