@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tvs: real Samsung TV systems on this computer, from Tizen 3.0 (2017) to Tizen 10 (2026)."""
-import argparse, concurrent.futures, difflib, json, os, re, shutil, signal, subprocess, sys, tempfile, time
+import argparse, concurrent.futures, difflib, json, os, re, shutil, subprocess, sys, tempfile, time
 
 import check, client, devtools, images, standin, tv
 from images import HERE, YEARS, Problem, in_words
@@ -53,7 +53,7 @@ def targets(given):
 
 
 STEPS = {"unpack": "unpacking", "disk": "preparing the disk, once", "save": "preparing the quick start, once",
-         "wait": "waiting for another TV to boot", "other": "waiting: another tvs starts it", "boot": "booting"}
+         "wait": "waiting for another TV to boot", "boot": "booting"}
 
 
 def doing(state, step=None, percent=None, mb=0, save_failed=None):
@@ -62,41 +62,47 @@ def doing(state, step=None, percent=None, mb=0, save_failed=None):
     return words + (" (the quick start failed: %s)" % images.words(save_failed).splitlines()[0] if save_failed else "")
 
 
-def side_by_side(names, work):
-    """Runs work(version, say) for each version at once and shows one line for each. Returns those that failed."""
-    begun, now, shown, drawn = time.time(), {v: "waiting" for v in names}, {}, 0
-    pool = concurrent.futures.ThreadPoolExecutor(len(names))
-    jobs = {v: pool.submit(work, v, lambda state, v=v, **step: now.__setitem__(v, doing(state, **step))) for v in names}
-    while True:
-        alive = any(not job.done() for job in jobs.values())
-        for v, job in jobs.items():
-            if job.done():
-                error = job.exception()
-                if error and not isinstance(error, (Problem, OSError, TimeoutError, subprocess.CalledProcessError)):
-                    raise error
-                now[v] = paint("31", "failed: ") + in_words(error) if error else paint("32", "ready")
+def follow(names, good="on"):
+    """Shows one line for each TV until its job is over. Returns those that do not have the state `good` then."""
+    begun, now, shown, drawn = time.monotonic(), {}, {}, 0
+    for told in client.events():
+        now.update((t["version"], t) for t in told["tvs"] if t["version"] in names)
+        alive = [v for v, t in now.items() if t["state"] in client.UNDER_WAY]
+        lines = {}
+        for v in names:
+            t = now[v]
+            lines[v] = (doing(t["state"], **t["step"] or {}) if v in alive else paint("32", "ready") if t["state"] == good
+                        else paint("31", "failed: ") + images.words(t["reason"] or {"code": "stopped"}))
         if COLOUR:
             sys.stdout.write("\033[%dF" % drawn if drawn and alive else "\033[%dF\033[J" % drawn if drawn else "")
-            for v, text in now.items():
+            for v, text in lines.items():
                 print("\033[K  Tizen %-4s %s" % (v, text if not alive else text.splitlines()[0]))
-            print("\033[K" + paint("2", "  %d s" % (time.time() - begun)), flush=True)
-            drawn = len(now) + 1
+            print("\033[K" + paint("2", "  %d s" % (time.monotonic() - begun)), flush=True)
+            drawn = len(lines) + 1
         else:
-            for v, text in now.items():
+            for v, text in lines.items():
                 step = re.sub(r"\d+ %", lambda m: "%d %%" % (int(m.group(0)[:-2]) // 10 * 10), text)
                 if shown.get(v) != step:
                     shown[v] = step
                     print("Tizen %-4s %s" % (v, text), flush=True)
         if not alive:
-            return [v for v, job in jobs.items() if job.exception()]
-        concurrent.futures.wait(jobs.values(), 0.2)  # at once when the last one is done
+            return [v for v in names if now[v]["state"] != good]
 
 
 def get(args):
-    images.accept_licence(args.accept_licence)
     wanted = versions(args.version or ["9"])
-    if side_by_side(wanted, images.prepare):
+    images.accept_licence(args.accept_licence)
+    up = running()
+    wanted = [v for v in wanted if v not in up]
+    for v in wanted:
+        client.post("get/" + v)
+    if wanted and follow(wanted, "off"):
         sys.exit(1)
+
+
+def running():
+    """The TVs with an emulator or a job, by version."""
+    return {t["version"]: t for t in client.get("list")["tvs"] if t["pid"] or t["state"] in (*client.UNDER_WAY, "stopping")}
 
 
 def say_lost_cards(up):
@@ -109,45 +115,56 @@ def say_lost_cards(up):
 
 
 def start(args):
-    up, wanted = tv.running(), versions(args.version or ["9"])
-    for v in wanted:
-        if v in up and up[v]["ready"]:
-            print("Tizen %s runs already" % v)
-    wanted = [v for v in wanted if v not in up or not up[v]["ready"]]
+    wanted = versions(args.version or ["9"])
+    known = {t["version"]: t for t in client.get("list")["tvs"]}
+    for v in [v for v in wanted if known[v]["state"] in ("on", "halted")]:
+        print("Tizen %s runs already" % v)
+        wanted.remove(v)
     if not wanted:
         return
-    tv.check_computer(sum(v not in up for v in wanted))
-    if not all(images.have(v) for v in wanted):
+    if not all(known[v]["downloaded"] for v in wanted):
         images.accept_licence(args.accept_licence)
-    graphics = os.environ.get("TVS_GRAPHICS", "auto")
+    how = "%s/%s" % (os.environ.get("TVS_GRAPHICS") or "auto", "live-tv" if args.live_tv else "")
+    ours = []
     try:
-        failed = side_by_side(wanted, lambda v, say: tv.start(v, say, graphics, args.live_tv))
+        for v in wanted:
+            if client.post("start/%s/%s" % (v, how))["began"]:
+                ours.append(v)
+        failed = follow(wanted)
     except KeyboardInterrupt:
-        tv.no_more.set()
-        with tv.ports():  # a TV that was on its way to the emulator is there now
-            pass
-        ended = [v for v, t in tv.running().items() if v in tv.launched and not t["ready"]]
+        up = running()
+        ended = [v for v in ours if v in up and up[v]["state"] != "on"]
         for v in ended:
-            tv.stop(v)
-        ready = [v for v in tv.launched if v in tv.running()]
+            client.post("stop/" + v)
+        ready = [v for v in ours if v in up and v not in ended]
         said = ["Ended the start of Tizen %s." % ", ".join(ended)] * bool(ended) + ["Tizen %s runs. Stop it: tvs stop %s" % (", ".join(ready), " ".join(ready))] * bool(ready)
         print("\n" + (" ".join(said) or "No TV was started."), file=sys.stderr)
         os._exit(130)
     if failed:
         sys.exit(1)
-    say_lost_cards({v: t for v, t in tv.running().items() if v in wanted})
+    say_lost_cards({v: t for v, t in running().items() if v in wanted})
     print("See and control them: tvs view")
 
 
 def stop(args):
-    up = tv.running()
-    if not up and args.version in ([], ["all"]):
+    named = [] if "all" in args.version else versions(args.version)
+    up = running()
+    if not up and not named:
         return print("No TV is running.")
     if not args.version and len(up) > 1:
         raise Problem("which TV? Running: %s\n       Add the version, or: all" % ", ".join(up))
-    for v in list(up) if args.version in ([], ["all"]) else versions(args.version):
-        tv.stop(v)
-        print("Tizen %s %s" % (v, "stopped" if v in up else "is not running"))
+    left = named or list(up)
+    for v in left:
+        client.post("stop/" + v)
+    for told in client.events():
+        for t in told["tvs"]:
+            if t["version"] in left and t["state"] != "stopping":
+                left.remove(t["version"])
+                if t["state"] == "failed":
+                    raise Problem(images.words(t["reason"]))
+                print("Tizen %s %s" % (t["version"], "stopped" if t["version"] in up else "is not running"), flush=True)
+        if not left:
+            return
 
 
 def status(args=None):
@@ -173,7 +190,7 @@ def status(args=None):
 
 
 def install(args):
-    app, results = tv.install(args.wgt, targets(args.version), args.replace, not args.no_open and not args.devtools)
+    app, results = client.call("install", os.path.abspath(args.wgt), list(targets(args.version)), args.replace, not args.no_open and not args.devtools)
     for v in [v for v in results if args.devtools and not results[v]]:
         tv.open_with_devtools(v, app)
     for v, problem in results.items():
@@ -472,8 +489,6 @@ def main():
         near = ["list"] if word in ("status", "ls", "ps") else difflib.get_close_matches(word, commands.choices, 1)
         raise Problem("there is no command %s\n       %s" % (word, "Did you mean: tvs %s" % near[0] if near else "The commands: tvs --help"))
     args = parser.parse_args()
-    for end in (signal.SIGTERM, signal.SIGHUP):  # a closed terminal, or a program that ends this one: as Ctrl-C
-        signal.signal(end, signal.default_int_handler)
     if not hasattr(args, "does"):
         status()
         print("\n" + EXAMPLES)

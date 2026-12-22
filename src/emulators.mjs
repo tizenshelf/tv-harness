@@ -56,7 +56,7 @@ export async function startOnTv(
       `Tizen ${version} is not on this computer. A person downloads it once and accepts Samsung's licence: emulators/tvs start ${version}`
     );
   }
-  if (tv.state === "off") {
+  if (["off", "failed", "ended"].includes(tv.state)) {
     ours.add(version);
     await run("start", version);
   } else if (!ours.has(version) && !shared) {

@@ -39,6 +39,9 @@ test("an app starts on a TV that runs, and a TV that is off starts first", async
   await startOnTv("a.wgt", "9", { ours }, off.run);
   assert.deepEqual(off.asked[1], ["start", "9"]);
   assert.deepEqual([...ours], ["9"]);
+  const ended = fake({ list: list("ended"), install: installed });
+  await startOnTv("a.wgt", "9", {}, ended.run);
+  assert.deepEqual(ended.asked[1], ["start", "9"]);
 });
 
 test("a TV that somebody else started is not used without a word", async () => {
