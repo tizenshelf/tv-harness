@@ -251,18 +251,21 @@ class Lock:
     """One process at a time, on this name. A process that was ended has no lock, whatever it left on the disk."""
 
     def __init__(self, name: str, folder: Optional[str] = None, longest: float = float("inf")) -> None:
-        self.longest = longest  # seconds to wait for the other process
+        self.longest = longest  # seconds that one other process may have it
         os.makedirs(folder or HOME, exist_ok=True)
         self.path = os.path.join(folder or HOME, "." + name + ".lock")
 
     def __enter__(self):
         self.file = open(self.path, "a+")
-        late = time.monotonic() + self.longest
+        late, last = time.monotonic() + self.longest, 0
         while True:
             try:
                 fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except OSError:
+                taken = os.fstat(self.file.fileno()).st_mtime_ns  # each owner writes to the file: the queue goes on
+                if taken != last:
+                    late, last = time.monotonic() + self.longest, taken
                 if time.monotonic() > late:
                     self.file.seek(0)
                     owner = self.file.read()

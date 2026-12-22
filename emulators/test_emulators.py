@@ -487,6 +487,16 @@ class Ports(unittest.TestCase):
             with images.Lock("x", here, 0.1):
                 pass
 
+    def test_a_queue_that_goes_on_is_waited_for_longer(self):
+        with tempfile.TemporaryDirectory() as here:
+            first = images.Lock("x", here)
+            first.__enter__()
+            turns = [threading.Timer(0.2 * n, os.utime, (first.path, (n, n))) for n in (1, 2, 3, 4)] + [threading.Timer(1, first.__exit__)]
+            for turn in turns:
+                turn.start()
+            with images.Lock("x", here, 0.5):
+                pass
+
     def test_ports_with_one_listener_are_left_out_as_the_emulator_does(self):
         for busy, first in (((), 0), ((26102,), 1), ((26101, 26113), 2)):
             with mock.patch.object(tv, "taken", lambda port: port in busy):
