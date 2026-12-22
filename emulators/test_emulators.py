@@ -441,6 +441,18 @@ class Ends(unittest.TestCase):
 
 
 class Clock(unittest.TestCase):
+    def test_the_clocks_are_set_after_each_sleep_of_this_computer(self):
+        nine, ten = fleet.Tv("9"), fleet.Tv("10")
+        nine.facts["state"], set_, slept = "on", [], [0.0]
+        clock = lambda _: time.monotonic() + slept[0]
+        with mock.patch.object(fleet, "tvs", {"9": nine, "10": ten}), mock.patch.object(fleet, "slept", 0.0), mock.patch.object(tv, "set_clock", set_.append), \
+                mock.patch.object(fleet.time, "clock_gettime", clock):
+            for seconds, times in ((0, 0), (3600, 1), (3600, 1), (3700, 2)):
+                slept[0] = seconds
+                fleet.wake()
+                time.sleep(0.05)
+                self.assertEqual(set_, ["9"] * times)
+
     def test_a_clock_that_jumps_ends_no_wait_and_lengthens_none(self):
         clock = iter(range(0, 10 ** 9, 10 ** 6))
         with tempfile.TemporaryDirectory() as here, mock.patch.object(time, "time", lambda: next(clock)), socket.socket(socket.AF_UNIX) as silent:

@@ -114,6 +114,7 @@ def main() -> None:
         elif time.monotonic() - used > IDLE_S:
             view.Here.off()  # nobody looks: the port is closed also for the next service
             end()
+        fleet.wake()
         time.sleep(0.5 if fleet.busy() else 2)
         fleet.look()
 
