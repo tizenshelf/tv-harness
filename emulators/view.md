@@ -17,7 +17,8 @@ For a person who uses `tvs view`: the keys, and how to open the view on your pho
 A TV that downloads or starts says so in its place. A TV that did not start, or that stopped by itself,
 says so, with **Start again** and **Close**.
 
-Only your computer can open the view, until you say otherwise.
+Only you can open the view, until you say otherwise: `tvs view` opens it once with a key in the address, and your
+browser keeps it. A page that says "Open it with: tvs view" does not have it. `tvs view off` closes the view, and not the TVs.
 
 ## On your phone or another computer
 

@@ -2,7 +2,7 @@
 """tvs: real Samsung TV systems on this computer, from Tizen 3.0 (2017) to Tizen 10 (2026)."""
 import argparse, concurrent.futures, difflib, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 
-import check, devtools, images, standin, tv
+import check, client, devtools, images, standin, tv
 from images import HERE, YEARS, Problem, in_words
 
 EXAMPLES = """start here:
@@ -151,21 +151,25 @@ def stop(args):
 
 
 def status(args=None):
-    up = tv.running()
+    told = client.get("list")
     if args is not None and args.json:
-        return print(json.dumps(tv.listing()))
-    for v, year in YEARS.items():
-        t = up.get(v)
-        age = "" if not t else "%d s" % t["age"] if t["age"] < 60 else "%d min" % (t["age"] // 60)
-        state = paint("33", tv.ended(v, t)) if tv.ended(v, t) else paint("2", "off" if images.have(v) else "not downloaded") if not t else paint("32", "running, " + age) if t["ready"] else paint("33", "starting, " + age)
-        if t and t["ready"] and tv.free_disk() < tv.LOW_DISK_MB and tv.halted(v) == "full":
-            state = paint("31", "stands still: the disk is full")
+        return print(json.dumps(told["tvs"]))
+    for t in told["tvs"]:
+        age = "%d s" % t["age"] if t["age"] < 60 else "%d min" % (t["age"] // 60)
+        state = {"off": paint("2", "off" if t["downloaded"] else "not downloaded"), "on": paint("32", "running, " + age), "stopping": paint("33", "stopping"),
+                 "halted": paint("31", "stands still: the disk is full")}.get(t["state"])
+        if t["reason"] and not state:
+            state = paint("33", images.words(t["reason"]).splitlines()[0])
         # who draws: the card, or why it does not, is said once below
-        print("  Tizen %-4s %s  %s%s" % (v, paint("2", str(year)), state, paint("2", "  " + t["graphics"].partition(":")[0]) if t else ""))
+        print("  Tizen %-4s %s  %s%s" % (t["version"], paint("2", str(t["year"])), state or paint("33", doing(t["state"], **t["step"] or {}) + ", " + age),
+                                         paint("2", "  " + t["graphics"].partition(":")[0]) if t["graphics"] else ""))
+    up = {t["version"]: t for t in told["tvs"] if t["graphics"]}
     cards = sorted({t["graphics"][5:] for t in up.values() if t["graphics"].startswith("gpu: ")})
     if cards:
         print(paint("2", "  gpu: " + ", ".join(cards)))
     say_lost_cards(up)
+    if told["from"] != HERE:
+        print(paint("2", "  the service runs the code of " + told["from"]))
 
 
 def install(args):
@@ -376,11 +380,42 @@ def log(args):
 
 
 def view(args):
-    os.execv(sys.executable, [sys.executable, os.path.join(HERE, "view.py"), str(args.port)] + (["--off"] if args.what else [] if args.no_browser else ["--open"]))
+    if args.what:
+        client.post("view/off")
+        return print("The view is closed. The TVs run on.")
+    said = client.post("view/on/%d" % args.port)
+    if said["why"]:
+        raise Problem(said["why"])
+    print("TV emulators: %s\nIt opens once with this address. Close it: tvs view off" % said["address"])
+    if not args.no_browser:
+        import webbrowser
+        webbrowser.open(said["address"])
+
+
+def firewall(port):
+    """How to open the port, for the firewall that this computer has."""
+    for program, command in (("firewall-cmd", "sudo firewall-cmd --add-port=%s/tcp"), ("ufw", "sudo ufw allow %s/tcp")):
+        if shutil.which(program, path=os.environ.get("PATH", "") + ":/usr/sbin:/sbin"):
+            return "Open the port in the firewall: " + command % port
+    return "Allow TCP port %s in this computer's firewall, and check that the Wi-Fi is not a guest network." % port
 
 
 def share(args):
-    os.execv(sys.executable, [sys.executable, os.path.join(HERE, "view.py"), str(args.port), "--phone-off" if args.what == "off" else "--phone"])
+    if args.what == "off":
+        client.post("phone/off")
+        return print("Closed. Only this computer can open the view now.")
+    state = client.post("phone/on/%d" % args.port)
+    if not state["url"]:
+        raise Problem("it did not open: " + (state["why"] or "no network"))
+    import qr
+    print("\n%s\n" % qr.terminal(state["url"]))
+    print("On a phone, scan this. On another computer, open  http://%s  and type the code  %s" % (state["at"], state["code"] or "(turn it off and on for a new one)"))
+    if state["at"] != state["numbers"]:
+        print("The name is not found there? Open  http://%s" % state["numbers"])
+    print("Or send this link to the other device:  " + state["url"])
+    print("\nWho has the code or the link can see and control the TVs, and install apps on them. Use it in a network that you trust.")
+    print("It is not found? " + firewall(state["at"].split(":")[1]))
+    print("Close it: tvs share off. It closes by itself when nobody used it for two hours.")
 
 
 def main():

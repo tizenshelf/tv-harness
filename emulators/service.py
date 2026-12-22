@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""The service that owns the TVs of one home: it starts, stops and watches them, and serves the view. tvs starts it
+(client.py). It ends by itself when nobody needs it, and can be killed at any time: the TVs go on, and the next one finds them."""
+import fcntl, json, os, socket, socketserver, sys, threading, time
+
+import client, fleet, images, view
+
+IDLE_S = 600
+
+
+class Socket(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads, request_queue_size = True, 64
+
+
+class Handler(view.Handler):
+    """The socket: all that the page can ask, and what only a program of this person may."""
+    MARK = client.mark()
+
+    def ours(self):
+        return True
+
+    here = ours
+
+    def parse_request(self):
+        """A client with other code gets its own service. `list` is for everybody: it waits for nothing."""
+        if not super().parse_request():
+            return False
+        if self.headers.get("Mark") in (self.MARK, None) or self.path == "/list":
+            return True
+        busy = fleet.busy()
+        self.answer(409, "application/json", json.dumps({"from": images.HERE, "busy": busy}).encode())
+        if not busy:
+            self.wfile.flush()
+            end()
+        return False
+
+    def do_POST(self):
+        what, *rest = self.path.split("/")[1:]
+        if what in ("view", "phone") and rest[:1] == ["on"] and len(rest) == 2 and rest[1].isdigit():
+            why = view.Here.on(int(rest[1])) or (view.Phone.on() if what == "phone" else None)
+            return self.answer(200, "application/json", json.dumps({**view.Phone.state(), "address": view.Here.address(), "why": why}).encode())
+        if what == "view" and rest == ["off"]:
+            view.Here.off()
+            return self.answer(204)
+        super().do_POST()
+
+
+def alone() -> bool:
+    """Is this the one service of the home? The lock stays with the process."""
+    global lock
+    os.makedirs(images.HOME, exist_ok=True)
+    lock = open(os.path.join(images.HOME, ".service.lock"), "w")
+    late = time.monotonic() + client.START_S
+    while time.monotonic() < late:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            with socket.socket(socket.AF_UNIX) as other:
+                if other.connect_ex(client.SOCKET) == 0:
+                    return False
+        time.sleep(0.02)  # it is on its way in, or out
+    return False
+
+
+def end() -> None:
+    os.remove(client.SOCKET)
+    os._exit(0)
+
+
+def main() -> None:
+    if not alone():
+        return
+    if os.path.lexists(client.SOCKET):
+        os.remove(client.SOCKET)
+    fleet.look()
+    view.resume()
+    before = os.umask(0o177)
+    server = Socket(client.SOCKET, Handler)
+    os.umask(before)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    used = time.monotonic()
+    while True:
+        if fleet.busy() or view.used() or any(one.facts["pid"] for one in fleet.tvs.values()):
+            used = time.monotonic()
+        elif time.monotonic() - used > IDLE_S:
+            view.Here.off()  # nobody looks: the port is closed also for the next service
+            end()
+        time.sleep(0.5 if fleet.busy() else 2)
+        fleet.look()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -611,6 +611,58 @@ class States(unittest.TestCase):
         self.assertEqual(known, set(images.WORDS) | {"other"})
 
 
+class Service(unittest.TestCase):
+    """The service as a program, in a home of its own and without a TV."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home, self.other = folder.name + "/home", folder.name + "/code"
+        self.addCleanup(self.kill)
+        shutil.copytree(HERE, self.other, ignore=shutil.ignore_patterns("__pycache__"))
+        with open(self.other + "/tv.py", "a") as file:  # another checkout: its starts take 2 seconds and fail
+            file.write("\ndef check_computer(count):\n    time.sleep(2)\n    raise Refused('no-ports')\n")
+
+    def ask(self, code, *words):
+        return subprocess.Popen([sys.executable, "-c", "import client, json, sys; print(json.dumps(client.%s(sys.argv[1])))" % words[0], words[1]], cwd=code, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, TVS_HOME=self.home))
+
+    def said(self, *words):
+        with self.ask(*words) as asked:
+            said, wrong = asked.communicate(timeout=20)
+        return json.loads(said), wrong
+
+    def kill(self):
+        pid = self.said(HERE, "get", "list")[0]["pid"]
+        os.kill(pid, 9)
+        self.assertTrue(tv.gone(pid, 5))
+
+    def test_many_clients_get_one_service_and_a_kill_gives_the_next_client_a_new_one(self):
+        for _ in range(2):
+            told = []
+            for one in [self.ask(HERE, "get", "list") for _ in range(4)]:
+                with one:
+                    said, wrong = one.communicate(timeout=20)
+                self.assertEqual(wrong, "")
+                told.append(json.loads(said))
+            self.assertEqual((len(told[0]["tvs"]), len({one["pid"] for one in told})), (10, 1))
+            self.kill()
+
+    def test_a_service_with_other_code_is_replaced_when_it_has_nothing_to_do(self):
+        self.said(self.other, "post", "start/9")
+        busy, _ = self.said(HERE, "get", "list")
+        self.assertEqual((busy["from"], busy["tvs"][8]["state"]), (self.other, "starting"), "a list waits for nothing")
+        _, wrong = self.said(HERE, "post", "view/off")
+        self.assertEqual(wrong, "waiting: the service runs the code of %s, and is busy with Tizen 9 (starting)\n" % self.other)
+        told, _ = self.said(HERE, "get", "list")
+        self.assertEqual((told["from"], told["tvs"][8]["reason"]), (HERE, {"code": "no-ports"}))
+        self.assertNotEqual(told["pid"], busy["pid"])
+
+    def test_the_socket_is_for_its_owner_only(self):
+        self.said(HERE, "get", "list")
+        self.assertEqual(os.stat(self.home + "/service.sock").st_mode & 0o777, 0o600)
+
+
 class Memory(unittest.TestCase):
     def give_back(self, free, sizes):
         sent, sizes = [], iter(sizes)
@@ -798,20 +850,21 @@ class View(unittest.TestCase):
     """The page's server, with a "network" on 127.0.0.2."""
 
     def setUp(self):
-        for name, value in (("PORT", 0), ("E", HERE)):
-            self.enterContext(mock.patch.object(view, name, value))
         nine = fleet.Tv("9")
         nine.facts.update(state="on", display=77)
         self.enterContext(mock.patch.object(fleet, "tvs", {"9": nine}))
         self.enterContext(mock.patch.object(view.Phone, "where", staticmethod(lambda: "127.0.0.2")))
         self.pressed, self.refused = [], ""
         self.enterContext(mock.patch.object(view.Hand, "do", classmethod(lambda cls, *line: self.pressed.append(line) or self.refused)))
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), view.Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.enterContext(mock.patch.object(tv, "TVS", folder.name))
+        self.enterContext(mock.patch.multiple(view.Here, cookie="ours", port=0))
+        self.assertIsNone(view.Here.on(0))
+        self.addCleanup(view.Here.off)
         self.addCleanup(view.Phone.off)
-        self.here = server.server_address
+        self.here = view.Here.server.server_address
+        self.cookie = "tvs%d=ours" % self.here[1]
 
     def test_a_key_that_did_not_arrive_is_answered_with_the_reason(self):
         self.assertEqual(self.ask(self.here, "/press/9/OK", "POST")[0], 204)
@@ -820,7 +873,7 @@ class View(unittest.TestCase):
 
     def test_a_file_that_came_in_part_is_not_installed(self):
         with mock.patch.object(fleet.Tv, "install", side_effect=AssertionError("it was installed")), socket.create_connection(self.here, 5) as link:
-            link.sendall(b"POST /install/9 HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Length: 1000\r\n\r\nPK" % self.here[1])
+            link.sendall(b"POST /install/9 HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nCookie: %s\r\nContent-Length: 1000\r\n\r\nPK" % (self.here[1], self.cookie.encode()))
             link.shutdown(socket.SHUT_WR)
             self.assertIn(b"only a part of the file came", link.makefile("rb").read())
 
@@ -846,7 +899,7 @@ class View(unittest.TestCase):
         start, screens = subprocess.Popen, ["first"]
         with mock.patch.object(view, "screen", lambda display: screens[-1]), mock.patch.object(view.subprocess, "Popen", lambda command, **more: start(film, **more)):
             link = http.client.HTTPConnection(*self.here, timeout=10)
-            link.request("GET", "/feed?77.480.8")
+            link.request("GET", "/feed?77.480.8", headers={"Cookie": self.cookie})
             answer = link.getresponse()
             self.assertEqual(answer.read(11), struct.pack(">II", 77, 3) + b"abc")
             screens.append("the TV started again")
@@ -855,6 +908,8 @@ class View(unittest.TestCase):
 
     def ask(self, at, path, method="GET", **headers):
         link = http.client.HTTPConnection(*at, timeout=5)
+        if at == self.here:
+            headers.setdefault("Cookie", self.cookie)
         link.request(method, path, headers={name.replace("_", "-"): value for name, value in headers.items()})
         answer = link.getresponse()
         body = answer.read()
@@ -897,7 +952,7 @@ class View(unittest.TestCase):
             while line := answer.readline():
                 if line.startswith(b"data: "):
                     yield json.loads(line[6:])
-        ours = events(self.here)
+        ours = events(self.here, Cookie=self.cookie)
         first = next(ours)
         self.assertEqual(([one["version"] for one in first["tvs"]], first["share"]["guests"], first["far"]), (["9"], [], False))
         cookie = self.guest(there, key)
@@ -907,16 +962,37 @@ class View(unittest.TestCase):
         view.Phone.remove(next(iter(view.Phone.guests.values()))["id"])
         self.assertEqual([told for told in theirs if told["tvs"]], [], "a device that was removed hears no more")
 
-    def test_the_view_ends_when_this_computer_asks_and_not_when_a_phone_asks(self):
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), view.Handler)
-        self.addCleanup(server.server_close)
-        serving = threading.Thread(target=server.serve_forever, daemon=True)
-        serving.start()
+    def test_the_page_of_this_computer_needs_its_key_which_opens_it_once(self):
+        address, key = re.fullmatch(r"http://([\d.:]+)(/\?k=[\w-]+)", view.Here.address()).groups()
+        self.assertEqual(address, "%s:%d" % self.here)
+        for path, method in (("/", "GET"), ("/list", "GET"), ("/events", "GET"), ("/phone", "GET"), ("/press/9/OK", "POST"), ("/install/9", "POST"), ("/phone/on", "POST")):
+            self.assertIn(self.ask(self.here, path, method, Cookie="tvs%d=wrong" % self.here[1])[0], (403, 404), path)
+        self.assertIn(b"Open it with: tvs view", self.ask(self.here, "/", Cookie="")[2])
+        status, headers, _ = self.ask(self.here, key, Cookie="")
+        self.assertEqual((status, headers["Location"], headers["Set-Cookie"].split(";")[0]), (303, "/", self.cookie))
+        self.assertEqual(self.ask(self.here, "/")[0], 200)
+        self.assertEqual(self.ask(self.here, key, Cookie="")[0], 403, "somebody saw the address")
+        self.assertEqual(self.ask(self.here, key)[0], 303, "the browser that has the cookie")
+
+    def test_a_service_that_was_killed_lets_the_next_one_go_on(self):
         there, key = self.phone()
-        self.assertEqual(self.ask(there, "/quit", "POST", Cookie=self.guest(there, key))[0], 404)
-        self.assertEqual(self.ask(server.server_address, "/quit", "POST")[0], 200)
-        serving.join(5)
-        self.assertFalse(serving.is_alive())
+        cookie = self.guest(there, key)
+        for page in (view.Here, view.Phone):  # what the end of the process does
+            page.server.shutdown()
+            page.server.server_close()
+            page.server = None
+        view.Phone.key, view.Phone.guests, view.Here.cookie = "", {}, ""
+        with open(tv.TVS + "/view.json") as file:
+            text = file.read()
+        self.assertNotIn(cookie.split("=")[1], text, "the cookie of a device can be read")
+        self.assertEqual(os.stat(tv.TVS + "/view.json").st_mode & 0o777, 0o600)
+        view.resume()
+        self.assertEqual(self.ask(self.here, "/")[0], 200)
+        for _ in range(100):
+            if view.Phone.server:
+                break
+            time.sleep(0.05)
+        self.assertEqual(self.ask(view.Phone.server.server_address, "/list", Cookie=cookie.replace(str(there[1]), str(view.Phone.server.server_address[1])))[0], 200)
 
     def test_another_computer_opens_it_by_this_computers_name(self):
         look_up = socket.getaddrinfo
@@ -977,7 +1053,8 @@ class View(unittest.TestCase):
 
     def test_nobody_comes_in_without_the_key(self):
         there, key = self.phone()
-        for cookie in ("", "tvs=", "tvs=wrong", "tvs=" + key, "x=" + self.guest(there, key)[4:]):
+        name = "tvs%d=" % there[1]
+        for cookie in ("", name, name + "wrong", name + key, "x=" + self.guest(there, key)[len(name):]):
             for method, path in (("GET", "/"), ("GET", "/list"), ("GET", "/events"), ("GET", "/feed?77.480.8"), ("GET", "/phone"), ("GET", "/phone.svg"),
                                  ("POST", "/press/9/OK"), ("POST", "/install/9"), ("POST", "/stop/9")):
                 self.assertIn(self.ask(there, path, method, Cookie=cookie)[0], (403, 404), (cookie, path))
@@ -1006,7 +1083,7 @@ class View(unittest.TestCase):
         with mock.patch.object(view, "screen", lambda display: "one"), mock.patch.object(view.Camera, "STILL", 0.2), \
                 mock.patch.object(view.subprocess, "Popen", lambda command, **more: rates.append(command[command.index("-framerate") + 1]) or start(film, **more)):
             link = http.client.HTTPConnection(*self.here, timeout=10)
-            link.request("GET", "/feed?77.480.25")
+            link.request("GET", "/feed?77.480.25", headers={"Cookie": self.cookie})
             answer = link.getresponse()
             self.assertEqual(answer.read(11), struct.pack(">II", 77, 3) + b"abc")
             for wanted in (["25", "8"], ["25", "8", "25"], ["25", "8", "25", "8"]):
