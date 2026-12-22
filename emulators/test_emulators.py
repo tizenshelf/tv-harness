@@ -2018,6 +2018,11 @@ class Commands(unittest.TestCase):
         self.assertEqual((wrong.returncode, "Did you mean: tvs start" in wrong.stderr), (1, True))
         self.assertEqual(run("help").returncode, 0)
 
+    def test_two_pictures_of_one_second_are_two_files(self):
+        command = importlib.machinery.SourceFileLoader("tvs", HERE + "/tvs").load_module()
+        with tempfile.TemporaryDirectory() as here, mock.patch.object(client, "ask", lambda *_: (200, io.BytesIO(b"png"))):
+            self.assertEqual([os.path.basename(command.picture("9", here, 960, "now")) for _ in range(3)], ["tizen-9-now.png", "tizen-9-now-2.png", "tizen-9-now-3.png"])
+
     def test_a_failed_program_and_a_missing_file_are_said_without_a_path(self):
         failed = subprocess.CalledProcessError(1, ["/usr/bin/cp", "--reflink=auto", "a", "b"])
         with mock.patch.object(images, "free_disk", lambda: 50000):
