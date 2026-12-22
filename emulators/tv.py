@@ -656,7 +656,7 @@ def press(version, names):
         data = b"".join(struct.pack(event, 0, 0, 1, code, value) + struct.pack(event, 0, 0, 0, 0, 0) for value in (1, 0))
         steps += ["sleep %g" % KEY_GAP_S] * bool(steps) + ["echo %s | base64 -d >&3" % base64.b64encode(data).decode()]
     device = "/dev/input/$(grep -A5 '\"wt61p807 rc device\"' /proc/bus/input/devices | grep -o 'event[0-9]*')"
-    said, code = shell(version, "exec 3>%s || exit 1\n%s" % (device, "\n".join(steps)), 20 + len(names))
+    said, code = shell(version, "exec 3>%s || exit 1\n%s" % (device, "\n".join(steps)), 20 + len(names) + sum(float(name[6:]) for name in names if name.startswith("sleep=")))
     if code:
         raise Problem("the keys did not reach Tizen %s: %s" % (version, said.strip()[-200:]))
 

@@ -1129,6 +1129,9 @@ class Remote(unittest.TestCase):
             tv.press("9", ["9", "OK"])
             with self.assertRaisesRegex(images.Problem, "no key Red"):
                 tv.press("9", ["Red"])
+            with mock.patch.object(tv, "shell", lambda version, command, seconds: sent.append(seconds) or shell(version, command)):
+                tv.press("9", ["sleep=30", "OK"])
+        self.assertGreater(sent[-2], 50, "a wait between keys takes its time too")
         writes = re.findall(r"echo (\S+) \| base64 -d >&3", sent[1])
         events = [struct.unpack("<iiHHi", base64.b64decode(w)[n:n + 16]) for w in writes for n in range(0, 64, 16)]
         self.assertEqual([e[2:] for e in events[:4]], [(1, 10, 1), (0, 0, 0), (1, 10, 0), (0, 0, 0)])  # the digit 9: code 10
