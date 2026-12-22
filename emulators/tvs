@@ -52,11 +52,21 @@ def targets(given):
     return {v: up[v] for v in names}
 
 
+STEPS = {"unpack": "unpacking", "disk": "preparing the disk, once", "save": "preparing the quick start, once",
+         "wait": "waiting for another TV to boot", "other": "waiting: another tvs starts it", "boot": "booting"}
+
+
+def doing(state, step=None, percent=None, mb=0, save_failed=None):
+    """A step of a start in words."""
+    words = "downloading %d %% of %d MB" % (percent, mb) if percent is not None else STEPS.get(step or "", state) if state != "starting" or step != "save" else state
+    return words + (" (the quick start failed: %s)" % images.words(save_failed).splitlines()[0] if save_failed else "")
+
+
 def side_by_side(names, work):
     """Runs work(version, say) for each version at once and shows one line for each. Returns those that failed."""
     begun, now, shown, drawn = time.time(), {v: "waiting" for v in names}, {}, 0
     pool = concurrent.futures.ThreadPoolExecutor(len(names))
-    jobs = {v: pool.submit(work, v, lambda text, v=v: now.__setitem__(v, text)) for v in names}
+    jobs = {v: pool.submit(work, v, lambda state, v=v, **step: now.__setitem__(v, doing(state, **step))) for v in names}
     while True:
         alive = any(not job.done() for job in jobs.values())
         for v, job in jobs.items():
@@ -85,7 +95,7 @@ def side_by_side(names, work):
 def get(args):
     images.accept_licence(args.accept_licence)
     wanted = versions(args.version or ["9"])
-    if side_by_side(wanted, lambda v, say: images.prepare(v, say)):
+    if side_by_side(wanted, images.prepare):
         sys.exit(1)
 
 

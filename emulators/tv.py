@@ -3,7 +3,7 @@ import base64, ctypes.util, fcntl, functools, glob, hashlib, http.server, os, re
 from typing import Any, Optional
 
 import devtools, images, rootsh, sign
-from images import HERE, HOME, LOW_DISK_MB, NoAnswer, Problem, Refused, free_disk, in_words
+from images import HERE, HOME, LOW_DISK_MB, NoAnswer, Problem, Refused, free_disk, in_words, reason
 
 TVS = os.path.join(HOME, "tvs")
 MOST = 10  # the emulator has ports for ten
@@ -171,20 +171,18 @@ def check_computer(count):
     missing += [n for n in ("SDL-1.2", "v4l2", "pixman-1", "Xtst") if not ctypes.util.find_library(n) and not extra_library(n)]
     if missing:
         manager = next((m for m in INSTALL if shutil.which(m)), None)
-        raise Problem("this computer does not have: %s\n       %s" % (", ".join(missing), "Install: " + INSTALL[manager] if manager else "Install them with your package manager"))
+        raise Problem("missing-programs", names=", ".join(missing), install=INSTALL[manager] if manager else "with your package manager")
     if not os.access("/dev/kvm", os.R_OK | os.W_OK):
-        raise Problem("/dev/kvm cannot be used\n       Turn on virtualisation in the firmware, and add yourself to the group kvm: sudo usermod -aG kvm $USER")
+        raise Problem("no-kvm")
     if free_disk() < count * LOW_DISK_MB:
-        raise Refused("the disk is nearly full: %d MB are free, and %s\n       Free some space, then start again"
-                      % (free_disk(), "a TV needs %d" % LOW_DISK_MB if count == 1 else "%d TVs need %d" % (count, count * LOW_DISK_MB)))
+        raise Refused("no-disk", free=free_disk(), needs=count * LOW_DISK_MB)
     need = count * MEMORY_MB + KEEP_MB
     if free_memory() < need:
         for version, tv in running().items():
             if tv["ready"]:
                 give_back(version)
     if free_memory() < need:
-        raise Problem("this start needs %d MB of free memory (%d for each TV, %d for your other programs), and %d MB are free\n"
-                      "       Stop a TV, or close other programs" % (need, MEMORY_MB, KEEP_MB, free_memory()))
+        raise Problem("no-memory", needs=need, each=MEMORY_MB, keep=KEEP_MB, free=free_memory())
 
 
 def free_memory():
@@ -240,7 +238,7 @@ def ports() -> images.Lock:
 def boot_turn(say):
     """A booting TV takes 3 to 5 cores, a booted one less than 1: a quarter of the cores boot at once."""
     turns = max(1, (os.cpu_count() or 4) // 4)
-    say("waiting for another TV to boot")
+    say("starting", step="wait")
     while True:
         for number in range(turns):
             file = open(os.path.join(HOME, ".boot%d.lock" % number), "w")
@@ -256,7 +254,7 @@ def start(version, say, graphics="auto", live_tv=False):
     """Returns when an app can be installed on the TV. A second start of the same TV waits for the first."""
     lock = start_lock(version)
     if lock.held():
-        say("waiting: another tvs starts it")
+        say("starting", step="other")
     with lock:
         tv = running().get(version)
         if tv and tv["ready"]:
@@ -288,20 +286,20 @@ def start_alone(version, say, graphics, live_tv):
     except (Problem, OSError, TimeoutError, subprocess.CalledProcessError) as error:
         not_stopped(version)
         shutil.rmtree(save, ignore_errors=True)
-        tell, reason = say, in_words(error).splitlines()[0]
-        say = lambda text: tell("%s (the quick start failed: %s)" % (text, reason))
+        tell, failed = say, reason(error)
+        say = lambda state, **facts: tell(state, save_failed=failed, **facts)
     if boot(version, files, say, graphics, live_tv):
         return
     # a driver can pass the test picture and still fail under a whole TV: one more start, without the card
     if not read(folder(version) + "/graphics").startswith("gpu") or graphics != "auto" or not boot(version, files, say, "failed", live_tv):
         why = re.findall(r"^emulator-x86_64: (.*)", read(folder(version) + "/logs/run.log"), re.M)
-        raise Problem("its emulator ended%s\n       Start it again. If it ends again, see when-it-fails.md" % (": " + re.sub(r"\S*/\S*", "...", why[-1]) if why else ""))
+        raise Problem("emulator-ended", said=re.sub(r"\S*/\S*", "...", why[-1])[:200] if why else "it said nothing")
 
 
 def not_stopped(version: str) -> None:
     """After a start that failed: a TV that somebody stopped meanwhile is not started again."""
     if os.path.exists(folder(version) + "/stopped"):
-        raise Refused("it was stopped while it started")
+        raise Refused("stopped")
 
 
 def saved(version, disk):
@@ -319,7 +317,7 @@ def keep(version, files, save, say, graphics):
     if free_disk() < 4 << 10:
         raise Problem("it needs 4 GB of free disk, and %d MB are free" % free_disk())
     with boot_turn(say):
-        say("preparing the quick start, once")
+        say("preparing", step="save")
         for old in glob.glob(os.path.join(os.path.dirname(save), "saved-*")):
             shutil.rmtree(old)
         os.makedirs(new)
@@ -412,7 +410,7 @@ def launch(version, files, graphics, held=False, save=None):
             raise Refused("the start was ended")
         slot = free_slot()
         if slot is None:
-            raise Refused("ten TVs run already, and the emulator has ports for ten\n       Stop one: tvs stop <version>")
+            raise Refused("no-ports")
         free_display(77 + slot)
         with open(here + "/logs/run.log", "w") as log:
             launched.add(version)
@@ -445,7 +443,7 @@ def free_display(number: int) -> None:
                 os.remove(path)  # display.sh takes a socket for a display that is ready
         return
     if "TVS_PROGRAM=" not in read("/proc/%s/environ" % owner):
-        raise Refused("another program uses the display :%d, which this TV needs\n       End that program (its process is %s), then start the TV again" % (number, owner))
+        raise Refused("display-taken", display=number, pid=owner)
     os.killpg(os.getpgid(int(owner)), signal.SIGKILL)
     gone(int(owner), 10)
     free_display(number)
@@ -463,7 +461,7 @@ def boot(version, files, say, graphics, live_tv, save=None):
     """One start, from a save or from nothing. False when the emulator ended by itself."""
     root = folder(version) + "/root.sock"
     with boot_turn(say):
-        say("starting" if save else "booting")
+        say("starting", step="save" if save else "boot")
         run = launch(version, files, graphics, save=save)
         try:
             if save:

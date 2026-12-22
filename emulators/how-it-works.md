@@ -53,6 +53,7 @@ a TV stops, and not your terminal.
 | `run.sh`, `display.sh`, `gpu-probe.py`                   | Run the emulator on a hidden display, and choose who draws     |
 | `devtools.py`                                            | Reaches the DevTools of an app through the TV's developer port |
 | `sign.py`                                                | Signs an app                                                   |
+| `fleet.py`                                               | The state of each TV, its reasons as codes, and the changes    |
 | `keys.py`, `view.py`, `view.html`, `enter.html`, `qr.py` | The remote and the live view                                   |
 | `standin.py`                                             | `tvs standin`: the REST port and the remote socket of a TV     |
 | `test_emulators.py`                                      | Tests that need no TV: `python3 emulators/test_emulators.py`   |

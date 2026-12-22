@@ -11,11 +11,17 @@ test("a phone says that the computer does not answer, comes back by itself, and 
   let silent = false;
   let feeds = 0;
   const pressed = [];
-  const tv = { version: "9", year: 2025, state: "on", display: 77, note: "", downloaded: true };
+  const tv = { version: "9", year: 2025, state: "on", display: 77, age: 9, downloaded: true };
   const server = http.createServer((request, answer) => {
     if (silent) return;
     if (request.url === "/") return answer.setHeader("Content-Type", "text/html").end(html);
-    if (request.url === "/list") return answer.end(JSON.stringify({ tvs: [tv], phone: null }));
+    if (request.url === "/events") {
+      const tell = (tvs) =>
+        silent || answer.write(`data: ${JSON.stringify({ tvs, far: true })}\n\n`);
+      answer.setHeader("Content-Type", "text/event-stream");
+      setInterval(tell, 1000, []).unref();
+      return tell([tv]);
+    }
     if (request.url.startsWith("/feed")) {
       feeds += 1;
       return answer.write(Buffer.alloc(8));
