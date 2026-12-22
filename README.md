@@ -1,19 +1,19 @@
-<h1 align="center">tv-harness</h1>
+<h1 align="center"><img src="https://raw.githubusercontent.com/tizenshelf/tizenshelf/main/site/assets/mark.svg" width="56" height="56" alt=""><br>tv-harness</h1>
 
-<p align="center">Build, test and measure apps for Samsung TVs on your computer, without a TV.</p>
+<p align="center">Build, test and measure apps for Samsung TVs on your computer.</p>
 
 <p align="center">
-<a href="docs/commands.md"><b>Commands</b></a> ·
+<a href="#start"><b>Start</b></a> ·
 <a href="emulators/README.md"><b>Emulators</b></a> ·
-<a href="docs/build-a-module.md"><b>Build a module</b></a>
+<a href="docs/commands.md"><b>Commands</b></a>
 </p>
+
+<p align="center"><img src="https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/emulators.jpg" alt="Seven Samsung TVs, Tizen 3.0 to 10, side by side in the browser. Each one shows the TizenShelf store."></p>
 
 <p align="center">
 <a href="https://github.com/tizenshelf/tv-harness/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tizenshelf/tv-harness/ci.yml?branch=main&label=CI" alt="CI"></a>
 <a href="LICENSE"><img src="https://img.shields.io/github/license/tizenshelf/tv-harness?label=licence" alt="Licence: MIT"></a>
 </p>
-
-<p align="center"><img src="https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/hero.jpg" alt="The TizenShelf store, a TV app, as the harness runs it: its Home screen at the TV's 1920x1080, with the focus on TizenTube. The picture is from the command shot."></p>
 
 ## Start
 
@@ -45,16 +45,15 @@ node bin/tv-harness.mjs perf "ArrowDown*10"   # how fast each press shows on scr
 
 ## Real Samsung TVs, without a TV
 
-`tvs` runs Samsung's own systems, Tizen 3.0 to 10, side by side. It downloads them, signs your app and
-installs it.
+`tvs` runs Samsung's own systems, Tizen 3.0 to 10, side by side, on Linux. It downloads them, signs
+your app and installs it.
 
 ```sh
+emulators/tvs setup      # once: looks at this computer, installs what is missing
 emulators/tvs start 9
 emulators/tvs view
 emulators/tvs install path/to/App.wgt 9
 ```
-
-![Seven Samsung TVs, Tizen 3.0 to 10, side by side in the browser. Each one shows the TizenShelf store.](https://raw.githubusercontent.com/tizenshelf/tv-harness/main/docs/assets/emulators.jpg)
 
 `emulators/tvs share` opens the same view on your phone or another computer. [The emulators](emulators/README.md).
 
