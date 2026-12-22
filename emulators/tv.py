@@ -120,7 +120,7 @@ def running() -> dict[str, dict[str, Any]]:
             version = os.path.basename(os.path.dirname(conf))
             path = folder(version)
             # (a home that was moved while the TV ran has its files, and the emulator still names the old place)
-            if conf != path + "/vm.conf" and (os.path.exists(conf) or read(path + "/ready").strip() != pid):
+            if os.path.realpath(conf) != os.path.realpath(path + "/vm.conf") and (os.path.exists(conf) or read(path + "/ready").strip() != pid):
                 continue
             with open("/proc/%s/environ" % pid, "rb") as file:
                 display = int(re.search(rb"(?:^|\0)DISPLAY=:(\d+)", file.read()).group(1))
