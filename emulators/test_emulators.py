@@ -1553,12 +1553,13 @@ class View(unittest.TestCase):
 
     def test_connections_that_say_nothing_end_and_leave_places_for_this_computer(self):
         clients = view.Handler.clients
-        with mock.patch.object(view.Handler, "timeout", 1):
+        with mock.patch.object(view.Handler, "timeout", view.Handler.timeout / 10):  # 3 seconds
             there, _ = self.phone()
-            silent = [socket.create_connection(there, 5) for _ in range(70)]
+            silent, began = [socket.create_connection(there, 5) for _ in range(70)], time.monotonic()
             for link in silent:
                 self.addCleanup(link.close)
             self.assertEqual(silent[-1].recv(1), b"", "one too many")
+            self.assertLess(time.monotonic() - began, 2, "it waited for the time limit")
             self.assertEqual(self.ask(self.here, "/list")[0], 200)
             for link in silent:
                 self.assertEqual(link.recv(1), b"")
