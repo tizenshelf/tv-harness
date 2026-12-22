@@ -51,6 +51,7 @@ class Tv:
         was = kept(version)
         self.version, self.number, self.watched = version, 0, None
         self.job: Optional[threading.Thread] = None  # what changes the state now
+        self.clock = 0.0  # how long this computer had slept when the TV's clock was last set
         self.used, self.began = time.time(), 0.0  # the last key, app or command, and when the start began (0: another service began it)
         self.facts: dict[str, Any] = dict({"state": "off", "reason": None, "step": None, "since": time.time()}, **was, app=None, picture=False, downloaded=False, **dict.fromkeys(SEEN))
 
@@ -150,6 +151,7 @@ class Tv:
             if instead:
                 instead.stop()
             starts.append(self.version)
+            self.clock = slept()
             self.begin("starting", self.starting, graphics, live_tv, instead.job if instead and instead is not self else None)
             return True
 
@@ -275,18 +277,19 @@ def look() -> None:
                     one.see(t, halted, downloaded)
 
 
-slept = 0.0  # how long this computer has slept since its start, when the clocks of the TVs were last set
+def slept() -> float:
+    """How long this computer has slept since its start."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
 
 
 def wake() -> None:
-    """A TV's clock stands still while this computer sleeps, and a website refuses an old clock."""
-    global slept
-    now = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
-    if now - slept > 1:
-        slept = now
-        for one in tvs.values():
-            if one.facts["state"] == "on":
-                threading.Thread(target=tv.set_clock, args=(one.version,), daemon=True).start()
+    """A TV's clock stands still while this computer sleeps, and a website refuses an old clock. A TV that starts or stands
+    still when the computer wakes gets its clock when it is on."""
+    now = slept()
+    for one in tvs.values():
+        if one.facts["state"] == "on" and now - one.clock > 1:
+            one.clock = now
+            threading.Thread(target=tv.set_clock, args=(one.version,), daemon=True).start()
 
 
 def busy() -> str:
