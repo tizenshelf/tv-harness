@@ -508,6 +508,7 @@ const WHY = {
   stopped: () => 'It was stopped while it started.',
   'not-finished': () => 'The program that started it was ended.',
   'by-itself': () => 'Its emulator ended. What was installed on it is gone.',
+  memory: () => 'The memory was full, and the system ended it. Close other programs, then start it again. What was installed on it is gone.',
   other: r => r.text.split('\n').map(line => line.trim().replace(/^./, c => c.toUpperCase()).replace(/[.:]?$/, '.')).join(' ')
 }
 const STEP = { unpack: 'Unpacking', disk: 'Preparing the disk, once', save: 'Preparing the quick start, once' }

@@ -46,6 +46,7 @@ WORDS = {
     "stopped": "it was stopped while it started",
     "not-finished": "did not finish its start",
     "by-itself": "stopped by itself",
+    "memory": "stopped by itself: the memory was full\n       Close other programs, then start it again",
 }
 
 
