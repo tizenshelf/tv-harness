@@ -448,6 +448,15 @@ class Starts(unittest.TestCase):
         self.assertEqual(ran, [])
         self.assertIn("file=%s/tv/save/disk.raw,format=raw,if=none,index=0,id=drive,snapshot=on\n" % here, tv.read(here + "/tv/vm.conf"))
 
+    def test_an_emulator_whose_monitor_says_nothing_does_not_run_on_without_an_owner(self):
+        here, ended = self.folder.name, []
+        os.mkdir(here + "/skin")
+        run = mock.Mock(poll=lambda: None, pid=1 << 22)
+        with mock.patch.multiple(tv, own_group=lambda: [], running=lambda: {"9": {}}, SHARED=here, taken=lambda port: True, free_slot=lambda: 0, free_display=lambda number: None, end_group=ended.append), \
+                mock.patch.object(tv.subprocess, "Popen", lambda *_, **__: run), mock.patch.object(tv, "monitor", side_effect=TimeoutError("timed out")), self.assertRaises(TimeoutError):
+            tv.launch("9", ("disk", "kernel", here + "/skin"), "auto", save=self.save)
+        self.assertEqual(ended, [run.pid])
+
     def test_a_tv_from_a_save_is_asked_once_and_only_when_it_runs(self):
         states, asked = iter(["VM status: paused (inmigrate)", "VM status: paused (inmigrate)", "VM status: running"]), []
         with mock.patch.object(tv, "monitor", lambda link, command: next(states)), mock.patch.object(tv.time, "sleep"), \
@@ -610,11 +619,11 @@ class Ports(unittest.TestCase):
 class Network(unittest.TestCase):
     def test_the_developer_ports_are_for_this_computer_only(self):
         sent = []
-        with mock.patch.object(tv, "monitor", lambda link, command: sent.append(command) or "host forwarding rule removed" * command.startswith("hostfwd_remove")):
+        with mock.patch.object(tv, "monitor", lambda link, command, seconds: sent.append(command) or "host forwarding rule removed" * command.startswith("hostfwd_remove")):
             tv.only_here("monitor.sock", 26110)
         self.assertEqual(sent, ["hostfwd_remove tcp::26111", "hostfwd_add tcp:127.0.0.1:26111-10.0.2.15:26101",
                                 "hostfwd_remove tcp::26112", "hostfwd_add tcp:127.0.0.1:26112-10.0.2.15:26102"])
-        with mock.patch.object(tv, "monitor", lambda link, command: "could not set up host forwarding rule"), self.assertRaises(images.Problem):
+        with mock.patch.object(tv, "monitor", lambda link, command, seconds: "could not set up host forwarding rule"), self.assertRaises(images.Problem):
             tv.only_here("monitor.sock", 26110)
 
 
