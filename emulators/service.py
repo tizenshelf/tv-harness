@@ -139,16 +139,21 @@ def main() -> None:
     server = Socket(client.SOCKET, Handler)
     os.umask(before)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    used = time.monotonic()
+    used, said = time.monotonic(), ""
     while True:
         if fleet.busy() or doing or view.used() or any(one.facts["pid"] for one in fleet.tvs.values()):
             used = time.monotonic()
         elif time.monotonic() - used > IDLE_S:
             view.Here.off()  # nobody looks: the port is closed also for the next service
             end()
-        fleet.wake()
         time.sleep(0.5 if fleet.busy() else 2)
-        fleet.look()
+        try:
+            fleet.wake()
+            fleet.look()
+        except Exception as error:  # no more files or threads for a while: what is under way goes on, and the next look finds the rest
+            if str(error) != said:
+                said = str(error)
+                print("could not look at the TVs:", said, file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":

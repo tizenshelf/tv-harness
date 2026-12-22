@@ -179,6 +179,27 @@ class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     phone = False  # True: for the other devices in the network
 
+    def __init__(self, *arguments: Any) -> None:
+        self.places = threading.Semaphore(64)  # the connections that the network can have at once. A page needs four
+        super().__init__(*arguments)
+
+    def process_request(self, request, client_address):
+        if self.phone and not self.places.acquire(blocking=False):
+            return self.shutdown_request(request)
+        try:
+            super().process_request(request, client_address)
+        except RuntimeError:  # no thread for it
+            if self.phone:
+                self.places.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            if self.phone:
+                self.places.release()
+
 
 class Here:
     """The page for this computer. Each user and program here can reach 127.0.0.1, so the page needs a key: "tvs view" puts
@@ -502,7 +523,7 @@ class Phone:
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
+    protocol_version, timeout = "HTTP/1.1", 30  # seconds that a client may say nothing before its connection ends
     server: Any
     clients, counting = 0, threading.Lock()  # the connections of all clients
 
