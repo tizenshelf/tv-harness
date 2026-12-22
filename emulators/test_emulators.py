@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests that need no TV: python3 emulators/test_emulators.py"""
-import base64, concurrent.futures, contextlib, ctypes, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, json, os, re, shutil, signal, socket, socketserver, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
+import base64, concurrent.futures, contextlib, ctypes, glob, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, json, os, re, shutil, signal, socket, socketserver, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -545,6 +545,17 @@ class Starts(unittest.TestCase):
     def test_a_home_that_was_moved_keeps_its_saves(self):
         self.assertEqual(os.path.basename(tv.saved("9", "/one/images/9/disk-1.raw")), os.path.basename(tv.saved("9", "/two/images/9/disk-1.raw")))
         self.assertNotEqual(tv.saved("9", "/one/images/9/disk-1.raw"), tv.saved("9", "/one/images/9/disk-2.raw"))
+
+    def test_a_save_that_is_stopped_leaves_nothing_on_the_disk(self):
+        here = self.folder.name
+
+        def launch(*_, **__):
+            for name in ("disk.raw", "swap.img"):
+                open(here + "/9/" + name, "w").close()
+        with mock.patch.multiple(tv, HOME=here, launch=launch, end=lambda run: None), mock.patch.object(tv, "wait_ready", side_effect=images.Refused("stopped")), \
+                mock.patch.object(images, "free_disk", lambda: 50000), self.assertRaises(images.Refused):
+            tv.keep("9", (), self.save, lambda *_, **__: None, "auto")
+        self.assertEqual((os.listdir(here + "/9"), glob.glob(here + "/saved*")), ([], []))
 
     def test_a_tv_that_cannot_be_saved_boots(self):
         def keep(*_):
