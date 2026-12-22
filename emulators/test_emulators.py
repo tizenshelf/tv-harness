@@ -532,6 +532,7 @@ class States(unittest.TestCase):
         self.up = {}
         self.enterContext(mock.patch.multiple(tv, TVS=folder.name, running=lambda: dict(self.up), check_computer=lambda *_: None))
         self.enterContext(mock.patch.object(images, "HOME", folder.name))
+        self.enterContext(mock.patch.object(fleet, "times", {}))
         self.enterContext(mock.patch.object(fleet, "tvs", {"9": fleet.Tv("9")}))
         os.mkdir(folder.name + "/9")
 
@@ -619,6 +620,49 @@ class States(unittest.TestCase):
             while fleet.starts:
                 seen, _ = fleet.news(seen, 0.1)
         self.assertEqual(sorted(needs), [(1, 0), (2, 700)])
+
+    def test_a_full_memory_names_the_tv_that_nobody_used_and_one_press_stops_it_for_the_other(self):
+        self.on()
+        fleet.look()
+        stopped, free = [], [False]
+
+        def check(count, taken):
+            if not free[0]:
+                raise images.Problem("no-memory", needs=4800, each=1800, keep=3000, free=1100)
+
+        def stop(version):
+            stopped.append(version)
+            self.up.clear()
+            free[0] = True
+        ten = fleet.Tv("10")
+        with mock.patch.multiple(tv, check_computer=check, start=lambda *_: None, stop=stop), mock.patch.dict(fleet.tvs, {"10": ten}):
+            def ends(state):
+                late = time.monotonic() + 5
+                while ten.facts["state"] != state and time.monotonic() < late:
+                    fleet.news(fleet.number, 0.1)
+                return ten.facts["reason"] or {}
+            ten.start()
+            self.assertNotIn("unused", ends("failed"), "somebody used it a moment ago")
+            fleet.tvs["9"].used -= 41 * 60
+            ten.start()
+            ends("starting")
+            why = ends("failed")
+            self.assertEqual((why["unused"], why["seconds"] // 60), ("9", 41))
+            ten.start(instead=fleet.tvs["9"])
+            while ten.job:
+                time.sleep(0.01)
+            self.assertEqual((stopped, fleet.starts), (["9"], []))
+
+    def test_the_usual_time_is_that_of_the_starts_that_somebody_watched(self):
+        nine = fleet.tvs["9"]
+        for watched, seconds in ((True, 12), (True, 15), (True, 40), (False, 300)):
+            nine.set(state="starting", picture=False)
+            nine.began -= seconds
+            nine.set(state="on")
+            nine.came(0 if watched else time.time() + 1)
+            self.assertTrue(nine.facts["picture"])
+        self.assertEqual(nine.shown()["usual"], 15)
+        self.assertEqual(fleet.kept("times", True)["starts"]["9"], [12.0, 15.0, 40.0])
 
     def test_a_client_gets_all_and_then_only_what_changed(self):
         seen, all_of_them = fleet.news(-1, 0)
@@ -1180,7 +1224,7 @@ class View(unittest.TestCase):
         name = "tvs%d=" % there[1]
         for cookie in ("", name, name + "wrong", name + key, "x=" + self.guest(there, key)[len(name):]):
             for method, path in (("GET", "/"), ("GET", "/list"), ("GET", "/events"), ("GET", "/feed?77.480.8"), ("GET", "/phone"), ("GET", "/phone.svg"),
-                                 ("POST", "/press/9/OK"), ("POST", "/install/9"), ("POST", "/stop/9")):
+                                 ("POST", "/press/9/OK"), ("POST", "/install/9"), ("POST", "/stop/9"), ("POST", "/instead/9/9"), ("POST", "/open/9"), ("GET", "/last/9")):
                 self.assertIn(self.ask(there, path, method, Cookie=cookie)[0], (403, 404), (cookie, path))
         self.assertEqual(self.ask(there, "/?k=wrong")[0], 403)
         self.assertEqual(self.pressed, [])
