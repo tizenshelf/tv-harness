@@ -50,6 +50,7 @@ class Camera:
     nothing moves. A key or a change brings the full rate, until the screen was still for STILL seconds. The full rate
     needs 0.15 s to come, so STILL is long: a person who uses the TV never waits for it."""
     all, lock, STILL = {}, threading.Lock(), 30
+    last: dict[str, bytes] = {}  # by version: the last picture that is not black. A TV that ended by itself is shown with it
 
     @classmethod
     def use(cls, display, width, rate):
@@ -84,7 +85,7 @@ class Camera:
 
     def __init__(self, display, width, rate):
         self.key, self.users, self.number, self.picture, self.display = (display, width, rate), 0, 0, b"", display
-        self.screen, self.next, self.lively, self.rate = screen(display), None, time.monotonic() + self.STILL, rate
+        self.screen, self.next, self.lively, self.rate, self.began = screen(display), None, time.monotonic() + self.STILL, rate, time.time()
         self.film("process", self.rate)
 
     def film(self, name, rate):
@@ -121,11 +122,12 @@ class Camera:
                     if moved and self.picture:
                         self.lively = time.monotonic() + self.STILL
                     self.pace()
+                if not dark(picture, self.key[1]):
+                    for one in fleet.tvs.values():
+                        if one.facts["display"] == self.display and (moved or not one.facts["picture"]):
+                            self.last[one.version] = picture
+                            one.came(self.began)
                 if moved:
-                    if not dark(picture, self.key[1]):
-                        for one in fleet.tvs.values():
-                            if one.facts["display"] == self.display and one.facts["state"] == "on":
-                                one.set(picture=True)
                     with fresh:
                         self.picture, self.number = picture, self.number + 1
                         fresh.notify_all()
@@ -514,6 +516,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.events()
         if what == "feed":
             return self.feed(query)
+        if what.startswith("last/") and what[5:] in Camera.last:
+            return self.answer(200, "image/jpeg", Camera.last[what[5:]])
         display = fleet.tvs[what[8:]].facts["display"] if what.startswith("picture/") and what[8:] in fleet.tvs else None
         width = re.fullmatch(r"width=(\d{2,4})", query)
         if display:
@@ -616,19 +620,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
         why = None  # "" is good, other words are why not
         if what == "press" and len(rest) == 2 and rest[1] in keys.REMOTE and display:
             Camera.stir(display)
+            one.used = time.time()
             why = Hand.do(display, "down " + rest[1])
         elif what == "release" and display:
             why = Hand.do(display, "up")
         elif what == "click" and len(rest) == 3 and rest[1].isdigit() and rest[2].isdigit() and display:
             Camera.stir(display)
+            one.used = time.time()
             why = Hand.do(display, "click %s %s" % (rest[1], rest[2])) or Hand.do(display, "up")
         elif what == "start":
             why = ""
             one.start()
+        elif what == "instead" and len(rest) == 2 and rest[1] in fleet.tvs:  # the first starts, and the second stops for it
+            why = ""
+            one.start(instead=fleet.tvs[rest[1]])
         elif what == "stop":
             why = ""
             one.stop()
         elif what == "install" and one.facts["state"] == "on" and size:
+            one.used = time.time()
             folder = tempfile.mkdtemp(dir=tv.WORK)
             app = os.path.join(folder, "That file")  # the page does not say its name
             try:

@@ -80,6 +80,9 @@ class Handler(view.Handler):
         self.wfile.flush()  # from here on the client knows that it was taken
         does, what = CALLS[name]
         doing.append(what)
+        used = [fleet.tvs[version] for version in (arguments[1] if name == "install" else arguments[:1]) if version in fleet.tvs]
+        for one in used:
+            one.used = float("inf")  # nobody stops it for its memory now
         said = {}
 
         def tell(waits):
@@ -93,6 +96,8 @@ class Handler(view.Handler):
             answer = {"error": images.in_words(error), "silent": isinstance(error, OSError)}
         finally:
             doing.remove(what)
+            for one in used:
+                one.used = time.time()
         self.wfile.write(json.dumps(answer).encode())
 
 
