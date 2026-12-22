@@ -621,7 +621,7 @@ function caption(t, s, parts, r) {
   } else if (one || !K.finger) { // a TV without a picture has at most the one press on it; to end it is here, for the pointer
     acts.classList.add('quiet')
     if (failed(t)) acts.append(button('btn ' + size, () => post('/stop/' + v), 'Close'))
-    else if (t.state !== 'stopping') acts.append(stop)
+    else if (!good && t.state !== 'stopping') acts.append(stop)
   }
   if (acts.firstChild) { inside.push(acts); acts.inert = silent; if (silent) acts.style.opacity = .28 }
   parts.cap.replaceChildren(...inside)
