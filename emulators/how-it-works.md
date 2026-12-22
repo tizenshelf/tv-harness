@@ -25,6 +25,18 @@ For a person who wants to know what `tvs` does to Samsung's images and to the co
   `tvs` names it. Delete a folder in
   `images` to remove a version.
 
+## The service
+
+The first `tvs` command starts one program for your TVs, the service. It alone starts, stops and watches the TVs, and
+serves the view. `tvs`, the view and a phone only ask it. It ends by itself after 10 minutes without a TV, a view or a
+phone. It can be killed at any time: the TVs go on, and the next command starts a new service, which finds them again.
+Only a start or a stop that was under way must be done again.
+
+- `tvs` talks to it over `service.sock` in the folder of the TVs, which only you can open. What it says on a fault is in `service.log`.
+- What cannot be seen in a TV that runs is in `tvs/<version>.json`: its state, since when, and why it ended.
+- When you use `tvs` from two folders with different code, the service with the other code is replaced as soon as it has
+  nothing to do. `tvs list` names the other folder.
+
 ## The quick start
 
 Once for each version, `tvs` boots the TV without Samsung's own devices (the screen, OpenGL, the
@@ -46,6 +58,7 @@ a TV stops, and not your terminal.
 | File                                                     | What it does                                                   |
 | -------------------------------------------------------- | -------------------------------------------------------------- |
 | `tvs`                                                    | The command                                                    |
+| `service.py`, `client.py`                                | The service that owns the TVs, and the way to it               |
 | `images.py`                                              | Downloads from Samsung, and prepares the disk of a version     |
 | `patch-image.sh`, `disk.py`, `guest-agent.sh`            | The changes to the copy of the disk                            |
 | `tv.py`, `rootsh.py`                                     | Start and stop a TV, run a command in it, install an app       |

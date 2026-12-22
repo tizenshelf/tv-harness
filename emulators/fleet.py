@@ -186,11 +186,12 @@ def look() -> None:
                 one.see(up.get(one.version), low or one.facts["state"] == "halted")
 
 
-def follow() -> None:
-    """What nobody tells: a TV that another program started, a full disk, a display that is there now."""
-    while True:
-        look()
-        time.sleep(0.5 if any(one.job for one in tvs.values()) else 2)
+def busy() -> str:
+    """What the service does now, in words, or "". It is not replaced meanwhile."""
+    for one in tvs.values():
+        if one.job or (one.facts["app"] or {}).get("code") == "installing":
+            return "Tizen %s (%s)" % (one.version, one.facts["state"] if one.job else "installing")
+    return ""
 
 
 def news(seen: int, seconds: float) -> tuple[int, list[dict[str, Any]]]:
