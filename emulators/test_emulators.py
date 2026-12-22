@@ -784,6 +784,17 @@ class Service(unittest.TestCase):
             one.send_signal(1)
         self.assertEqual(state()[0], "starting")
 
+    def test_a_look_that_fails_does_not_end_the_service(self):
+        with open(self.other + "/fleet.py", "a") as file:
+            file.write("\nreal, looks = look, []\ndef look():\n    looks.append(threading.current_thread() is threading.main_thread())\n"
+                       "    if sum(looks) > 1 and looks[-1]:\n        raise OSError(24, 'Too many open files')\n    real()\n")
+        pid = self.said(self.other, "get", "list")[0]["pid"]
+        log, late = self.home + "/service.log", time.monotonic() + 10
+        while "Too many open files" not in tv.read(log) and time.monotonic() < late:
+            time.sleep(0.05)
+        self.assertEqual(self.said(self.other, "get", "list")[0]["pid"], pid)
+        self.assertRegex(tv.read(log), "^could not look at the TVs: .*Too many open files\n$")
+
     def test_the_socket_is_for_its_owner_only(self):
         self.said(HERE, "get", "list")
         self.assertEqual(os.stat(self.home + "/service.sock").st_mode & 0o777, 0o600)
@@ -1229,6 +1240,23 @@ class View(unittest.TestCase):
         with self.assertRaises(OSError):
             self.ask(there, "/list", Cookie=cookie)
         self.assertNotEqual(self.phone()[1], key, "a new key each time")
+
+    def test_connections_that_say_nothing_end_and_leave_places_for_this_computer(self):
+        clients = view.Handler.clients
+        with mock.patch.object(view.Handler, "timeout", 1):
+            there, _ = self.phone()
+            silent = [socket.create_connection(there, 5) for _ in range(70)]
+            for link in silent:
+                self.addCleanup(link.close)
+            self.assertEqual(silent[-1].recv(1), b"", "one too many")
+            self.assertEqual(self.ask(self.here, "/list")[0], 200)
+            for link in silent:
+                self.assertEqual(link.recv(1), b"")
+            self.assertEqual(self.ask(there, "/")[0], 403)
+        late = time.monotonic() + 5
+        while view.Handler.clients > clients and time.monotonic() < late:
+            time.sleep(0.01)
+        self.assertEqual(view.Handler.clients, clients)
 
     def test_the_key_becomes_a_cookie_and_leaves_the_address(self):
         there, key = self.phone()
