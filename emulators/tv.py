@@ -166,8 +166,9 @@ def listing() -> list[dict[str, Any]]:
     return tvs
 
 
-def check_computer(count):
-    """Says what is missing before anything is downloaded."""
+def check_computer(count, taken=0):
+    """Says what is missing before anything is downloaded. count: this TV and those whose start is not over, which have
+    taken some of their memory already."""
     missing = [p for p in ("ffmpeg", "debugfs", "openssl", "mkswap", "Xvfb") if not shutil.which(p, path=os.environ["PATH"] + ":/usr/sbin:/sbin")]
     missing += [n for n in ("SDL-1.2", "v4l2", "pixman-1", "Xtst") if not ctypes.util.find_library(n) and not extra_library(n)]
     if missing:
@@ -177,13 +178,19 @@ def check_computer(count):
         raise Problem("no-kvm")
     if free_disk() < count * LOW_DISK_MB:
         raise Refused("no-disk", free=free_disk(), needs=count * LOW_DISK_MB)
-    need = count * MEMORY_MB + KEEP_MB
+    need = count * MEMORY_MB + KEEP_MB - taken
     if free_memory() < need:
         for version, tv in running().items():
             if tv["ready"]:
                 give_back(version)
     if free_memory() < need:
         raise Problem("no-memory", needs=need, each=MEMORY_MB, keep=KEEP_MB, free=free_memory())
+
+
+def memory_of(version: str) -> int:
+    """The MB that the emulator of a TV has now."""
+    tv = running().get(version)
+    return int((read("/proc/%d/statm" % tv["pid"]).split() or [0, 0])[1]) * os.sysconf("SC_PAGE_SIZE") >> 20 if tv else 0
 
 
 def free_memory():
