@@ -597,6 +597,7 @@ setInterval(() => {
   slow()
 }, 1000)
 function hear(news) {
+  if (news.gone) return door('off')
   answered = Date.now()
   far = news.far
   if (far) door(null); else lost(false)
@@ -695,17 +696,17 @@ function share(s) {
   if (now !== who) {
     $('#lan-who ul').replaceChildren(...s.guests.map(g => {
       const row = make('li'), remove = make('button', '', 'Remove')
-      remove.setAttribute('aria-label', `Remove ${g.kind}, ${g.what}`)
+      remove.setAttribute('aria-label', `Remove ${g.name}`)
       remove.onclick = () => phone('/remove/' + g.id)
-      row.append(make('b', '', g.kind), make('span'), remove)
+      row.append(make('b', '', g.name), make('span'), remove)
       return row
     }))
   }
   who = now
-  guests = s.guests.map(g => ({ ...g, came: Date.now() - g.since * 1000 }))
+  guests = s.guests.map(g => ({ ...g, came: Date.now() - g.seen * 1000 }))
   times()
 }
-const times = () => guests.forEach((g, i) => { $('#lan-who ul').children[i].children[1].textContent = `${g.what}, ${since((Date.now() - g.came) / 1000)}` })
+const times = () => guests.forEach((g, i) => { $('#lan-who ul').children[i].children[1].textContent = `${g.program}, ${g.here ? 'now' : since((Date.now() - g.came) / 1000)}` })
 const copied = (b, text) => navigator.clipboard.writeText(text).then(() => { const was = b.textContent; b.textContent = 'Copied'; setTimeout(() => { b.textContent = was }, 1200) })
 lan.ontoggle = e => { if (e.newState === 'open') phone('/on'); else room.focus() }
 $('#lan-at').onclick = e => copied(e.target, 'http://' + e.target.textContent)

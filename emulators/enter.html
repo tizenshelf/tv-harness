@@ -1,32 +1,96 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0d0c0b">
 <title>TV emulators</title>
 <style>
 @font-face{font-family:Overpass;src:url(/font) format("woff2");font-weight:400 900}
-body{margin:0;min-height:100dvh;display:grid;place-content:center;padding:24px;box-sizing:border-box;background:#0d0c0b;color:#f6f0ea;font:400 17px/1.4 Overpass,system-ui,sans-serif;color-scheme:dark}
-form{width:min(340px,calc(100vw - 48px))}
-h1{margin:0 0 8px;font-size:24px}
-p{margin:0 0 20px;color:#b9aea4}
-input,button{box-sizing:border-box;width:100%;border:0;border-radius:10px;font:inherit}
-input{padding:14px 16px;background:#26211e;color:inherit;font-size:30px;font-weight:700;letter-spacing:.12em;text-align:center;font-variant-numeric:tabular-nums}
-button{height:52px;margin-top:12px;background:#ff8a4c;color:#26110a;font-weight:700;cursor:pointer}
-button:hover{background:#ffa06d}
-:focus-visible{outline:2px solid #ff8a4c;outline-offset:2px}
-[role=alert]{margin:14px 0 0;color:#ffb4a6}
+*{box-sizing:border-box;margin:0}
+body{min-height:100dvh;display:flex;flex-direction:column;padding:64px 24px calc(46px + env(safe-area-inset-bottom));background:#0d0c0b;color:#f5f5f7;font:500 17px/1.4 Overpass,system-ui,sans-serif;font-variant-numeric:tabular-nums;color-scheme:dark;-webkit-font-smoothing:antialiased;transition:opacity .14s}
+h1{font-size:32px;line-height:1.12;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
+#text{margin-top:10px;color:#d6d5d8}
+#digits{position:relative;display:flex;gap:10px;width:max-content;margin:60px auto 0}
+#digits span{position:relative;width:46px;height:66px;font-size:48px;line-height:60px;font-weight:800;text-align:center;letter-spacing:-.02em}
+#digits span:nth-of-type(4){margin-left:14px}
+#digits u{position:absolute;left:4px;right:4px;bottom:0;height:3px;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden}
+#digits u i{position:absolute;inset:0;background:#f5f5f7;transform-origin:0 0;transform:scaleX(0);transition:transform .2s cubic-bezier(.16,1,.3,1)}
+#digits .on i{transform:none}
+/* the real field lies over the drawn digits: the keyboard, paste and a screen reader need one */
+input{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:10px;background:none;color:transparent;caret-color:transparent;font:16px Overpass;outline:0}
+input::selection{background:none}
+#digits:focus-within .next u{background:rgba(255,255,255,.55)}
+#said{display:flex;align-items:center;gap:10px;min-height:24px;margin-top:36px;font-size:16px;font-weight:600;color:#d6d5d8}
+#said::before{content:"";flex:none;width:8px;height:8px;border-radius:4px;background:#f7b955}
+#said:empty::before{display:none}
+button{display:none;width:100%;height:56px;margin-top:auto;border:0;border-radius:28px;background:#f5f5f7;color:#151413;font:700 16px Overpass,system-ui,sans-serif;cursor:pointer}
+button:focus-visible{outline:2px solid #f5f5f7;outline-offset:3px}
+.ends h1{margin-top:auto}
+.ends button{display:block}
+.ends #digits,.ends #said{display:none}
+@media (min-width:601px){
+  body{align-items:center;padding-top:max(24px,31.25dvh);text-align:center}
+  h1{font-size:44px;line-height:1.08}
+  #text{font-size:19px;max-width:36em}
+  #digits{margin-top:34px}
+  #digits span{width:58px;height:88px;font-size:76px;line-height:84px}
+  #digits span:nth-of-type(4){margin-left:18px}
+  .ends h1{margin-top:0}
+  button{width:auto;height:48px;padding:0 24px;margin-top:26px}
+}
+@media (prefers-reduced-motion:reduce){#digits u i{transition:none}}
 </style>
-<form method="post" action="/enter" enctype="text/plain">
-  <h1>TV emulators</h1>
-  <p>Type the code that the other computer shows. There, press <b>Share</b> in the view, or type <b>tvs share</b>.</p>
-  <input name="code" aria-label="Code, six digits" inputmode="numeric" autocomplete="one-time-code" pattern="\s*\d{3}\s?\d{3}\s*" maxlength="9" required autofocus>
-  <button>Connect</button>
-  <p role="alert">{why}</p>
-</form>
+<body data-state="{state}">
+<h1></h1>
+<p id="text"></p>
+<div id="digits"><span><b></b><u><i></i></u></span><span><b></b><u><i></i></u></span><span><b></b><u><i></i></u></span><span><b></b><u><i></i></u></span><span><b></b><u><i></i></u></span><span><b></b><u><i></i></u></span><input aria-label="Code, six digits" aria-describedby="said" inputmode="numeric" autocomplete="one-time-code" autofocus></div>
+<p id="said" role="alert"></p>
+<button></button>
 <script>
-// the sixth digit sends it
-const box = document.querySelector('input')
-box.oninput = () => { if (/^\d{6}$/.test(box.value.replace(/\s/g, ''))) box.form.requestSubmit() }
+'use strict'
+const $ = s => document.querySelector(s), box = $('input'), cells = document.querySelectorAll('#digits span')
+const me = /Android|iPhone/.test(navigator.userAgent) ? 'phone' : 'device', computer = '{computer}'
+const WORDS = {
+  enter: ['Type the code', `${computer} shows six digits.`],
+  old: ['That code has ended', `Scan the one on ${computer} now, or type its six digits.`],
+  locked: ['Too many wrong codes', `On ${computer}, press New digits. Or scan its QR code, which still works.`, 'Type the new digits'],
+  removed: [`This ${me} was removed`, `Somebody pressed Remove on ${computer}. To come back, scan its new code.`, 'Type the digits']
+}
+function show(state) {
+  const [title, text, button] = WORDS[state]
+  $('h1').textContent = title; $('#text').textContent = text; $('button').textContent = button || ''
+  document.body.className = button ? 'ends' : ''
+}
+$('button').onclick = () => { show('enter'); $('#said').textContent = ''; box.focus() }
+
+function draw(code) {
+  cells.forEach((cell, i) => { cell.firstChild.textContent = code[i] || ''; cell.className = i < code.length ? 'on' : i === code.length ? 'next' : '' })
+}
+// The computer shows how many digits stand here, and not which. One question at a time, and always the newest number
+let told = 0, telling = false
+async function tell() {
+  if (telling || told === box.value.length) return
+  telling = true; told = box.value.length
+  await fetch('/typed/' + told, { method: 'POST', signal: AbortSignal.timeout(3000) }).catch(() => {})
+  telling = false; tell()
+}
+let sending = false
+box.oninput = async () => {
+  const code = box.value = box.value.replace(/\D/g, '').slice(0, 6)
+  draw(code); tell()
+  if (code) $('#said').textContent = ''
+  if (code.length < 6 || sending) return
+  sending = true; box.readOnly = true
+  await new Promise(done => setTimeout(done, 250)) // the sixth line fills on both screens
+  try {
+    const answer = await fetch('/enter', { method: 'POST', body: code, redirect: 'manual', signal: AbortSignal.timeout(5000) })
+    if (answer.type === 'opaqueredirect') { document.body.style.opacity = 0; return setTimeout(() => location.replace('/#in'), 140) }
+    const { left } = await answer.json()
+    if (left > 0) $('#said').textContent = `That code is not right. ${left === 1 ? '1 try' : left + ' tries'} left.`
+    else show('locked')
+  } catch { $('#said').textContent = `No answer from ${computer}. Type it again.` }
+  sending = false; box.readOnly = false; box.value = ''; told = 0; draw('')
+}
+show('{state}'); draw('')
 </script>
 </html>

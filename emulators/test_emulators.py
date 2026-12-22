@@ -1031,6 +1031,7 @@ class View(unittest.TestCase):
         self.assertIsNone(view.Here.on(0))
         self.addCleanup(view.Here.off)
         self.addCleanup(view.Phone.off)
+        self.enterContext(mock.patch.multiple(view.Phone, guests={}, open={}, removed=set()))
         self.here = view.Here.server.server_address
         self.cookie = "tvs%d=ours" % self.here[1]
 
@@ -1124,11 +1125,12 @@ class View(unittest.TestCase):
         first = next(ours)
         self.assertEqual(([one["version"] for one in first["tvs"]], first["share"]["guests"], first["far"]), (["9"], [], False))
         cookie = self.guest(there, key)
-        self.assertEqual([guest["what"] for guest in next(told for told in ours if "share" in told)["share"]["guests"]], ["A browser"])
+        self.assertEqual([(guest["name"], guest["here"]) for guest in next(told for told in ours if "share" in told)["share"]["guests"]], [("A device", False)])
         theirs = events(there, Cookie=cookie)
-        self.assertEqual(sorted(next(theirs)), ["far", "tvs"])
+        self.assertEqual(sorted(next(theirs)), ["computer", "far", "tvs"])
+        self.assertTrue(next(told for told in ours if "share" in told)["share"]["guests"][0]["here"], "its page is open")
         view.Phone.remove(next(iter(view.Phone.guests.values()))["id"])
-        self.assertEqual([told for told in theirs if told["tvs"]], [], "a device that was removed hears no more")
+        self.assertEqual([told for told in theirs if told.get("tvs") or "gone" in told], [{"gone": "removed"}], "a device that was removed hears that, and no more")
 
     def test_the_page_of_this_computer_needs_its_key_which_opens_it_once(self):
         address, key = re.fullmatch(r"http://([\d.:]+)(/\?k=[\w-]+)", view.Here.address()).groups()
@@ -1186,7 +1188,7 @@ class View(unittest.TestCase):
     def test_the_key_becomes_a_cookie_and_leaves_the_address(self):
         there, key = self.phone()
         status, headers, _ = self.ask(there, "/?k=" + key)
-        self.assertEqual((status, headers["Location"]), (303, "/"))
+        self.assertEqual((status, headers["Location"]), (303, "/#in"))
         self.assertIn("HttpOnly", headers["Set-Cookie"])
         self.assertEqual(self.ask(there, "/", Cookie=headers["Set-Cookie"].split(";")[0])[0], 200)
 
@@ -1217,7 +1219,14 @@ class View(unittest.TestCase):
         for _ in range(view.Phone.WRONG):
             self.assertEqual(self.type_code(there, "x" if code == "000000" else "000000"), (403, ""))
         self.assertEqual(self.type_code(there, code), (403, ""), "the right code is dead too")
-        self.assertEqual(self.ask(there, "/?k=" + key)[0], 303, "the QR code still opens it")
+        self.assertIn(b'data-state="locked"', self.ask(there, "/")[2])
+        self.assertEqual(self.ask(there, "/typed/3", "POST")[0], 429)
+        cookie = self.guest(there, key)
+        self.assertEqual(self.ask(there, "/list", Cookie=cookie)[0], 200, "the QR code still opens it")
+        self.assertEqual(self.ask(self.here, "/phone/digits", "POST")[0], 204)
+        after = json.loads(self.ask(self.here, "/phone")[2])
+        self.assertEqual((after["left"], self.type_code(there, after["code"])[0]), (view.Phone.WRONG, 303))
+        self.assertEqual(self.ask(there, "/list", Cookie=cookie)[0], 200, "new digits throw nobody out")
 
     def test_nobody_comes_in_without_the_key(self):
         there, key = self.phone()
@@ -1232,18 +1241,76 @@ class View(unittest.TestCase):
     def test_a_phone_cannot_read_the_key_or_turn_the_view_on_or_off(self):
         there, key = self.phone()
         cookie = self.guest(there, key)
-        for method, path in (("GET", "/phone"), ("GET", "/phone.svg"), ("POST", "/phone/off"), ("POST", "/phone/on"), ("POST", "/phone/remove/x")):
+        for method, path in (("GET", "/phone"), ("GET", "/phone.svg"), ("POST", "/phone/off"), ("POST", "/phone/on"), ("POST", "/phone/remove/x"), ("POST", "/phone/digits"), ("POST", "/phone/name/x")):
             self.assertEqual(self.ask(there, path, method, Cookie=cookie)[0], 404, path)
 
     def test_one_device_is_removed_and_the_other_stays(self):
         there, key = self.phone()
         phone, computer = self.guest(there, key), self.guest(there, key)
         guests = json.loads(self.ask(self.here, "/phone")[2])["guests"]
-        self.assertEqual([guest["what"] for guest in guests], ["A browser", "A browser"])
+        self.assertEqual([guest["name"] for guest in guests], ["A device", "A device"])
         after = json.loads(self.ask(self.here, "/phone/remove/" + guests[0]["id"], "POST")[2])
         self.assertEqual((self.ask(there, "/list", Cookie=phone)[0], self.ask(there, "/list", Cookie=computer)[0]), (403, 200))
         self.assertEqual(self.ask(there, "/?k=" + key)[0], 403, "the link that it had is an old one")
         self.assertEqual(len(after["guests"]), 1)
+
+    def test_a_stranger_can_say_only_how_many_digits_stand_there(self):
+        there, _ = self.phone()
+        typed = lambda: json.loads(self.ask(self.here, "/phone")[2])["typed"]
+        self.assertEqual((self.ask(there, "/typed/4", "POST")[0], typed()), (204, 4))
+        for path in ("/typed/7", "/typed/-1", "/typed/12", "/typed/x", "/typed/", "/typed/1/2"):
+            self.assertEqual(self.ask(there, path, "POST")[0], 404, path)
+        self.assertEqual(self.ask(there, "/typed/5", "POST", Origin="http://evil.example")[0], 404)
+        self.assertEqual(self.ask(there, "/typed/5", "POST", Host="evil.example")[0], 404)
+        self.assertEqual(self.ask(self.here, "/typed/5", "POST")[0], 404)
+        self.assertEqual(typed(), 4)
+        answers = [self.ask(there, "/typed/%d" % (n % 7), "POST") for n in range(view.Phone.COUNTS + 5)]
+        self.assertEqual({(status, body) for status, _, body in answers}, {(204, b""), (429, b"")})
+        self.type_code(there, "x")
+        self.assertEqual(typed(), 0)
+
+    def test_a_device_comes_back_for_30_days_while_sharing_is_on(self):
+        there, key = self.phone()
+        cookie = self.guest(there, key)
+        self.ask(self.here, "/phone/off", "POST")
+        with open(tv.TVS + "/devices.json") as file:
+            self.assertNotIn(cookie.split("=")[1], file.read(), "the cookie of a device can be read")
+        self.assertEqual(os.stat(tv.TVS + "/devices.json").st_mode & 0o777, 0o600)
+        with mock.patch.object(fleet, "BOOT", "this computer has started again"):
+            view.Phone.guests = {}
+            view.resume()
+        view.Here.cookie = "ours"
+        self.assertFalse(view.Phone.key, "it is not on by itself")
+
+        def comes_back():
+            there, _ = self.phone()
+            self.addCleanup(view.Phone.off)
+            status, headers, _ = self.ask(there, "/", Cookie="tvs%d=%s" % (there[1], cookie.split("=")[1]))
+            self.ask(self.here, "/phone/off", "POST")
+            return status, "Max-Age=2592000" in (headers["Set-Cookie"] or "")
+        self.assertEqual(comes_back(), (200, True))
+        for guest in view.Phone.guests.values():
+            guest["seen"] -= view.Phone.KEEP + 1
+        self.assertEqual(comes_back(), (403, False))
+
+    def test_a_device_has_a_name_and_says_which_tv_it_has_open(self):
+        there, key = self.phone()
+        cookie = self.guest(there, key)
+        device = lambda: json.loads(self.ask(self.here, "/phone")[2])["guests"][0]
+        for path, status in (("/open/9", 204), ("/open/10", 404), ("/open/../9", 404)):
+            self.assertEqual(self.ask(there, path, "POST", Cookie=cookie)[0], status, path)
+        self.assertEqual(device()["tv"], "9")
+        self.ask(there, "/open/none", "POST", Cookie=cookie)
+        view.Phone.call(device()["id"], " <b>Kitchen</b>\n" + "x" * 99)
+        self.assertEqual((device()["tv"], device()["name"]), ("", ("<b>Kitchen</b>" + "x" * 99)[:40]))
+        view.Phone.call(device()["id"], " \n")
+        self.assertEqual(device()["name"][:3], "<b>")
+
+    def test_the_firewall_and_the_wifi_are_named(self):
+        said = {"ip": "3: wlan0    inet 192.0.2.18/24 brd x", "--get-zone-of-interface=wlan0": "home", "--get-default-zone": "public", "--query-port=8790/tcp": "no", "nmcli": "no:Other\nyes:Home\\:5G"}
+        with mock.patch.object(view, "run", lambda *words: next((said[word] for word in (words[0], words[-1]) if word in said), "")), mock.patch.object(view.shutil, "which", lambda name, **_: name):
+            self.assertEqual(view.firewall("192.0.2.18", 8790), {"closed": True, "command": "sudo firewall-cmd --zone=home --add-port=8790/tcp"})
+            self.assertEqual(view.wifi(), "Home:5G")
 
     def test_a_screen_that_nobody_uses_is_read_slowly_until_a_key_comes(self):
         film = ["bash", "-c", "while printf 'content-length: 3\r\n\r\nabc'; do sleep 0.05; done"]
