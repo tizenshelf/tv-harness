@@ -14,6 +14,8 @@
 #    no AV1 decoder, and a website that asks first, as YouTube does, got a yes and sent a film that stayed black;
 #  - Tizen 10 plays a WebM file again: it has two programs that read WebM, and took the one that ends the file at
 #    once. What a real TV with Tizen 10 does is not known;
+#  - no smooth edges (multisampling) in the TV's own screens when the kernel was started with "tvs_plain" (run.sh): a
+#    display without a card cannot do them, and Home of Tizen 9 ended at its start and left its loading sign for ever;
 #  - with EMU_DNS=1, a name server that answers.
 # The image itself is not changed. images.py calls it, with CERTIFICATES set.
 set -euo pipefail
@@ -74,6 +76,13 @@ EOF
     debugfs -R "cat $GL" "$R" 2>/dev/null | sed 's#if \[ -e /dev/yagl \]#if [ -e /dev/yagl ] || grep -q tvs_hold /proc/cmdline#' > "$W/gl.sh"
     grep -q tvs_hold "$W/gl.sh" || { echo "the choice of OpenGL has a new form" >&2; exit 1; }
     echo "rm $GL"; echo "write $W/gl.sh $GL"; echo "sif $GL mode 0100770"; echo "sif $GL uid 0"; echo "sif $GL gid 0"; echo "ea_set $GL security.SMACK64 _"
+  fi
+  EDGES=/etc/profile.d/dali.sh
+  if debugfs -R "cat $EDGES" "$R" 2>/dev/null > "$W/edges.sh" && grep -q '^export DALI_MULTI_SAMPLING_LEVEL=' "$W/edges.sh"; then
+    # 0 is not enough: it still asks for a display that can
+    sed -i '/^export DALI_MULTI_SAMPLING_LEVEL=/a if grep -q tvs_plain /proc/cmdline; then unset DALI_MULTI_SAMPLING_LEVEL; fi' "$W/edges.sh"
+    chmod "$(debugfs -R "stat $EDGES" "$R" 2>/dev/null | grep -oE 'Mode: +[0-9]+' | grep -oE '[0-9]+$')" "$W/edges.sh"
+    echo "rm $EDGES"; echo "write $W/edges.sh $EDGES"; echo "sif $EDGES uid 0"; echo "sif $EDGES gid 0"; echo "ea_set $EDGES security.SMACK64 _"
   fi
   for T in /prd/etc/config/resource_information.xml /etc/config/resource_information.xml; do
     S=$(debugfs -R "stat $T" "$R" 2>/dev/null); grep -q Inode <<<"$S" || continue

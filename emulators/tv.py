@@ -240,20 +240,26 @@ def start(version, say, graphics="auto", live_tv=False):
     """Returns when an app can be installed on the TV. say() is told each step, and raises Refused when somebody stops the TV.
 
     Once per version, the TV is booted without Samsung's devices, held before its window manager, and saved to disk.
-    A start loads that save into a whole TV. When that does not work, the TV boots as a real one does."""
+    A start loads that save into a whole TV. When that does not work, the TV boots as a real one does.
+    The card and the processor have a save each. Who draws is known when the display is up (run.sh): a start that finds no
+    save for it ends, and the save is made."""
     stop(version)  # what a start left that did not finish
     files = images.prepare(version, say)
     save = saved(version, files[0])
     try:
-        if not os.path.exists(save):
+        if not glob.glob(save + "-*"):
             keep(version, files, save, say, graphics)
         if boot(version, files, say, graphics, live_tv, save):
             return
-        shutil.rmtree(save)
+        if not os.path.exists(save + "-" + drawn_by(version)):
+            keep(version, files, save, say, graphics)
+            if boot(version, files, say, graphics, live_tv, save):
+                return
+        shutil.rmtree(save + "-" + drawn_by(version), ignore_errors=True)
     except Refused:
         raise
     except (Problem, OSError, TimeoutError, subprocess.CalledProcessError) as error:
-        shutil.rmtree(save, ignore_errors=True)
+        shutil.rmtree(save + "-" + drawn_by(version), ignore_errors=True)
         tell, failed = say, reason(error)
         say = lambda state, **facts: tell(state, save_failed=failed, **facts)
     if boot(version, files, say, graphics, live_tv):
@@ -264,8 +270,13 @@ def start(version, say, graphics="auto", live_tv=False):
         raise Problem("emulator-ended", said=re.sub(r"\S*/\S*", "...", why[-1])[:200] if why else "it said nothing")
 
 
+def drawn_by(version: str) -> str:
+    """Who draws the TV that was started last: gpu or software."""
+    return read(folder(version) + "/graphics").partition(":")[0]
+
+
 def saved(version, disk):
-    """Where the save of a version is. The name changes with all that a save depends on: the disk, the machine, the processor."""
+    """Where the saves of a version are, without "-gpu" or "-software". The name changes with all that a save depends on: the disk, the machine, the processor."""
     # the name of the disk holds the mark of its contents; its folder is not in it, so a home that was moved keeps its saves
     mark = hashlib.sha1((os.path.basename(disk) + CONFIG + QUIET + read(os.path.join(HERE, "run.sh"))).encode())
     mark.update("".join(sorted(set(re.findall(r"^(?:model name|flags)\s*:.*$", read("/proc/cpuinfo"), re.M)))).encode())
@@ -276,12 +287,13 @@ def saved(version, disk):
 def keep(version, files, save, say, graphics):
     """Boots a TV up to its window manager and saves it: the memory, the disk and the swap disk."""
     here, new = folder(version), save + ".new"
-    if free_disk() < 4 << 10:
-        raise Problem("it needs 4 GB of free disk, and %d MB are free" % free_disk())
     with boot_turn(say):
         say("preparing", step="save")
         for old in glob.glob(os.path.join(os.path.dirname(save), "saved-*")):
-            shutil.rmtree(old)
+            if not old.startswith(save + "-") or free_disk() < 4 << 10:
+                shutil.rmtree(old)
+        if free_disk() < 4 << 10:
+            raise Problem("it needs 4 GB of free disk, and %d MB are free" % free_disk())
         os.makedirs(new)
         run = launch(version, files, graphics, held=True)
         try:
@@ -295,7 +307,7 @@ def keep(version, files, save, say, graphics):
                 raise Problem("the TV could not be saved")
             for name in ("disk.raw", "swap.img"):
                 os.replace(os.path.join(here, name), os.path.join(new, name))
-            os.replace(new, save)
+            os.replace(new, save + "-" + drawn_by(version))
         finally:
             end(run)
 
@@ -354,7 +366,7 @@ def launch(version, files, graphics, held=False, save=None):
     # that becomes the save has a disk of its own (a copy that shares its data where the file system can: btrfs, xfs).
     swap = here + "/swap.img"
     if save:
-        disk, swap = save + "/disk.raw", save + "/swap.img"
+        disk, swap = here + "/save/disk.raw", here + "/save/swap.img"  # run.sh links the save for who draws
     elif held:
         subprocess.run(["cp", "--reflink=auto", "--sparse=always", disk, here + "/disk.raw"], check=True)
         disk = here + "/disk.raw"
@@ -366,7 +378,7 @@ def launch(version, files, graphics, held=False, save=None):
     with open(here + "/vm.conf", "w") as file:
         file.write(CONFIG.format(skin=here + "/skin", tvs=TVS, version=version, memory=TV_MB, folder=here, disk=disk, swap=swap, kept="" if held else ",snapshot=on", program=images.PROGRAM, kernel=kernel, devices="" if held else DEVICES))
         if save:
-            file.write("-incoming exec:cat<%s/state\n" % save)
+            file.write("-incoming exec:cat<%s/save/state\n" % here)
     with ports():  # the emulator takes the first free port by itself, so one starts at a time
         slot = free_slot()
         if slot is None:
@@ -379,7 +391,7 @@ def launch(version, files, graphics, held=False, save=None):
                 with open(here + "/group", "w") as file:
                     file.write(group[-1])
             run = subprocess.Popen(group + [os.path.join(HERE, "run.sh"), here, str(slot)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
-                                   env=dict(os.environ, TVS_HOME=HOME, TVS_PROGRAM=images.PROGRAM, TVS_GRAPHICS=graphics, TVS_HOLD="tvs_hold" if held else ""))
+                                   env=dict(os.environ, TVS_HOME=HOME, TVS_PROGRAM=images.PROGRAM, TVS_GRAPHICS=graphics, TVS_HOLD="tvs_hold" if held else "", TVS_SAVE=save or ""))
             threading.Thread(target=run.wait, daemon=True).start()  # a program that ended stays in the list of processes until then
         late = time.monotonic() + 60
         while run.poll() is None and not (version in running() and taken(26101 + 10 * slot)):

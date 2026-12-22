@@ -45,7 +45,9 @@ Once for each version, `tvs` boots the TV without Samsung's own devices (the scr
 remote) and stops it before its window manager starts. QEMU cannot save what these devices hold, and here they hold
 nothing yet. The memory and the disk of this TV go to `images/<version>/saved-*`. Each start loads them into a TV that
 has the devices, sets the clock, and lets the window manager start. `tvs` makes a new save when the disk, the settings
-or your processor change. You can delete a `saved-*` folder at any time.
+or your processor change. The programs in a save were started for the graphics card or for the processor, so each of
+the two has a save of its own (`-gpu`, `-software`; about 3 GB each). With less than 4 GB of free disk only the one in
+use is kept. You can delete a `saved-*` folder at any time.
 
 ## Memory
 
