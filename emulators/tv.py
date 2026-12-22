@@ -770,18 +770,17 @@ class Served:
     """A file that the TVs can fetch while the block runs. Only this computer sees it, at an address nobody can guess."""
 
     def __init__(self, path):
-        with open(path, "rb") as file:
-            data = file.read()
-        name = "/" + secrets.token_hex(16)
+        name, size = "/" + secrets.token_hex(16), os.path.getsize(path)
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 found = self.path == name
                 self.send_response(200 if found else 404)
-                self.send_header("Content-Length", str(len(data) if found else 0))
+                self.send_header("Content-Length", str(size if found else 0))
                 self.end_headers()
                 if found:
-                    self.wfile.write(data)
+                    with open(path, "rb") as file:
+                        shutil.copyfileobj(file, self.wfile, 1 << 20)
 
             def log_message(self, *_):
                 pass
