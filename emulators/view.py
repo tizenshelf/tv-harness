@@ -743,9 +743,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         def shut():  # the sharing or the view was turned off, or this device was removed
             return self.guest not in Phone.guests or not Phone.key if self.remote() else self.server is not Here.server
-        cameras = [Camera.use(*one) for one in wanted]
-        sent = [0] * len(cameras)
+        cameras: list[Camera] = []
+        sent = [0] * len(wanted)
         try:
+            for one in wanted:
+                cameras.append(Camera.use(*one))  # one that cannot start ends those before it too
             while all(c.works() for c in cameras) and not shut():
                 self.here()
                 with fresh:
