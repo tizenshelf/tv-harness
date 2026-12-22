@@ -443,7 +443,7 @@ class Starts(unittest.TestCase):
         self.assertEqual((made, self.boots), (["gpu", "software"], ["save"] * 6), "the card and the processor have a save each")
 
     def test_a_save_that_does_not_load_is_removed_and_the_tv_boots(self):
-        for error in (None, BlockingIOError(), TimeoutError("no answer"), images.Problem("no window manager")):
+        for error in (None, BlockingIOError(), images.Problem("no window manager")):
             with self.subTest(error=error):
                 self.boots = []
                 os.mkdir(self.save + "-gpu")
@@ -456,6 +456,20 @@ class Starts(unittest.TestCase):
                 self.start(lambda *_: self.fail("the save was made again"), boot)
                 self.assertEqual(self.boots, ["save", "cold"])
                 self.assertEqual([os.path.exists(self.save + who) for who in ("-gpu", "-software")], [False, True])
+
+    def test_a_save_that_was_late_once_is_kept_and_goes_when_it_is_late_again(self):
+        os.mkdir(self.save + "-gpu")
+        late = []
+
+        def boot(save):
+            if save and late.pop(0):
+                raise TimeoutError("the save did not load")
+            return True
+        kept = []
+        for late in ([True], [False], [True], [True]):
+            self.start(lambda *_: self.fail("the save was made again"), boot)
+            kept.append(os.path.exists(self.save + "-gpu"))
+        self.assertEqual((kept, self.boots), ([True, True, True, False], ["save", "cold", "save", "save", "cold", "save", "cold"]))
 
     def test_a_computer_that_cannot_start_a_tv_now_keeps_the_save(self):
         def boot(save):
