@@ -227,7 +227,7 @@ def check():
         raise Problem("missing-programs", names=", ".join(missing), install="tvs setup")
     kvm = virtualisation()
     if kvm.stops:
-        raise Problem("virtualisation: %s%s" % (kvm.said, "\n       Repair it: tvs setup" if kvm.commands else ""))
+        raise Problem("no-kvm", said=kvm.said, repair="\n       Repair it: tvs setup" if kvm.commands else "")
 
 
 def as_root(command):

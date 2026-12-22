@@ -36,7 +36,7 @@ WORDS = {
                  "       Stop a TV, or close other programs",
     "no-disk": "the disk is nearly full: %(free)d MB are free, and %(needs)d are needed\n       Free some space, then start again",
     "no-ports": "ten TVs run already, and the emulator has ports for ten\n       Stop one: tvs stop <version>",
-    "no-kvm": "/dev/kvm cannot be used\n       Turn on virtualisation in the firmware, and add yourself to the group kvm: sudo usermod -aG kvm $USER",
+    "no-kvm": "virtualisation: %(said)s%(repair)s",
     "missing-programs": "this computer does not have: %(names)s\n       Install: %(install)s",
     "display-taken": "another program uses the display :%(display)d, which this TV needs\n       End that program (its process is %(pid)s), then start the TV again",
     "no-licence": "Samsung's licence is not accepted yet. Run in a terminal: tvs get 9",
