@@ -59,6 +59,8 @@ class Handler(view.Handler):
         what, *rest = self.path.split("/")[1:]
         if what in ("view", "phone") and rest[:1] == ["on"] and len(rest) == 2 and rest[1].isdigit():
             why = view.Here.on(int(rest[1])) or (view.Phone.on() if what == "phone" else None)
+            if what == "phone" and view.Phone.server:
+                view.Phone.find_way(*view.Phone.server.server_address)  # tvs share says it at once
             return self.answer(200, "application/json", json.dumps({**view.Phone.state(), "address": view.Here.address(), "why": why}).encode())
         if what == "view" and rest == ["off"]:
             view.Here.off()
