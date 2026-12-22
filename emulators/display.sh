@@ -25,7 +25,8 @@ run_part() { # <log> <program> ...: a program of programs/ gets its own librarie
 }
 
 appears() { # <socket> <pid>: waits for the socket, at most 10 s, or until the program has ended
-  for _ in $(seq 200); do [ -S "$1" ] && return 0; kill -0 "$2" 2>/dev/null || return 1; sleep 0.05; done; return 1
+  # Windows' Linux gives a socket folder of X that nobody can write to: there X listens on the name only
+  for _ in $(seq 200); do { [ -S "$1" ] || grep -q "@$1\$" /proc/net/unix; } && return 0; kill -0 "$2" 2>/dev/null || return 1; sleep 0.05; done; return 1
 }
 
 lacks() { # <program> <its output> <else>: sets WHY to the library that a program did not find, or to the third word
