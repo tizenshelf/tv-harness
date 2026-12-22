@@ -357,6 +357,10 @@ def keep(version, files, save, say, graphics):
                 os.replace(new, save + "-" + drawn_by(version))
             finally:
                 end(run)
+                for name in ("disk.raw", "swap.img"):  # 2 GB, when the save did not come to its end
+                    with contextlib.suppress(FileNotFoundError):
+                        os.remove(os.path.join(here, name))
+                shutil.rmtree(new, ignore_errors=True)
 
 
 def end(run):
