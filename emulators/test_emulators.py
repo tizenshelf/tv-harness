@@ -303,18 +303,35 @@ class Home(unittest.TestCase):
             self.assertRegex(link, r"^/tmp/[\w-]+$")
             self.assertEqual((os.path.realpath(link), images.plain(home), images.plain("/x/y")), (os.path.realpath(home), link, "/x/y"))
 
+    def emulator(self, conf):
+        """A program that looks like the emulator of the TV with this file."""
+        emulator = subprocess.Popen(["emulator-x86_64", "-ISc", "import time; print(flush=True); time.sleep(60)", "--conf", conf],
+                                    executable=sys.executable, stdout=subprocess.PIPE, env=dict(os.environ, DISPLAY=":177"))
+        self.addCleanup(emulator.communicate)
+        self.addCleanup(emulator.kill)
+        emulator.stdout.readline()
+        return emulator.pid
+
     def test_a_tv_whose_home_was_moved_is_still_its_tv(self):
         with tempfile.TemporaryDirectory() as home, mock.patch.object(tv, "TVS", home):
             os.mkdir(home + "/9")
-            emulator = subprocess.Popen(["emulator-x86_64", "-ISc", "import time; print(flush=True); time.sleep(60)", "--conf", "/gone/9/vm.conf"],
-                                        executable=sys.executable, stdout=subprocess.PIPE, env=dict(os.environ, DISPLAY=":177"))
-            self.addCleanup(emulator.communicate)
-            self.addCleanup(emulator.kill)
-            emulator.stdout.readline()
+            pid = self.emulator("/gone/9/vm.conf")
             self.assertEqual(tv.running(), {})
             with open(home + "/9/ready", "w") as file:
-                file.write(str(emulator.pid))
-            self.assertEqual({v: t["pid"] for v, t in tv.running().items()}, {"9": emulator.pid})
+                file.write(str(pid))
+            self.assertEqual({v: t["pid"] for v, t in tv.running().items()}, {"9": pid})
+
+    def test_a_tv_is_found_by_every_name_of_its_home(self):
+        with tempfile.TemporaryDirectory() as here:
+            os.makedirs(here + "/home/9")
+            os.makedirs(here + "/other/9")
+            os.symlink(here + "/home", here + "/link")
+            for home in ("home", "other"):
+                open(here + "/%s/9/vm.conf" % home, "w").close()
+            pid = self.emulator(here + "/home/9/vm.conf")
+            for home, found in (("home", [pid]), ("link", [pid]), ("other", [])):
+                with mock.patch.object(tv, "TVS", here + "/" + home):
+                    self.assertEqual([t["pid"] for t in tv.running().values()], found, home)
 
 
 class Apps(unittest.TestCase):
