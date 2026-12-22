@@ -416,6 +416,7 @@ def launch(version, files, graphics, held=False, save=None):
             launched.add(version)
             run = subprocess.Popen(own_group() + [os.path.join(HERE, "run.sh"), here, str(slot)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
                                    env=dict(os.environ, TVS_HOME=HOME, TVS_PROGRAM=images.PROGRAM, TVS_GRAPHICS=graphics, TVS_HOLD="tvs_hold" if held else ""))
+            threading.Thread(target=run.wait, daemon=True).start()  # a program that ended stays in the list of processes until then
         late = time.monotonic() + 60
         while run.poll() is None and not (version in running() and taken(26101 + 10 * slot)):
             if time.monotonic() > late:

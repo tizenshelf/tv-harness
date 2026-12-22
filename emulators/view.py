@@ -639,7 +639,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if why:
                 shutil.rmtree(folder)
             else:
-                tv.install(app, lambda: shutil.rmtree(folder))
+                def install():
+                    try:
+                        fleet.install(app, [tv.version])
+                    except Exception:
+                        pass  # the page is told of it, as of every install
+                    finally:
+                        shutil.rmtree(folder)
+                threading.Thread(target=install, daemon=True).start()
         self.close_connection = self.close_connection or size > 0
         self.answer(404 if why is None else 502 if why else 204, body=(why or "").encode())
 

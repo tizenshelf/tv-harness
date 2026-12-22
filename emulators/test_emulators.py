@@ -622,6 +622,8 @@ class Service(unittest.TestCase):
         shutil.copytree(HERE, self.other, ignore=shutil.ignore_patterns("__pycache__"))
         with open(self.other + "/tv.py", "a") as file:  # another checkout: its starts take 2 seconds and fail
             file.write("\ndef check_computer(count):\n    time.sleep(2)\n    raise Refused('no-ports')\n")
+        with open(self.other + "/images.py", "a") as file:
+            file.write("\ndef have(version):\n    return True\n")
 
     def ask(self, code, *words):
         return subprocess.Popen([sys.executable, "-c", "import client, json, sys; print(json.dumps(client.%s(sys.argv[1])))" % words[0], words[1]], cwd=code, text=True,
@@ -657,6 +659,29 @@ class Service(unittest.TestCase):
         told, _ = self.said(HERE, "get", "list")
         self.assertEqual((told["from"], told["tvs"][8]["reason"]), (HERE, {"code": "no-ports"}))
         self.assertNotEqual(told["pid"], busy["pid"])
+
+    def test_a_start_is_told_in_words_ends_with_ctrl_c_and_outlives_a_closed_terminal(self):
+        def start():
+            one = subprocess.Popen([self.other + "/tvs", "start", "9"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=dict(os.environ, TVS_HOME=self.home))
+            self.assertEqual(one.stdout.readline(), "Tizen 9    starting\n")
+            return one
+
+        def state():
+            told = self.said(self.other, "get", "list")[0]["tvs"][8]
+            return told["state"], told["reason"] and told["reason"]["code"]
+        with start() as one:
+            self.assertRegex(one.stdout.read(), r"^Tizen 9    failed: ten TVs run already, .*\n +Stop one")
+        self.assertEqual((one.returncode, state()), (1, ("failed", "no-ports")))
+        with start() as one:
+            one.send_signal(2)
+            self.assertIn("Ended the start of Tizen 9.", one.stdout.read())
+        self.assertEqual(state()[0], "stopping")
+        with subprocess.Popen([self.other + "/tvs", "stop", "9"], stdout=subprocess.PIPE, text=True, env=dict(os.environ, TVS_HOME=self.home)) as stop:
+            self.assertEqual(stop.stdout.read(), "Tizen 9 stopped\n")
+        self.assertEqual(state(), ("off", None))
+        with start() as one:
+            one.send_signal(1)
+        self.assertEqual(state()[0], "starting")
 
     def test_the_socket_is_for_its_owner_only(self):
         self.said(HERE, "get", "list")
@@ -872,7 +897,7 @@ class View(unittest.TestCase):
         self.assertEqual(self.ask(self.here, "/press/9/OK", "POST")[::2], (502, b"the TV has stopped"))
 
     def test_a_file_that_came_in_part_is_not_installed(self):
-        with mock.patch.object(fleet.Tv, "install", side_effect=AssertionError("it was installed")), socket.create_connection(self.here, 5) as link:
+        with mock.patch.object(fleet, "install", side_effect=AssertionError("it was installed")), socket.create_connection(self.here, 5) as link:
             link.sendall(b"POST /install/9 HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nCookie: %s\r\nContent-Length: 1000\r\n\r\nPK" % (self.here[1], self.cookie.encode()))
             link.shutdown(socket.SHUT_WR)
             self.assertIn(b"only a part of the file came", link.makefile("rb").read())

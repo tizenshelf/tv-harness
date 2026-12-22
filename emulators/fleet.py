@@ -7,8 +7,8 @@ import json, os, select, threading, time
 from typing import Any, Optional
 
 import images, tv
+from client import UNDER_WAY
 
-UNDER_WAY = ("downloading", "preparing", "starting")
 SEEN = ("pid", "display", "port", "graphics", "lost_card", "repair")
 changed = threading.Condition()  # guards all that is below, and wakes who waits for news
 number = 0  # of the last change
@@ -125,17 +125,19 @@ class Tv:
             self.begin("starting", self.starting, graphics, live_tv)
             return True
 
+    def say(self, state: str, **step: Any) -> None:
+        """The job tells its next step here, and ends here when a stop came."""
+        with changed:
+            if self.job is not threading.current_thread():
+                raise images.Refused("stopped")
+            self.set(state=state, step=step)
+
     def starting(self, before: Optional[threading.Thread], graphics: str, live_tv: bool) -> None:
-        def say(state: str, **step: Any) -> None:
-            with changed:
-                if self.job is not threading.current_thread():
-                    raise images.Refused("stopped")
-                self.set(state=state, step=step)
         try:
             if before:
                 before.join()
             tv.check_computer(1)
-            tv.start(self.version, say, graphics, live_tv)
+            tv.start(self.version, self.say, graphics, live_tv)
         except Exception as error:  # a person must read about each of them
             return self.end("failed", images.reason(error))
         self.end("on")
@@ -156,24 +158,44 @@ class Tv:
             return self.end("failed", images.reason(error))
         self.end("off")
 
-    def install(self, app: str, after: Any) -> None:
-        """Installs and opens an app. What it does is said beside the state, and how it ended for a while."""
-        def run() -> None:
-            try:
-                problem = tv.install(app, [self.version])[1][self.version]
-                self.note({"code": "failed", "text": problem} if problem else {"code": "installed"}, 30 if problem else 4)
-            except Exception as error:
-                self.note({"code": "failed", "text": images.in_words(error)}, 30)
-            finally:
-                after()
-        self.set(app={"code": "installing"})
-        threading.Thread(target=run, daemon=True).start()
+    def get(self) -> None:
+        """Downloads and prepares a version, for a later start."""
+        with changed:
+            if self.facts["state"] not in (*UNDER_WAY, "on", "halted"):
+                self.begin("downloading", self.getting)
 
-    def note(self, app: dict[str, Any], seconds: float) -> None:
+    def getting(self, before: Optional[threading.Thread]) -> None:
+        try:
+            if before:
+                before.join()
+            images.prepare(self.version, self.say)
+        except Exception as error:
+            return self.end("failed", images.reason(error))
+        self.end("off")
+
+    def installed(self, problem: Optional[str]) -> None:
+        """How an install ended is said for a while."""
+        app = {"code": "failed", "text": problem} if problem else {"code": "installed"}
         self.set(app=app)
-        gone = threading.Timer(seconds, lambda: self.facts["app"] is app and self.set(app=None))
+        gone = threading.Timer(30 if problem else 4, lambda: self.facts["app"] is app and self.set(app=None))
         gone.daemon = True
         gone.start()
+
+
+def install(app: str, versions: list[str], replace: bool = False, launch: bool = True) -> tuple[str, dict[str, Optional[str]]]:
+    """tv.install, which every client sees."""
+    problems: dict[str, Optional[str]] = {}
+    for version in versions:
+        tvs[version].set(app={"code": "installing"})
+    try:
+        ident, problems = tv.install(app, versions, replace, launch)
+        return ident, problems
+    except Exception as error:
+        problems = dict.fromkeys(versions, images.in_words(error))
+        raise
+    finally:
+        for version, problem in problems.items():
+            tvs[version].installed(problem)
 
 
 def look() -> None:

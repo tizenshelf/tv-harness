@@ -1,12 +1,13 @@
 """The way to the service that owns the TVs (service.py), over a socket in the home that only its owner can open. It starts
 the service when none runs, and replaces one that runs other code, when that one has nothing to do."""
 import glob, hashlib, json, os, socket, subprocess, sys, time
-from typing import IO, Any
+from typing import IO, Any, Iterator
 
-from images import HERE, HOME, Problem
+from images import HERE, HOME, NoAnswer, Problem
 
 SOCKET = os.path.join(HOME, "service.sock")
 START_S = 10
+UNDER_WAY = ("downloading", "preparing", "starting")
 
 
 def mark() -> str:
@@ -38,14 +39,14 @@ def connect() -> socket.socket:
         time.sleep(0.02)
 
 
-def ask(method: str, path: str) -> "tuple[int, IO[bytes]]":
+def ask(method: str, path: str, body: bytes = b"") -> "tuple[int, IO[bytes]]":
     """The status of the answer, and the file to read the rest from."""
     said = ""
     while True:
         with connect() as link:
             answer = link.makefile("rb")  # stays open after the socket's own name for it is closed
             try:
-                link.sendall(("%s /%s HTTP/1.0\r\nMark: %s\r\nContent-Length: 0\r\n\r\n" % (method, path, mark())).encode())
+                link.sendall(("%s /%s HTTP/1.0\r\nMark: %s\r\nContent-Length: %d\r\n\r\n" % (method, path, mark(), len(body))).encode() + body)
                 status = answer.readline().split()
             except ConnectionError:
                 status = []
@@ -72,3 +73,25 @@ def post(path: str) -> Any:
     if status >= 400:
         raise Problem(text.decode() or "the service knows no %s" % path)
     return json.loads(text) if text else None
+
+
+def events() -> Iterator[dict[str, Any]]:
+    """All TVs, and then what changes, at least one event each second. It goes on when another service takes over."""
+    while True:
+        try:
+            for line in ask("GET", "events")[1]:
+                if line.startswith(b"data: "):
+                    yield json.loads(line[6:])
+        except ConnectionError:
+            pass
+
+
+def call(name: str, *arguments: Any) -> Any:
+    """Runs a function in the service (service.CALLS) and returns what it returns."""
+    answer = ask("POST", "do/" + name, json.dumps(arguments).encode())[1].read()
+    if not answer:
+        raise Problem("the service of the TVs was ended while it did this\n       The TVs go on. Try it again")
+    said = json.loads(answer)
+    if "error" in said:
+        raise (NoAnswer if said["silent"] else Problem)(said["error"])
+    return said["done"]

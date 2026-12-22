@@ -8,6 +8,10 @@ import client, fleet, images, view
 IDLE_S = 600
 
 
+CALLS = {"install": fleet.install}
+doing: list[str] = []  # the calls that run now
+
+
 class Socket(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads, request_queue_size = True, 64
 
@@ -27,7 +31,7 @@ class Handler(view.Handler):
             return False
         if self.headers.get("Mark") in (self.MARK, None) or self.path == "/list":
             return True
-        busy = fleet.busy()
+        busy = fleet.busy() or ", ".join(doing)
         self.answer(409, "application/json", json.dumps({"from": images.HERE, "busy": busy}).encode())
         if not busy:
             self.wfile.flush()
@@ -42,7 +46,29 @@ class Handler(view.Handler):
         if what == "view" and rest == ["off"]:
             view.Here.off()
             return self.answer(204)
+        if what == "get" and rest and rest[0] in fleet.tvs:
+            fleet.tvs[rest[0]].get()
+            return self.answer(204)
+        if what == "start" and len(rest) == 3 and rest[0] in fleet.tvs:
+            began = fleet.tvs[rest[0]].start(rest[1], rest[2] == "live-tv")
+            return self.answer(200, "application/json", json.dumps({"began": began}).encode())
+        if what == "do" and rest and rest[0] in CALLS:
+            return self.do(rest[0], json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
         super().do_POST()
+
+    def do(self, name, arguments):
+        """Runs a function for a client. It goes on when the client has gone."""
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.flush()  # from here on the client knows that it was taken
+        doing.append(name)
+        try:
+            said = {"done": CALLS[name](*arguments)}
+        except Exception as error:
+            said = {"error": images.in_words(error), "silent": isinstance(error, OSError)}
+        finally:
+            doing.remove(name)
+        self.wfile.write(json.dumps(said).encode())
 
 
 def alone() -> bool:
@@ -81,7 +107,7 @@ def main() -> None:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     used = time.monotonic()
     while True:
-        if fleet.busy() or view.used() or any(one.facts["pid"] for one in fleet.tvs.values()):
+        if fleet.busy() or doing or view.used() or any(one.facts["pid"] for one in fleet.tvs.values()):
             used = time.monotonic()
         elif time.monotonic() - used > IDLE_S:
             view.Here.off()  # nobody looks: the port is closed also for the next service
