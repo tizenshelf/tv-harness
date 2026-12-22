@@ -234,7 +234,10 @@ def status(args=None):
 def install(args):
     app, results = client.install(os.path.abspath(args.wgt), list(targets(args.version)), args.replace, not args.no_open and not args.devtools)
     for v in [v for v in results if args.devtools and not results[v]]:
-        client.open_with_devtools(v, app)
+        try:
+            client.open_with_devtools(v, app)
+        except Problem as error:
+            results[v] = str(error)
     for v, problem in results.items():
         print("Tizen %-4s %s  %s" % (v, paint("31" if problem else "32", app), problem or ("installed" if args.no_open else "installed and open")))
     sys.exit(1 if any(results.values()) else 0)

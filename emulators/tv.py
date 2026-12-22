@@ -815,8 +815,8 @@ def install(app, names, replace=False, launch=True):
                         results[version] = next((line for line in text.splitlines() if re.search("fail|error", line, re.I)),
                                                 "the TV's installer ended without a result. Its last line: " + text.strip().splitlines()[-1][:200]
                                                 if text.strip() else "the TV gave no result")
-                except (OSError, TimeoutError) as error:
-                    results[version] = str(error)
+                except (Problem, OSError) as error:
+                    results[version] = images.in_words(error)
             threads = [threading.Thread(target=contextvars.copy_context().run, args=(one, version)) for version in names]
             for thread in threads:
                 thread.start()

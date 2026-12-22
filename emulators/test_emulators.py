@@ -289,6 +289,19 @@ class Apps(unittest.TestCase):
                 self.assertRaisesRegex(images.Problem, "too large", tv.identity, here + "/a.wgt")
 
 
+    def test_a_tv_that_stops_in_an_install_is_named_and_the_others_have_the_app(self):
+        def run(path, command, seconds):
+            if "/9/" in path:
+                raise ConnectionResetError()
+            return "install completed\nlaunched", 0
+        with tempfile.TemporaryDirectory() as here, mock.patch.multiple(tv, WORK=here, HOME=here, running=lambda: {"10": {}}), mock.patch.object(tv.rootsh, "run", run):
+            with open(here + "/a.wgt", "wb") as file:
+                file.write(archive({"config.xml": CONFIG}))
+            _, results = tv.install(here + "/a.wgt", ["9", "10"])
+        self.assertEqual(results["10"], None)
+        self.assertIn("Tizen 9 stopped", results["9"])
+
+
 class Starts(unittest.TestCase):
     """The quick start from a save, with the emulator replaced."""
 
