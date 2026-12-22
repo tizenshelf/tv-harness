@@ -223,8 +223,8 @@ def ports() -> images.Lock:
 def boot_turn(say):
     """A booting TV takes 3 to 5 cores, a booted one less than 1: a quarter of the cores boot at once."""
     turns = max(1, (os.cpu_count() or 4) // 4)
-    say("starting", step="wait")
     while True:
+        say("starting", step="wait")  # ends here when somebody stopped the TV
         for number in range(turns):
             file = open(os.path.join(HOME, ".boot%d.lock" % number), "w")
             try:

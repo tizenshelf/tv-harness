@@ -4,7 +4,7 @@ Tizen 7 to 10 come from Samsung's package server. Older versions are only in the
 Samsung's "TV extension" page: a part of such a file can be asked for, so only what is needed is
 downloaded. Each package is compared with the SHA-256 in Samsung's own list.
 """
-import contextlib, errno, fcntl, glob, hashlib, io, os, re, shutil, stat, subprocess, sys, threading, time
+import contextlib, errno, fcntl, glob, hashlib, io, os, re, shutil, signal, stat, subprocess, sys, threading, time
 
 from typing import Any, Callable, Iterator, Optional
 
@@ -230,7 +230,7 @@ def whole(path: str, sha256: str) -> bool:
 
 
 def download(url, start, size, sha256, path, tell):
-    """Gets size bytes from start on. A download that was cut off goes on where it stopped."""
+    """Gets size bytes from start on. A download that was cut off goes on where it stopped. tell(0) ends it when somebody stopped it."""
     import http.client
     part, tries = path + ".part", 0
     while (have := os.path.getsize(part) if os.path.exists(part) else 0) < size:
@@ -246,7 +246,9 @@ def download(url, start, size, sha256, path, tell):
             tries += 1
             if tries == 6:
                 raise Problem("the download stopped: %s. Run the command again to go on" % error)
-            time.sleep(2 ** tries)
+            for _ in range(2 ** tries * 2):
+                tell(0)
+                time.sleep(0.5)
     if not whole(part, sha256):
         os.remove(part)
         raise Problem("a download was damaged (%s). Run the command again" % os.path.basename(path))
@@ -330,8 +332,8 @@ def accept_licence(given):
 class Lock:
     """One process at a time, on this name. A process that was ended has no lock, whatever it left on the disk."""
 
-    def __init__(self, name: str, folder: Optional[str] = None, longest: float = float("inf")) -> None:
-        self.longest = longest  # seconds that one other process may have it
+    def __init__(self, name: str, folder: Optional[str] = None, longest: float = float("inf"), waits: Callable[[], object] = lambda: None) -> None:
+        self.longest, self.waits = longest, waits  # seconds that one other process may have it, and what is called while it has
         os.makedirs(folder or HOME, exist_ok=True)
         self.path = os.path.join(folder or HOME, "." + name + ".lock")
 
@@ -351,6 +353,11 @@ class Lock:
                     owner = self.file.read()
                     self.file.close()
                     raise Refused("another tvs is in the way and does not go on\n       End it: kill -9 %s" % owner)
+                try:
+                    self.waits()
+                except BaseException:
+                    self.file.close()
+                    raise
                 time.sleep(0.05)
         self.file.truncate(0)
         self.file.write(str(os.getpid()))
@@ -382,11 +389,26 @@ def have(version: str) -> bool:
     return one("emulimg-*", os.path.join(HOME, "images", version)) is not None
 
 
+def run(command: list[str], env: dict[str, str], tell: Callable[[], object]) -> tuple[str, int]:
+    """Runs a program: all that it says, and its exit code. It is ended with all that it started when tell() raises."""
+    with subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True) as program:
+        try:
+            while True:
+                try:
+                    return program.communicate(timeout=0.3)[0], program.returncode
+                except subprocess.TimeoutExpired:
+                    tell()
+        except BaseException:
+            os.killpg(program.pid, signal.SIGKILL)
+            raise
+
+
 def prepare(version: str, say: Callable[..., object]) -> tuple[str, str, str]:
     """Everything a TV of this version needs: the disk, the kernel and the skin folder."""
     if not os.path.exists(os.path.join(PROGRAM, "bin/emulator-x86_64")) or not have(version):
         accept_licence(False)
-    with Lock("emulator"):
+    waits = lambda: say("preparing")
+    with Lock("emulator", waits=waits):
         if not os.path.exists(os.path.join(HOME, "emulator", "complete")):
             fetch("10", EMULATOR, os.path.join(HOME, "emulator"), say)
             # The emulator calls this every 2 seconds. Samsung's sdb would start a server that takes hold of
@@ -398,7 +420,7 @@ def prepare(version: str, say: Callable[..., object]) -> tuple[str, str, str]:
             os.chmod(tool, 0o755)
             open(os.path.join(HOME, "emulator", "complete"), "w").close()
     folder = os.path.join(HOME, "images", version)
-    with Lock("image-" + version):
+    with Lock("image-" + version, waits=waits):
         if not have(version):
             new = folder + ".new"
             fetch(version, IMAGE, new, say)
@@ -416,11 +438,12 @@ def prepare(version: str, say: Callable[..., object]) -> tuple[str, str, str]:
                 os.remove(old)
             work = os.path.join(folder, "work")
             env = dict(os.environ, CERTIFICATES=os.path.join(HOME, "certificates"), EMU_DNS="1" if version in ("3.0", "4.0") else "")
-            with space(5 << 10, work):
-                done = subprocess.run([os.path.join(HERE, "patch-image.sh"), image, work], env=env, capture_output=True, text=True)
-            if done.returncode == 0:
+            try:
+                with space(5 << 10, work):
+                    said, code = run([os.path.join(HERE, "patch-image.sh"), image, work], env, lambda: say("preparing", step="disk"))
+                if code:
+                    raise Problem("the disk of Tizen %s could not be prepared:\n%s" % (version, said[-1500:]))
                 os.replace(os.path.join(work, "disk.raw"), disk)
-            shutil.rmtree(work, ignore_errors=True)
-            if done.returncode:
-                raise Problem("the disk of Tizen %s could not be prepared:\n%s" % (version, (done.stdout + done.stderr)[-1500:]))
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
     return disk, kernel, skin

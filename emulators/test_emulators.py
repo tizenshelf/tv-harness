@@ -295,6 +295,25 @@ class Images(unittest.TestCase):
             self.assertEqual(images.unpromised(), 5997, "a job that has ended needs nothing")
 
 
+    def test_every_wait_of_a_start_ends_when_somebody_stops_it(self):
+        calls = [0]
+
+        def stopped(*_, **__):
+            calls[0] += 1
+            if calls[0] > 1:  # the first is the step itself
+                raise images.Refused("stopped")
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(tv, "HOME", home), mock.patch.object(os, "cpu_count", lambda: 4), images.Lock("x", home):
+            waits = {"another boot": lambda: next(iter([tv.boot_turn(stopped), tv.boot_turn(stopped)])), "a lock": lambda: images.Lock("x", home, waits=stopped).__enter__(),
+                     "the disk": lambda: images.run(["bash", "-c", "echo $$ > %s/pid; sleep 60 & wait" % home], dict(os.environ), stopped),
+                     "a server": lambda: images.download("http://127.0.0.1:1/x", 0, 9, "", home + "/x", stopped)}
+            for name, wait in waits.items():
+                calls[0], began = 0, time.monotonic()
+                with self.subTest(name), self.assertRaisesRegex(images.Refused, "stopped"):
+                    wait()
+                self.assertLess(time.monotonic() - began, 2, name)
+            self.assertTrue(tv.gone(int(tv.read(home + "/pid")), 1))
+
+
 class Home(unittest.TestCase):
     def test_a_folder_that_the_emulator_cannot_read_gets_a_plain_name(self):
         with tempfile.TemporaryDirectory(prefix="a b,c") as home:
