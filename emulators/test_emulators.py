@@ -494,6 +494,21 @@ class Ends(unittest.TestCase):
             tv.stop("9")
         self.assertTrue(tv.gone(pid, 0))
 
+    def test_a_script_that_does_not_end_is_ended_and_holds_no_ports(self):
+        with open(self.here + "/run.sh", "w") as file:
+            file.write("trap '' TERM\nsleep 60 &\necho $!\nwait; wait; sleep 60\n")
+        run = subprocess.Popen(["bash", self.here + "/run.sh"], stdout=subprocess.PIPE, text=True, start_new_session=True)
+        emulator = int(run.stdout.readline())
+        with mock.patch.object(tv, "END_S", 0.3):
+            tv.end(run)
+        self.assertTrue(tv.gone(emulator, 1))
+        with run, images.Lock("tvs-ports-%d" % os.getuid(), tv.SHARED, 0.5):
+            pass
+
+    def test_a_program_that_nobody_collects_has_ended(self):
+        with subprocess.Popen(["true"]) as ended:
+            self.assertTrue(tv.gone(ended.pid, 2))
+
     def test_what_a_killed_tv_left_on_its_display_goes_and_another_program_stays(self):
         number = next(n for n in range(177, 277) if not os.path.exists("/tmp/.X%d-lock" % n))
         lock = "/tmp/.X%d-lock" % number
