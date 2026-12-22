@@ -607,7 +607,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.answer(403, "text/html; charset=utf-8", page)
 
     def keep_cookie(self, cookie):
-        self.send_header("Set-Cookie", "%s=%s; HttpOnly; SameSite=Lax; Max-Age=%d; Path=/" % (self.cookie(), cookie, Phone.KEEP if self.remote() else 86400))
+        self.send_header("Set-Cookie", "%s=%s; HttpOnly; SameSite=Lax; Max-Age=%d; Path=/" % (self.cookie(), cookie, Phone.KEEP))
 
     def let_in(self, cookie):
         self.send_response(303)
@@ -657,8 +657,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.answer(200, "image/svg+xml", qr.svg(state["url"]).encode()) if state["url"] else self.answer(404)
         if what == "":
             self.send_response(200)
-            if self.remote():
-                self.keep_cookie(self.token)  # its days begin again
+            self.keep_cookie(self.token if self.remote() else Here.cookie)  # its days begin again
             return self.answer_body("text/html", read("view.html"))
         if what == "font":
             return self.answer(200, "font/woff2", read("view-font.woff2"))
