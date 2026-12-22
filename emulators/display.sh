@@ -51,7 +51,9 @@ lacks() { # <program> <its output> <else>: sets WHY to the library that a progra
   [ -z "$library" ] || [[ $(program "$1") != "$MINE"/* ]] || WHY="the copy of $1 in the folder programs needs ${library%%:*}, which this computer does not have"
 }
 
-hide_display() { [ -z "$PARTS" ] || { kill $PARTS; wait $PARTS; } 2>/dev/null; PARTS=; } # gone when it returns: the next TV can have the display
+hide_display() { # gone when it returns: the next TV can have the display. One that hangs gets 2 seconds
+  [ -z "$PARTS" ] || { kill $PARTS; (sleep 2; kill -KILL $PARTS) >/dev/null & wait $PARTS; kill $!; } 2>/dev/null; PARTS=
+}
 
 card_display() { # <number> <folder>: sets WHY and returns 1 when the card cannot be used
   local number=$1 log=$2/logs weston xwayland node

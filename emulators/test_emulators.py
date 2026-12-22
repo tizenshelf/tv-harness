@@ -1339,6 +1339,17 @@ class Display(unittest.TestCase):
         subprocess.run([sys.executable, "-I", HERE + "/keys.py", str(number)], input="down OK\n", capture_output=True, text=True, check=True)
         self.assertFalse(display.pointer()[2], "a key stays down when the view was ended")
 
+    def test_a_display_that_hangs_ends_and_a_good_one_ends_at_once(self):
+        for program, least, most in (("trap '' TERM; echo; while :; do sleep 0.1; done", 1.5, 4), ("echo; exec sleep 20", 0, 1)):
+            with subprocess.Popen(["bash", "-c", '. %s/display.sh; run_part /dev/stderr bash -c "$1"; read; hide_display; echo gone' % HERE, "-", program],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, TVS_HOME="/x")) as shown:
+                shown.stderr.readline()  # it runs
+                began = time.monotonic()
+                shown.stdin.write(b"\n")
+                shown.stdin.close()
+                self.assertEqual(shown.stdout.readline(), b"gone\n")
+                self.assertTrue(least <= time.monotonic() - began < most, time.monotonic() - began)
+
 
 @unittest.skipUnless(shutil.which("Xvfb"), "Xvfb is not installed")
 class Hang(unittest.TestCase):
