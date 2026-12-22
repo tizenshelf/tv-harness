@@ -34,6 +34,8 @@ Only a start or a stop that was under way must be done again.
 
 - `tvs` talks to it over `service.sock` in the folder of the TVs, which only you can open. What it says on a fault is in `service.log`.
 - What cannot be seen in a TV that runs is in `tvs/<version>.json`: its state, since when, and why it ended.
+- Each TV has one queue: a command waits for the one before it, and `tvs` says for what. The keys of the drawn
+  remote wait for nothing.
 - When you use `tvs` from two folders with different code, the service with the other code is replaced as soon as it has
   nothing to do. `tvs list` names the other folder.
 

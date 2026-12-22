@@ -3,7 +3,7 @@ import base64, collections, contextlib, contextvars, ctypes.util, fcntl, functoo
 from typing import Any, Callable, Iterator, Optional
 
 import devtools, images, rootsh, sign
-from images import HERE, HOME, LOW_DISK_MB, NoAnswer, Problem, Refused, free_disk, in_words, reason
+from images import HERE, HOME, LOW_DISK_MB, NoAnswer, Problem, Refused, free_disk, reason
 
 TVS = os.path.join(HOME, "tvs")
 WORK = os.path.join(HOME, "work")  # apps on their way to a TV: /tmp is often memory. The service empties it at its start
@@ -132,17 +132,6 @@ def running() -> dict[str, dict[str, Any]]:
     return found
 
 
-def ended(version: str, tv: Optional[dict[str, Any]]) -> str:
-    """How a TV that is neither on nor starting came to its end, when nobody stopped it, or "". tv: what running() says of it."""
-    if tv:
-        return "" if tv["ready"] or start_lock(version).held() else "did not finish its start"
-    # its emulator crashed or was killed. A restart of the computer is no news
-    ready = folder(version) + "/ready"
-    since = time.time() - float(read("/proc/uptime").split()[0])
-    crashed = os.path.exists(ready) and not os.path.exists(folder(version) + "/stopped") and os.path.getmtime(ready) > since
-    return "stopped by itself" if crashed else ""
-
-
 def lost_card(graphics: str) -> tuple[str, str]:
     """Why the processor draws a TV that the graphics card should draw, and the command that repairs it: ("", "") when all is well."""
     who, _, why = graphics.partition(": ")
@@ -151,19 +140,6 @@ def lost_card(graphics: str) -> tuple[str, str]:
     if re.search("weston|xwayland", why, re.I):
         return why, next((WITH_CARD[m] for m in WITH_CARD if shutil.which(m)), "")
     return why, "sudo usermod -aG render,video $USER" if "may use" in why and glob.glob("/dev/dri/renderD*") else ""
-
-
-def listing() -> list[dict[str, Any]]:
-    """Every version and its state, for a program (tvs list --json, the view)."""
-    up = running()
-    tvs, look = [], bool(full) or free_disk() < LOW_DISK_MB
-    for version, year in images.YEARS.items():
-        tv, why = up.get(version, {}), ended(version, up.get(version))
-        tv = dict(tv, version=version, year=year, downloaded=images.have(version), ended=why, state="off" if not tv or why else "on" if tv["ready"] else "starting")
-        tv["halted"] = look and tv["state"] == "on" and halted(version) == "full"
-        tv["lost_card"], tv["repair"] = lost_card(tv.get("graphics", ""))
-        tvs.append(tv)
-    return tvs
 
 
 def check_computer(count, taken=0):
@@ -246,10 +222,6 @@ def free_slot() -> Optional[int]:
     return next((n for n in range(MOST) if not any(taken(26100 + 10 * n + port) for port in (1, 2, 3))), None)
 
 
-no_more = threading.Event()  # Ctrl-C: no TV starts after it
-launched: set[str] = set()  # by this process
-
-
 SHARED = "/tmp"  # not TMPDIR, which two programs of one person can have different
 
 
@@ -274,28 +246,11 @@ def boot_turn(say):
 
 
 def start(version, say, graphics="auto", live_tv=False):
-    """Returns when an app can be installed on the TV. A second start of the same TV waits for the first."""
-    lock = start_lock(version)
-    if lock.held():
-        say("starting", step="other")
-    with lock:
-        tv = running().get(version)
-        if tv and tv["ready"]:
-            return
-        if tv:  # the tvs that started it was ended, and nobody gives this TV what it waits for
-            stop(version)
-        if os.path.exists(folder(version) + "/stopped"):
-            os.remove(folder(version) + "/stopped")  # from the last stop: from here on it means this start
-        start_alone(version, say, graphics, live_tv)
+    """Returns when an app can be installed on the TV. say() is told each step, and raises Refused when somebody stops the TV.
 
-
-def start_lock(version: str) -> images.Lock:
-    return images.Lock("start-" + version)
-
-
-def start_alone(version, say, graphics, live_tv):
-    """Once per version, the TV is booted without Samsung's devices, held before its window manager, and saved to disk.
+    Once per version, the TV is booted without Samsung's devices, held before its window manager, and saved to disk.
     A start loads that save into a whole TV. When that does not work, the TV boots as a real one does."""
+    stop(version)  # what a start left that did not finish
     files = images.prepare(version, say)
     save = saved(version, files[0])
     try:
@@ -307,7 +262,6 @@ def start_alone(version, say, graphics, live_tv):
     except Refused:
         raise
     except (Problem, OSError, TimeoutError, subprocess.CalledProcessError) as error:
-        not_stopped(version)
         shutil.rmtree(save, ignore_errors=True)
         tell, failed = say, reason(error)
         say = lambda state, **facts: tell(state, save_failed=failed, **facts)
@@ -317,12 +271,6 @@ def start_alone(version, say, graphics, live_tv):
     if not read(folder(version) + "/graphics").startswith("gpu") or graphics != "auto" or not boot(version, files, say, "failed", live_tv):
         why = re.findall(r"^emulator-x86_64: (.*)", read(folder(version) + "/logs/run.log"), re.M)
         raise Problem("emulator-ended", said=re.sub(r"\S*/\S*", "...", why[-1])[:200] if why else "it said nothing")
-
-
-def not_stopped(version: str) -> None:
-    """After a start that failed: a TV that somebody stopped meanwhile is not started again."""
-    if os.path.exists(folder(version) + "/stopped"):
-        raise Refused("stopped")
 
 
 def saved(version, disk):
@@ -429,14 +377,11 @@ def launch(version, files, graphics, held=False, save=None):
         if save:
             file.write("-incoming exec:cat<%s/state\n" % save)
     with ports():  # the emulator takes the first free port by itself, so one starts at a time
-        if no_more.is_set():
-            raise Refused("the start was ended")
         slot = free_slot()
         if slot is None:
             raise Refused("no-ports")
         free_display(77 + slot)
         with open(here + "/logs/run.log", "w") as log:
-            launched.add(version)
             group = own_group()
             if group:
                 group = group + ["tvs-%s.scope" % secrets.token_hex(4)]
@@ -490,7 +435,8 @@ def boot(version, files, say, graphics, live_tv, save=None):
     """One start, from a save or from nothing. False when the emulator ended by itself."""
     root = folder(version) + "/root.sock"
     with boot_turn(say):
-        say("starting", step="save" if save else "boot")
+        going = functools.partial(say, "starting", step="save" if save else "boot")
+        going()
         run = launch(version, files, graphics, save=save)
         try:
             if save:
@@ -500,10 +446,10 @@ def boot(version, files, say, graphics, live_tv, save=None):
                 rootsh.run(root, settle(live_tv), 60)
         except BaseException:
             end(run)
-            not_stopped(version)
+            going()  # a TV that somebody stopped fails too, and its save is good
             raise
         if run.poll() is not None:
-            not_stopped(version)
+            going()
             return False
         with open(folder(version) + "/ready", "w") as file:
             file.write(str(running()[version]["pid"]))
@@ -599,7 +545,6 @@ def gone(pid: int, seconds: float) -> bool:
 def stop(version: str) -> None:
     tv = running().get(version)
     if tv:
-        open(folder(version) + "/stopped", "w").close()
         with ports():  # as end()
             # run.sh leads the group of the emulator and its display, and ends them. When it is gone, the emulator has
             # another parent, which can be the person's whole session: only the group is ever ended.
@@ -750,7 +695,7 @@ def shell(version: str, command: str, seconds: float = 60) -> tuple[str, int]:
         except OSError:
             now = running().get(version)
             if not now:
-                raise Problem("Tizen %s %s\n       Start it: tvs start %s" % (version, ended(version, None) or "was stopped", version))
+                raise Problem("Tizen %s stopped\n       Start it: tvs start %s" % (version, version))
             halt = halted(version)
             if halt == "full":
                 raise NoAnswer("Tizen %s stands still: the disk of this computer is full\n       Free some space, then try again: the TV goes on where it was" % version)
