@@ -1069,6 +1069,36 @@ class Display(unittest.TestCase):
         self.assertFalse(display.pointer()[2], "a key stays down when the view was ended")
 
 
+@unittest.skipUnless(shutil.which("Xvfb"), "Xvfb is not installed")
+class Hang(unittest.TestCase):
+    def test_a_screen_that_hangs_holds_only_its_own_keys(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        halted, good = [n for n in range(177, 277) if not os.path.exists("/tmp/.X%d-lock" % n)][:2]
+        for number in (halted, good):
+            shown = subprocess.Popen(["Xvfb", ":%d" % number], stderr=subprocess.DEVNULL)
+            self.addCleanup(shown.wait)
+            self.addCleanup(shown.kill)
+            late = time.monotonic() + 10
+            while not os.path.exists("/tmp/.X11-unix/X%d" % number) and time.monotonic() < late:
+                time.sleep(0.01)
+            if number == halted:
+                shown.send_signal(signal.SIGSTOP)
+        self.addCleanup(view.Hand.all.clear)
+        self.addCleanup(lambda: [(hand.kill(), hand.communicate()) for _, hand in view.Hand.all.values()])
+        self.addCleanup(lambda: [timer.cancel() for timer in view.Hand.held.values()])
+        with mock.patch.object(view.Hand, "ANSWER_S", 1.5):
+            said = []
+            hung = threading.Thread(target=lambda: said.append(view.Hand.do(halted, "down Left")))
+            hung.start()
+            time.sleep(0.2)
+            began = time.monotonic()
+            self.assertEqual(view.Hand.do(good, "up"), "")
+            self.assertTrue(hung.is_alive() and time.monotonic() - began < 1.2)
+            hung.join(5)
+            self.assertEqual(said, [view.Hand.HANGS])
+
+
 class View(unittest.TestCase):
     """The page's server, with a "network" on 127.0.0.2."""
 
@@ -1105,6 +1135,8 @@ class View(unittest.TestCase):
     def test_a_picture_that_ffmpeg_does_not_make_is_not_an_empty_file(self):
         with mock.patch.object(view.subprocess, "run", lambda *a, **k: mock.Mock(stdout=b"")):
             self.assertEqual(self.ask(self.here, "/picture/9")[0], 502)
+        with mock.patch.object(view.subprocess, "run", side_effect=subprocess.TimeoutExpired("ffmpeg", 10)):
+            self.assertIn(b"does not answer", self.ask(self.here, "/picture/9")[2])
 
     def test_a_reader_that_ends_before_its_first_picture_is_replaced(self):
         films = [["bash", "-c", "while printf 'content-length: 3\\r\\n\\r\\nabc'; do sleep 0.05; done"], ["true"]]

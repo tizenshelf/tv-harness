@@ -6,7 +6,7 @@
 # change is not sent, and a page that falls behind gets the newest one, never a queue.
 # It listens on 127.0.0.1 only (Here), and takes no request of another user, program or web page. "tvs share" opens it to
 # the network as well, for who has the key (Phone).
-import collections, hashlib, hmac, http.server, ipaddress, itertools, json, os, re, secrets, shutil, socket, struct, subprocess, sys, tempfile, threading, time
+import collections, hashlib, hmac, http.server, ipaddress, itertools, json, os, re, secrets, select, shutil, socket, struct, subprocess, sys, tempfile, threading, time
 
 from typing import Any
 
@@ -145,12 +145,16 @@ class Hand:
     A key goes up by itself after LONGEST seconds: a phone that loses the network cannot let go of it."""
     all: dict[int, tuple[str, subprocess.Popen[str]]] = {}
     held: dict[int, threading.Timer] = {}
-    lock, LONGEST = threading.Lock(), 10
+    locks: dict[int, threading.Lock] = {}  # one for each TV: a screen that hangs holds only its own keys
+    LONGEST, ANSWER_S, HANGS = 10, 3, "the TV's screen does not answer. Stop the TV and start it again"
 
     @classmethod
     def do(cls, display: int, line: str) -> str:
         """Returns "" when the TV's remote took it, else why not."""
-        with cls.lock:  # one at a time: two people can press keys
+        lock = cls.locks.setdefault(display, threading.Lock())
+        if not lock.acquire(timeout=cls.ANSWER_S):  # one at a time: two people can press keys
+            return cls.HANGS
+        try:
             timer = cls.held.pop(display, None)
             if timer:
                 timer.cancel()
@@ -166,13 +170,21 @@ class Hand:
                 timer = cls.held[display] = threading.Timer(cls.LONGEST, cls.do, (display, "up"))
                 timer.daemon = True
                 timer.start()
+            assert hand.stdin and hand.stdout
             try:
                 hand.stdin.write(line + "\n")
                 hand.stdin.flush()
+                answer = select.poll()
+                answer.register(hand.stdout.fileno(), select.POLLIN)
+                if not answer.poll(cls.ANSWER_S * 1000):
+                    hand.kill()  # its answer would be taken for that of the next key
+                    return cls.HANGS
                 said = hand.stdout.readline().strip()
             except OSError:
                 said = ""
             return "" if said == "ok" else said or "the TV has stopped"
+        finally:
+            lock.release()
 
 
 class Server(http.server.ThreadingHTTPServer):
@@ -664,7 +676,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if display:
             try:
                 picture = subprocess.run(["ffmpeg", "-loglevel", "quiet", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "1920x1080", "-i", ":%d+12,12" % display, "-frames:v", "1",
-                                          "-vf", "scale=%s:-2:flags=area" % (width.group(1) if width else 1920), "-c:v", "png", "-f", "image2pipe", "-"], capture_output=True).stdout
+                                          "-vf", "scale=%s:-2:flags=area" % (width.group(1) if width else 1920), "-c:v", "png", "-f", "image2pipe", "-"], capture_output=True, timeout=10).stdout
+            except subprocess.TimeoutExpired:
+                return self.answer(502, body=Hand.HANGS.encode())
             except OSError as error:
                 return self.answer(502, body=in_words(error).encode())
             if not picture:
