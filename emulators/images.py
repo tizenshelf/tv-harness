@@ -68,9 +68,10 @@ def reason(error: BaseException) -> dict[str, Any]:
 
 
 def plain(home: str) -> str:
-    """The folder by a name that the emulator can read. Its settings end a path at a space and an option at a comma, and
-    the path of a socket has at most 107 letters. A folder with another name gets a link to it in /tmp."""
-    if re.fullmatch(r"[^\s,]{1,85}", home):
+    """The folder by a name that every program here can read. The emulator's settings end a path at a space and an option at a
+    comma, a shell and a search for files read other signs, and the path of a socket has at most 107 letters.
+    A folder with another name gets a link to it in /tmp."""
+    if re.fullmatch(r"[\w./+@:~=-]{1,85}", home):
         return home
     link = "/tmp/tvs-%d-%s" % (os.getuid(), hashlib.sha1(home.encode()).hexdigest()[:10])
     if not os.path.lexists(link):
