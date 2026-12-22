@@ -196,10 +196,11 @@ def memory_was_full(version: str) -> bool:
     return False
 
 
-def taken(port: int) -> bool:
+def taken(port: int, kind: int = socket.SOCK_STREAM) -> bool:
     """Does a program listen on this port, on any address of this computer? The emulator asks in the same way."""
-    with socket.socket() as probe:
-        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    with socket.socket(socket.AF_INET, kind) as probe:
+        if kind == socket.SOCK_STREAM:  # for UDP it would hide a listener that has it too
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             probe.bind(("", port))
             return False
@@ -207,9 +208,32 @@ def taken(port: int) -> bool:
             return True
 
 
-def free_slot() -> Optional[int]:
-    """The first ten ports that the emulator will take: it leaves ten out when one of their three has a listener."""
-    return next((n for n in range(MOST) if not any(taken(26100 + 10 * n + port) for port in (1, 2, 3))), None)
+@contextlib.contextmanager
+def free_slot() -> Iterator[int]:
+    """The first ten ports, and the display that goes with them, that a TV can have. The emulator chooses for itself, and
+    leaves ten out when one of their three has a listener: so those that are passed over here have one while it starts.
+    The caller holds ports()."""
+    passed, why = [], Refused("no-ports")
+    try:
+        for n in range(MOST):
+            first = 26100 + 10 * n
+            try:
+                if not any(taken(first + port, kind) for port in (1, 2, 3) for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM)):
+                    free_display(77 + n)
+                    break
+            except Refused as error:
+                why = error
+            except PermissionError:
+                pass  # another user's program left its lock there
+            for port in (1, 2, 3):
+                with contextlib.suppress(OSError):
+                    passed.append(socket.create_server(("", first + port)))
+        else:
+            raise why
+        yield n
+    finally:
+        for one in passed:
+            one.close()
 
 
 SHARED = "/tmp"  # not TMPDIR, which two programs of one person can have different
@@ -414,11 +438,7 @@ def launch(version, files, graphics, held=False, save=None):
         file.write(CONFIG.format(skin=here + "/skin", tvs=TVS, version=version, memory=TV_MB, folder=here, disk=disk, swap=swap, kept="" if held else ",snapshot=on", program=images.PROGRAM, kernel=kernel, devices="" if held else DEVICES))
         if save:
             file.write("-incoming exec:cat<%s/save/state\n" % here)
-    with ports():  # the emulator takes the first free port by itself, so one starts at a time
-        slot = free_slot()
-        if slot is None:
-            raise Refused("no-ports")
-        free_display(77 + slot)
+    with ports(), free_slot() as slot:  # the emulator takes the first free port by itself, so one starts at a time
         with open(here + "/logs/run.log", "w") as log:
             group = own_group()
             if group:
