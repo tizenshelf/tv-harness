@@ -10,10 +10,13 @@ EMULATOR=; SAVER=; GRAPHICS=; show_display $((77 + $2)) "$TV" || exit 1
 export LD_LIBRARY_PATH=$BIN:$TVS_HOME/programs/usr/lib VIGS_SYNC_READ_PIXELS=1 # as Samsung's emulator.sh
 # The window at full size in the corner: the TV's screen is 1920x1080 at 12,12 (keys.py, view.py).
 printf '[General]\ncontroller.dock=34\ncontroller.index=0\nwindow.ontop=false\nwindow.scale=100\nwindow.x=0\nwindow.y=0\n' > "$TV/gui.property"
-# The processor's own clock where this computer trusts it too: each look at the hpet clock, which is
-# Samsung's setting, leaves the virtual machine (185 % processor against 137 % in the same animation).
+# The processor's own clock where this computer trusts it too: each look at the hpet clock, which is Samsung's setting,
+# leaves the virtual machine (Home was complete after 81 s and not 12). In a virtual machine, and so in Windows' Linux,
+# this computer's clock has another name, and the host makes it from the processor's.
 CLOCK=clocksource=hpet
-[ "$(cat /sys/devices/system/clocksource/clocksource0/current_clocksource 2>/dev/null)" != tsc ] || CLOCK="clocksource=tsc tsc=reliable"
+case $(cat /sys/devices/system/clocksource/clocksource0/current_clocksource 2>/dev/null) in
+  tsc|kvm-clock|hyperv_clocksource_tsc_page) CLOCK="clocksource=tsc tsc=reliable" ;;
+esac
 ulimit -c 0 # the emulator dumps a 400 MB core at every stop
 cd "$BIN" || exit 1
 TMPDIR=$TV nice -n 10 ./emulator-x86_64 --conf "$TV/vm.conf" -q -append "vm_name=${TV##*/} console=ttyS0 video=LVDS-1:1920x1080-32@60 dpi=254 host_ip=10.0.2.2 ip=10.0.2.15:10.0.2.2:10.0.2.2:255.255.255.0::eth0:none:10.0.2.3 $CLOCK consoleblank=0 $TVS_HOLD" &
