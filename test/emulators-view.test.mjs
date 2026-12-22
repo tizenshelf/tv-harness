@@ -35,6 +35,7 @@ async function open(t, tvs, { far, ...options } = {}) {
       return answer.write(Buffer.alloc(8));
     }
     if (request.method === "POST") view.posts.push(request.url);
+    if (request.url.startsWith("/install/")) return; // a slow network: the app is still on its way
     answer.end();
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -109,4 +110,22 @@ test("a reason that this page does not know is shown and stops nothing", async (
   await page.getByText("From-tomorrow.").waitFor();
   view.tell([{ ...on("7", 79) }]);
   await page.waitForFunction("tiles['7']");
+});
+
+test("keys go on while an app is sent, and an app that nobody takes ends", async (t) => {
+  const { page, view } = await open(t, [on("9", 77)]);
+  await page.locator(".pic").click();
+  await page.locator("input[type=file]").setInputFiles({
+    name: "a.wgt",
+    mimeType: "application/zip",
+    buffer: Buffer.from("PK")
+  });
+  await page.keyboard.press("ArrowRight");
+  await page.evaluate("line");
+  assert.deepEqual(
+    view.posts.filter((url) => !url.startsWith("/open")),
+    ["/install/9", "/press/9/Right", "/release/9"]
+  );
+  await page.evaluate("answered = Date.now() - 31000; [...sending].length");
+  await page.getByText("The app did not reach Tizen 9. Send it again.").waitFor();
 });
