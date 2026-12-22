@@ -148,8 +148,9 @@ def check_computer(count, taken=0):
     """Says what is missing before anything is downloaded. count: this TV and those whose start is not over, which have
     taken some of their memory already."""
     computer.check()
-    if free_disk() < count * LOW_DISK_MB:
-        raise Refused("no-disk", free=free_disk(), needs=count * LOW_DISK_MB)
+    free = images.unpromised()
+    if free < count * LOW_DISK_MB:
+        raise Refused("no-disk", free=max(0, free), needs=count * LOW_DISK_MB)
     need = count * MEMORY_MB + KEEP_MB - taken
     if free_memory() < need:
         for version, tv in running().items():
@@ -290,26 +291,25 @@ def keep(version, files, save, say, graphics):
     with boot_turn(say):
         say("preparing", step="save")
         for old in glob.glob(os.path.join(os.path.dirname(save), "saved-*")):
-            if not old.startswith(save + "-") or free_disk() < 4 << 10:
+            if not old.startswith(save + "-") or images.unpromised() < 4 << 10:
                 shutil.rmtree(old)
-        if free_disk() < 4 << 10:
-            raise Problem("it needs 4 GB of free disk, and %d MB are free" % free_disk())
-        os.makedirs(new)
-        run = launch(version, files, graphics, held=True)
-        try:
-            wait_ready(here + "/root.sock", run, 240)
-            if rootsh.run(here + "/root.sock", QUIET, 90)[1]:
-                raise Problem("the held TV did not become quiet")
-            # not stopped first: a TV that is saved while it is stopped comes back stopped. QEMU stops it at the end
-            for command in ("migrate_set_speed 8G", 'migrate "exec:cat > %s/state"' % new):
-                monitor(here + "/monitor.sock", command)
-            if "completed" not in monitor(here + "/monitor.sock", "info migrate"):
-                raise Problem("the TV could not be saved")
-            for name in ("disk.raw", "swap.img"):
-                os.replace(os.path.join(here, name), os.path.join(new, name))
-            os.replace(new, save + "-" + drawn_by(version))
-        finally:
-            end(run)
+        with images.space(4 << 10, here):
+            os.makedirs(new)
+            run = launch(version, files, graphics, held=True)
+            try:
+                wait_ready(here + "/root.sock", run, 240)
+                if rootsh.run(here + "/root.sock", QUIET, 90)[1]:
+                    raise Problem("the held TV did not become quiet")
+                # not stopped first: a TV that is saved while it is stopped comes back stopped. QEMU stops it at the end
+                for command in ("migrate_set_speed 8G", 'migrate "exec:cat > %s/state"' % new):
+                    monitor(here + "/monitor.sock", command)
+                if "completed" not in monitor(here + "/monitor.sock", "info migrate"):
+                    raise Problem("the TV could not be saved")
+                for name in ("disk.raw", "swap.img"):
+                    os.replace(os.path.join(here, name), os.path.join(new, name))
+                os.replace(new, save + "-" + drawn_by(version))
+            finally:
+                end(run)
 
 
 def end(run):
