@@ -3,12 +3,29 @@
 (client.py). It ends by itself when nobody needs it, and can be killed at any time: the TVs go on, and the next one finds them."""
 import fcntl, json, os, shutil, socket, socketserver, sys, threading, time
 
-import client, fleet, images, tv, view
+import client, fleet, images, keys, tv, view
 
 IDLE_S = 600
 
 
-CALLS = {"install": fleet.install}
+def press(version, names):
+    """The keys of the drawn remote wait for nothing. The others (digits, colours) go the way of the commands."""
+    display = fleet.tvs[version].facts["display"]
+    if not display or not all(name in keys.REMOTE for name in names):
+        return tv.press(version, names)
+    for n, name in enumerate(names):
+        time.sleep(tv.KEY_GAP_S if n else 0)
+        view.Camera.stir(display)
+        why = view.Hand.do(display, "down " + name) or view.Hand.do(display, "up")
+        if why:
+            raise images.Problem("the key %s did not reach Tizen %s: %s" % (name, version, why))
+
+
+# What a client may run here, and how it is called when another one waits for it.
+CALLS = {"install": (fleet.install, "an install"), "shell": (tv.shell, "a command of tvs"), "press": (press, "keys"), "open_app": (tv.open_app, "an app that opens"),
+         "close": (tv.close, "an app that closes"), "open_with_devtools": (tv.open_with_devtools, "an app that opens"), "evaluate": (tv.evaluate, "an app"),
+         "developer_mode": (tv.developer_mode, "Developer Mode"), "open_apps": (tv.open_apps, "Apps"), "apps_focused": (tv.apps_focused, "Apps"),
+         "wait_for_video": (tv.wait_for_video, "Live TV, which stops"), "forward": (tv.forward, "a port")}
 doing: list[str] = []  # the calls that run now
 
 
@@ -57,18 +74,26 @@ class Handler(view.Handler):
         super().do_POST()
 
     def do(self, name, arguments):
-        """Runs a function for a client. It goes on when the client has gone."""
+        """Runs a function for a client, which hears what it waits for. Once begun, it goes on when the client has gone."""
         self.send_response(200)
         self.end_headers()
         self.wfile.flush()  # from here on the client knows that it was taken
-        doing.append(name)
+        does, what = CALLS[name]
+        doing.append(what)
+        said = {}
+
+        def tell(waits):
+            line = json.dumps({"waits": waits} if said.get("waits") != waits else {})
+            said["waits"] = waits
+            self.wfile.write(line.encode() + b"\n")
+        tv.asked.set((what, tell))
         try:
-            said = {"done": CALLS[name](*arguments)}
+            answer = {"done": does(*arguments)}
         except Exception as error:
-            said = {"error": images.in_words(error), "silent": isinstance(error, OSError)}
+            answer = {"error": images.in_words(error), "silent": isinstance(error, OSError)}
         finally:
-            doing.remove(name)
-        self.wfile.write(json.dumps(said).encode())
+            doing.remove(what)
+        self.wfile.write(json.dumps(answer).encode())
 
 
 def alone() -> bool:

@@ -1,6 +1,6 @@
 """One emulated TV: start it, know what runs, run a command in it, install an app, stop it."""
-import base64, ctypes.util, fcntl, functools, glob, hashlib, http.server, os, re, secrets, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, zipfile, zlib
-from typing import Any, Optional
+import base64, collections, contextlib, contextvars, ctypes.util, fcntl, functools, glob, hashlib, http.server, os, re, secrets, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, zipfile, zlib
+from typing import Any, Callable, Iterator, Optional
 
 import devtools, images, rootsh, sign
 from images import HERE, HOME, LOW_DISK_MB, NoAnswer, Problem, Refused, free_disk, in_words, reason
@@ -695,24 +695,68 @@ def developer_mode(version):
     return {"mode": found.get("mode"), "address": found.get("ip")}
 
 
+def forward(version: str, address: str, port: int) -> str:
+    """Lets a port of the TV answer at an address of this computer. Returns what QEMU's monitor says."""
+    link = folder(version) + "/monitor.sock"
+    monitor(link, "hostfwd_remove tcp:%s:%d" % (address, port))
+    return monitor(link, "hostfwd_add tcp:%s:%d-10.0.2.15:%d" % (address, port, port))
+
+
 def wait_for_video(version):
     """Returns when a video can have the scaler: a start returns before Live TV is stopped, so that it is fast."""
     shell(version, "i=0; while [ ! -e %s ] && [ $i -lt 300 ]; do sleep 0.2; i=$((i+1)); done" % LIVE_TV_GONE, 90)
 
 
+class Line:
+    """The root channel of a TV takes one command at a time. Who came first is first, and who waits hears for what."""
+
+    def __init__(self) -> None:
+        self.waiting: list[list[str]] = []
+        self.moved = threading.Condition()
+
+    @contextlib.contextmanager
+    def turn(self) -> Iterator[None]:
+        what, tell = asked.get()
+        me = [what]
+        with self.moved:
+            self.waiting.append(me)
+            try:
+                while self.waiting[0] is not me:
+                    tell(self.waiting[0][0])  # raises when the client has gone: its command never runs
+                    self.moved.wait(1)
+            except BaseException:
+                self.leave(me)
+                raise
+        try:
+            yield
+        finally:
+            with self.moved:
+                self.leave(me)
+
+    def leave(self, me: list[str]) -> None:
+        self.waiting = [one for one in self.waiting if one is not me]
+        self.moved.notify_all()
+
+
+lines: "collections.defaultdict[str, Line]" = collections.defaultdict(Line)
+# What a client asked for, in words, and how it hears what it waits for (service.py).
+asked: "contextvars.ContextVar[tuple[str, Callable[[str], object]]]" = contextvars.ContextVar("asked", default=("the service", lambda what: None))
+
+
 def shell(version: str, command: str, seconds: float = 60) -> tuple[str, int]:
-    try:
-        return rootsh.run(folder(version) + "/root.sock", command, seconds)
-    except OSError:
-        now = running().get(version)
-        if not now:
-            raise Problem("Tizen %s %s\n       Start it: tvs start %s" % (version, ended(version, None) or "was stopped", version))
-        halt = halted(version)
-        if halt == "full":
-            raise NoAnswer("Tizen %s stands still: the disk of this computer is full\n       Free some space, then try again: the TV goes on where it was" % version)
-        if halt == "goes on":
-            raise NoAnswer("Tizen %s stood still, because the disk of this computer was full\n       It goes on now: try again" % version)
-        raise NoAnswer("Tizen %s did not answer in %g seconds\n       Try again, or stop it and start it again: tvs stop %s" % (version, seconds, version))
+    with lines[version].turn():
+        try:
+            return rootsh.run(folder(version) + "/root.sock", command, seconds)
+        except OSError:
+            now = running().get(version)
+            if not now:
+                raise Problem("Tizen %s %s\n       Start it: tvs start %s" % (version, ended(version, None) or "was stopped", version))
+            halt = halted(version)
+            if halt == "full":
+                raise NoAnswer("Tizen %s stands still: the disk of this computer is full\n       Free some space, then try again: the TV goes on where it was" % version)
+            if halt == "goes on":
+                raise NoAnswer("Tizen %s stood still, because the disk of this computer was full\n       It goes on now: try again" % version)
+            raise NoAnswer("Tizen %s did not answer in %g seconds\n       Try again, or stop it and start it again: tvs stop %s" % (version, seconds, version))
 
 
 full: set[str] = set()  # the TVs that stood still when this process last looked
@@ -825,7 +869,7 @@ def install(app, names, replace=False, launch=True):
                                                 if text.strip() else "the TV gave no result")
                 except (OSError, TimeoutError) as error:
                     results[version] = str(error)
-            threads = [threading.Thread(target=one, args=(version,)) for version in names]
+            threads = [threading.Thread(target=contextvars.copy_context().run, args=(one, version)) for version in names]
             for thread in threads:
                 thread.start()
             for thread in threads:
