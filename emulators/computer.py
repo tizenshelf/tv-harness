@@ -259,8 +259,13 @@ def repair(findings, yes):
 
 def with_new_groups():
     """A new group counts from the next login on. sudo makes one for the rest of this setup, as the same person."""
-    me = pwd.getpwuid(os.getuid()).pw_name
-    waits = [device for device in ["/dev/kvm"] if os.path.exists(device) and not os.access(device, os.W_OK) and me in grp.getgrgid(os.stat(device).st_gid).gr_mem]
+    me, device = pwd.getpwuid(os.getuid()).pw_name, "/dev/kvm"
+    if not os.path.exists(device) or os.access(device, os.W_OK):
+        return
+    try:
+        waits = me in grp.getgrgid(os.stat(device).st_gid).gr_mem
+    except KeyError:  # in a container the group can have no name
+        return
     if not waits or "TVS_AGAIN" in os.environ or not shutil.which("sudo"):
         return
     kept = ["%s=%s" % (name, os.environ[name]) for name in ("HOME", "PATH", "TERM", "LANG", "XDG_RUNTIME_DIR", "XDG_DATA_HOME", "DBUS_SESSION_BUS_ADDRESS", "TVS_HOME", "TVS_GRAPHICS", "NO_COLOR") if name in os.environ]
