@@ -949,6 +949,21 @@ class Memory(unittest.TestCase):
     def test_a_tv_has_its_memory_also_when_the_emulator_does_not_answer(self):
         self.assertEqual(self.give_back(1600, [])[1][-1], "balloon 2048")
 
+    def test_the_tvs_are_asked_side_by_side_and_one_that_fails_stops_no_start(self):
+        free, together = [1000], threading.Barrier(3)
+
+        def give_back(version):
+            together.wait(5)
+            if version == "6.0":
+                raise images.NoAnswer("Tizen 6.0 did not answer")
+            if version == "7":
+                raise ValueError("a damaged answer")
+            free[0] = 9000
+        with mock.patch.multiple(tv, give_back=give_back, free_memory=lambda: free[0], running=lambda: dict.fromkeys(("6.0", "7", "9"), {"ready": True})), \
+                mock.patch.object(tv.computer, "check"), mock.patch.object(images, "free_disk", lambda: 50000), mock.patch.object(threading, "excepthook") as fault:
+            tv.check_computer(1)
+        fault.assert_not_called()
+
     def test_a_tv_that_needs_its_memory_keeps_it(self):
         self.assertEqual(self.give_back(500, []), (0, []))
 
