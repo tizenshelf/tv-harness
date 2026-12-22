@@ -316,11 +316,12 @@ class Images(unittest.TestCase):
 
 class Home(unittest.TestCase):
     def test_a_folder_that_the_emulator_cannot_read_gets_a_plain_name(self):
-        with tempfile.TemporaryDirectory(prefix="a b,c") as home:
-            link = images.plain(home)
-            self.addCleanup(os.remove, link)
-            self.assertRegex(link, r"^/tmp/[\w-]+$")
-            self.assertEqual((os.path.realpath(link), images.plain(home), images.plain("/x/y")), (os.path.realpath(home), link, "/x/y"))
+        for name in ("a b,c", "a[1]", "a&b", "it's", "$x", "(y)"):
+            with self.subTest(name), tempfile.TemporaryDirectory(prefix=name) as home:
+                link = images.plain(home)
+                self.addCleanup(os.remove, link)
+                self.assertRegex(link, r"^/tmp/[\w-]+$")
+                self.assertEqual((os.path.realpath(link), images.plain(home), images.plain("/x/y")), (os.path.realpath(home), link, "/x/y"))
 
     def emulator(self, conf):
         """A program that looks like the emulator of the TV with this file."""
