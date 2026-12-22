@@ -437,7 +437,7 @@ def launch(version, files, graphics, held=False, save=None):
         if run.poll() is None:
             try:
                 only_here(here + "/monitor.sock", 26100 + 10 * slot)
-            except Problem:
+            except (Problem, OSError):  # also a monitor that says nothing: the emulator would run on without an owner
                 end_group(run.pid)
                 raise
     return run
@@ -462,7 +462,7 @@ def free_display(number: int) -> None:
 def only_here(link, first):
     """Samsung's emulator opens the TV's developer port, and the one after it, to the whole network. QEMU opens them again for this computer only."""
     for n in (1, 2):
-        said = monitor(link, "hostfwd_remove tcp::%d" % (first + n)) + monitor(link, "hostfwd_add tcp:127.0.0.1:%d-10.0.2.15:%d" % (first + n, 26100 + n))
+        said = monitor(link, "hostfwd_remove tcp::%d" % (first + n), 20) + monitor(link, "hostfwd_add tcp:127.0.0.1:%d-10.0.2.15:%d" % (first + n, 26100 + n), 20)
         if "removed" not in said or "could not" in said:
             raise Problem("the TV's developer port did not close to the network")
 
