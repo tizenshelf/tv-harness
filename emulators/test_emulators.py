@@ -1090,7 +1090,7 @@ class Memory(unittest.TestCase):
             if version == "7":
                 raise ValueError("a damaged answer")
             free[0] = 9000
-        with mock.patch.multiple(tv, give_back=give_back, free_memory=lambda: free[0], running=lambda: dict.fromkeys(("6.0", "7", "9"), {"ready": True})), \
+        with mock.patch.multiple(tv, give_back=give_back, free_memory=lambda: free[0], running=lambda: dict.fromkeys(("6.0", "7", "9"), {"ready": True, "age": 99})), \
                 mock.patch.object(tv.computer, "check"), mock.patch.object(images, "free_disk", lambda: 50000), mock.patch.object(threading, "excepthook") as fault:
             tv.check_computer(1)
         fault.assert_not_called()
@@ -1382,6 +1382,12 @@ class View(unittest.TestCase):
                 time.sleep(0.05)
             camera.leave()
         self.assertEqual(rates[:3], ["25", "8", "8"])
+
+    def test_a_camera_that_cannot_start_ends_the_ones_before_it(self):
+        ended, first = [], mock.Mock(leave=lambda: ended.append("first"))
+        with mock.patch.object(view.Camera, "use", side_effect=[first, FileNotFoundError(2, "No such file", "ffmpeg")]):
+            self.assertEqual(self.ask(self.here, "/feed?77.480.8,77.960.8")[0], 200)
+        self.assertEqual(ended, ["first"])
 
     def test_pictures_end_with_the_screen_that_they_show(self):
         film = ["bash", "-c", "printf 'content-length: 3\\r\\n\\r\\nabc'; exec sleep 60"]
