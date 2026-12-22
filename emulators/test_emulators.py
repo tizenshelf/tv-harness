@@ -1566,8 +1566,28 @@ class Check(unittest.TestCase):
         self.assertIn("adaptive VP9: refused (unsupported)", line)
         self.assertIn("tool: no answer", check.video_line({"version": "9", "tool": "no answer"}))
         self.assertIn("a video plays", check.video_line({"version": "9", "site": "a video plays (1920x1080) 30 s after the app opened"}))
-        page = open(HERE + "/video.html").read()
+        page = tv.read(HERE + "/video.html")
         self.assertEqual(sorted(check.FILMS), sorted(re.findall(r'"([a-z0-9-]+\.(?:mp4|webm))"', page)))
+
+    def test_a_tv_that_stops_ends_its_own_starts_only_and_all_that_was_seen_is_said(self):
+        runs, left = [], {"9": 2, "10": 99}
+
+        def press(version, *_):
+            left[version] -= 1
+            if left[version] < 0:
+                raise images.Problem("Tizen %s stopped\n       Start it: tvs start %s" % (version, version))
+
+        def shell(version, command, seconds=60):
+            return ("result : launched pid = 7" if "app_launcher -s" in command else "", 0)
+        command = importlib.machinery.SourceFileLoader("tvs", HERE + "/tvs").load_module()
+        up = {version: {"display": 77, "state": "on"} for version in left}
+        with tempfile.TemporaryDirectory() as here, mock.patch.multiple(client, press=press, shell=shell, close=lambda version, app: press(version), running=lambda: up), \
+                mock.patch.object(check, "still", lambda display: b""), mock.patch.object(check, "dark", lambda *_: False), \
+                mock.patch.object(check, "Screen", side_effect=OSError("no picture")), mock.patch.object(command, "targets", lambda given: up), mock.patch("builtins.print", runs.append), \
+                self.assertRaises(SystemExit) as ended:
+            command.check_app(mock.Mock(app="A.App", video=False, version=[], starts=3, watch=0, folder=here, json=True))
+        nine, ten = json.loads(runs[0])
+        self.assertEqual((len(nine["starts"]), nine["starts"][-1]["why"], len(ten["starts"]), ended.exception.code), (3, "Tizen 9 stopped", 3, 1))
 
     def test_a_website_in_a_frame_of_the_app_is_told_no_to_av1_and_its_video_is_found(self):
         page = """const site = (videos) => ({ document: { body: {}, querySelectorAll: () => videos }, frames: [], navigator: {},
