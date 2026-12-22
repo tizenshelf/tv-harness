@@ -263,6 +263,8 @@ def start(version, say, graphics="auto", live_tv=False):
             return
         if tv:  # the tvs that started it was ended, and nobody gives this TV what it waits for
             stop(version)
+        if os.path.exists(folder(version) + "/stopped"):
+            os.remove(folder(version) + "/stopped")  # from the last stop: from here on it means this start
         start_alone(version, say, graphics, live_tv)
 
 
