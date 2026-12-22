@@ -1,0 +1,204 @@
+"""The TVs of this home: the state of each, the one job that changes it, and what the clients are told.
+
+A state is one of off, downloading, preparing, starting, on, halted, stopping, failed, ended. It comes with a reason or a step, as a
+code with numbers: the words are the client's. What can be seen wins over what was written: a TV's process, and its file "ready".
+The rest is written at each change, beside the TV's folder, for the program that comes after this one."""
+import json, os, select, threading, time
+from typing import Any, Optional
+
+import images, tv
+
+UNDER_WAY = ("downloading", "preparing", "starting")
+SEEN = ("pid", "display", "port", "graphics", "lost_card", "repair")
+changed = threading.Condition()  # guards all that is below, and wakes who waits for news
+number = 0  # of the last change
+BOOT = tv.read("/proc/sys/kernel/random/boot_id").strip()
+
+
+def keep(name: str, data: dict[str, Any]) -> None:
+    """Writes a small file for the next service. It is the owner's alone, and old when this computer has started again."""
+    path = os.path.join(tv.TVS, name + ".json")
+    try:
+        os.makedirs(tv.TVS, exist_ok=True)
+        with os.fdopen(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
+            json.dump(dict(data, boot=BOOT), file)
+        os.replace(path + ".new", path)
+    except OSError:
+        pass  # a full disk: the TVs go on, and only a new service would not know this
+
+
+def kept(name: str) -> dict[str, Any]:
+    try:
+        data = json.loads(tv.read(os.path.join(tv.TVS, name + ".json")))
+        return data if data["boot"] == BOOT else {}
+    except (ValueError, KeyError):
+        return {}
+
+
+def tell() -> int:
+    """Wakes who waits for news. The caller holds `changed`. Returns the number of this change."""
+    global number
+    number += 1
+    changed.notify_all()
+    return number
+
+
+class Tv:
+    def __init__(self, version: str) -> None:
+        was = kept(version)
+        self.version, self.number, self.watched = version, 0, None
+        self.job: Optional[threading.Thread] = None  # what changes the state now
+        self.facts: dict[str, Any] = dict({"state": "off", "reason": None, "step": None, "since": time.time()}, **was, app=None, picture=False, downloaded=False, **dict.fromkeys(SEEN))
+        self.facts.pop("boot", None)
+
+    def set(self, **facts: Any) -> None:
+        with changed:
+            now = dict(self.facts, **facts)
+            if now == self.facts:
+                return
+            if now["state"] != self.facts["state"]:
+                now["since"] = time.time()
+            told, self.facts, self.number = self.facts, now, tell()
+            if (now["state"], now["reason"]) != (told["state"], told["reason"]):
+                keep(self.version, {name: now[name] for name in ("state", "reason", "since")})
+
+    def shown(self) -> dict[str, Any]:
+        """As a client gets it: seconds in this state, and not a time of this computer's clock."""
+        shown = dict(self.facts, version=self.version, year=images.YEARS[self.version], age=max(0, round(time.time() - self.facts["since"], 1)))
+        del shown["since"]
+        return shown
+
+    # ---- what can be seen
+    def see(self, t: Optional[dict[str, Any]], low: bool) -> None:
+        """t: what running() says of this TV. low: the disk is nearly full, and QEMU halts a TV that writes."""
+        state, why = self.facts["state"], self.facts["reason"]
+        if self.job:
+            pass  # the job says it
+        elif t and t["ready"]:
+            state, why = ("halted", {"code": "no-disk"}) if low and tv.halted(self.version) == "full" else ("on", None)
+        elif t:
+            state, why = ("starting", None) if tv.start_lock(self.version).held() else ("failed", {"code": "not-finished"})
+        elif state in ("on", "halted"):  # a stop takes "ready" away, a crash does not
+            state, why = ("ended", {"code": "by-itself"}) if os.path.exists(tv.folder(self.version) + "/ready") else ("off", None)
+        elif state in UNDER_WAY:
+            state, why = "failed", {"code": "not-finished"}
+        elif state == "stopping":
+            state, why = "off", None
+        seen = dict(t, **dict(zip(("lost_card", "repair"), tv.lost_card(t["graphics"])))) if t else {}
+        if not t:
+            self.set(picture=False, app=None)
+        self.set(state=state, reason=why, downloaded=images.have(self.version), **{name: seen.get(name) for name in SEEN})
+        if t and t["pid"] != self.watched:
+            self.watched = t["pid"]
+            threading.Thread(target=self.watch, args=(t["pid"],), daemon=True).start()
+
+    def watch(self, pid: int) -> None:
+        """Hears at once of the end of an emulator, whoever started it."""
+        try:
+            process, end = os.pidfd_open(pid), select.poll()
+            end.register(process, select.POLLIN)
+            end.poll()
+            os.close(process)
+        except OSError:
+            pass  # it has ended already
+        look()
+
+    # ---- jobs
+    def begin(self, state: str, work: Any, *more: Any) -> None:
+        """The caller holds `changed`."""
+        self.job = threading.Thread(target=work, args=(self.job, *more), daemon=True)
+        self.set(state=state, reason=None, step=None)
+        self.job.start()
+
+    def end(self, state: str, why: Optional[dict[str, Any]] = None) -> None:
+        with changed:
+            if self.job is threading.current_thread():  # else a stop came, and says how it ends
+                self.job = None
+                self.set(state=state, reason=why, step=None)
+        look()
+
+    def start(self, graphics: str = "auto", live_tv: bool = False) -> bool:
+        """False: it is on, or somebody starts it already."""
+        with changed:
+            if self.facts["state"] in (*UNDER_WAY, "on", "halted"):
+                return False
+            self.begin("starting", self.starting, graphics, live_tv)
+            return True
+
+    def starting(self, before: Optional[threading.Thread], graphics: str, live_tv: bool) -> None:
+        def say(state: str, **step: Any) -> None:
+            with changed:
+                if self.job is not threading.current_thread():
+                    raise images.Refused("stopped")
+                self.set(state=state, step=step)
+        try:
+            if before:
+                before.join()
+            tv.check_computer(1)
+            tv.start(self.version, say, graphics, live_tv)
+        except Exception as error:  # a person must read about each of them
+            return self.end("failed", images.reason(error))
+        self.end("on")
+
+    def stop(self) -> None:
+        """Also a TV that is off: its failed start, or that it ended by itself, is said until somebody closes it."""
+        with changed:
+            if self.facts["state"] != "stopping":
+                self.begin("stopping", self.stopping)
+
+    def stopping(self, before: Optional[threading.Thread]) -> None:
+        try:
+            tv.stop(self.version)
+            while before and before.is_alive():  # a start that was on its way to the emulator
+                before.join(0.2)
+                tv.stop(self.version)
+        except Exception as error:
+            return self.end("failed", images.reason(error))
+        self.end("off")
+
+    def install(self, app: str, after: Any) -> None:
+        """Installs and opens an app. What it does is said beside the state, and how it ended for a while."""
+        def run() -> None:
+            try:
+                problem = tv.install(app, [self.version])[1][self.version]
+                self.note({"code": "failed", "text": problem} if problem else {"code": "installed"}, 30 if problem else 4)
+            except Exception as error:
+                self.note({"code": "failed", "text": images.in_words(error)}, 30)
+            finally:
+                after()
+        self.set(app={"code": "installing"})
+        threading.Thread(target=run, daemon=True).start()
+
+    def note(self, app: dict[str, Any], seconds: float) -> None:
+        self.set(app=app)
+        gone = threading.Timer(seconds, lambda: self.facts["app"] is app and self.set(app=None))
+        gone.daemon = True
+        gone.start()
+
+
+def look() -> None:
+    """Sets each TV to what can be seen of it now."""
+    with looking:
+        before = {one: one.number for one in tvs.values()}
+        up, low = tv.running(), images.free_disk() < images.LOW_DISK_MB
+        for one, was in before.items():
+            if one.number == was:  # else a job ended meanwhile: what we saw is old
+                one.see(up.get(one.version), low or one.facts["state"] == "halted")
+
+
+def follow() -> None:
+    """What nobody tells: a TV that another program started, a full disk, a display that is there now."""
+    while True:
+        look()
+        time.sleep(0.5 if any(one.job for one in tvs.values()) else 2)
+
+
+def news(seen: int, seconds: float) -> tuple[int, list[dict[str, Any]]]:
+    """The TVs that changed since the change `seen`, and the number of the last change. Waits so long for one."""
+    with changed:
+        changed.wait_for(lambda: number > seen, seconds)
+        return number, [one.shown() for one in tvs.values() if one.number > seen]
+
+
+looking = threading.Lock()
+tvs: dict[str, Tv] = {version: Tv(version) for version in images.YEARS}

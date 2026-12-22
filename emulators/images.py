@@ -6,7 +6,7 @@ downloaded. Each package is compared with the SHA-256 in Samsung's own list.
 """
 import errno, fcntl, glob, hashlib, http.client, io, os, re, shutil, stat, subprocess, sys, time, urllib.request, zipfile
 
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import sign
 
@@ -32,8 +32,38 @@ EMULATOR = r"tv-samsung-(emulator-qemu-x86|emulator-lib|libav)"  # the newest em
 LICENCE = r"tv-samsung-emulator-qemu-common"  # a small package that holds Samsung's licence
 
 
+# Why a TV is not on, by its code. The page (view.html) has words of its own for them.
+WORDS = {
+    "no-memory": "this start needs %(needs)d MB of free memory (%(each)d for each TV, %(keep)d for your other programs), and %(free)d MB are free\n"
+                 "       Stop a TV, or close other programs",
+    "no-disk": "the disk is nearly full: %(free)d MB are free, and %(needs)d are needed\n       Free some space, then start again",
+    "no-ports": "ten TVs run already, and the emulator has ports for ten\n       Stop one: tvs stop <version>",
+    "no-kvm": "/dev/kvm cannot be used\n       Turn on virtualisation in the firmware, and add yourself to the group kvm: sudo usermod -aG kvm $USER",
+    "missing-programs": "this computer does not have: %(names)s\n       Install: %(install)s",
+    "display-taken": "another program uses the display :%(display)d, which this TV needs\n       End that program (its process is %(pid)s), then start the TV again",
+    "no-licence": "Samsung's licence is not accepted yet. Run in a terminal: tvs get 9",
+    "emulator-ended": "its emulator ended: %(said)s\n       Start it again. If it ends again, see when-it-fails.md",
+    "stopped": "it was stopped while it started",
+    "not-finished": "did not finish its start",
+    "by-itself": "stopped by itself",
+}
+
+
 class Problem(Exception):
-    """What went wrong, and what the person can do about it."""
+    """What went wrong, and what the person can do about it: a code of WORDS with its numbers, or words."""
+
+    def __init__(self, what: str, **facts: Any) -> None:
+        self.reason = dict(facts, code=what) if what in WORDS else {"code": "other", "text": what}
+        super().__init__(words(self.reason))
+
+
+def words(why: dict[str, Any]) -> str:
+    return WORDS[why["code"]] % why if why["code"] in WORDS else why["text"]
+
+
+def reason(error: BaseException) -> dict[str, Any]:
+    """An error for a program: its code and numbers. "other" has words."""
+    return error.reason if isinstance(error, Problem) else {"code": "other", "text": in_words(error)}
 
 
 def plain(home: str) -> str:
@@ -199,7 +229,7 @@ def unpack(path, folder):
 
 def fetch(version, pattern, folder, say):
     """Downloads and unpacks the packages of a version whose names match."""
-    say("looking for the files at Samsung")
+    say("downloading")
     listed, where = source(version)
     wanted = [p for p in listed if re.fullmatch(pattern, p["Package"])]
     if not wanted:
@@ -211,7 +241,7 @@ def fetch(version, pattern, folder, say):
 
     def tell(count):
         done[0] += count
-        say("downloading %d %% of %d MB" % (min(100, done[0] * 100 // total), total >> 20))
+        say("downloading", percent=min(100, done[0] * 100 // total), mb=total >> 20)
 
     for package in wanted:
         path = os.path.join(folder, os.path.basename(package["Path"]))
@@ -219,7 +249,7 @@ def fetch(version, pattern, folder, say):
             tell(os.path.getsize(path + ".part"))
         url, first = where(package)
         download(url, first, int(package["Size"]), package["SHA256"], path, tell)
-        say("unpacking")
+        say("preparing", step="unpack")
         unpack(path, folder)
         os.remove(path)
 
@@ -229,7 +259,7 @@ def accept_licence(given):
     folder, yes = os.path.join(HOME, "licence"), os.path.join(HOME, "licence", "accepted")
     if os.path.exists(yes):
         return
-    fetch("10", LICENCE, folder, lambda text: None)
+    fetch("10", LICENCE, folder, lambda *_, **__: None)
     with open(os.path.join(folder, "pkginfo.manifest"), errors="replace") as file:
         text = file.read()
     text = text[text.find("C-license-text:") + 15:] if "C-license-text:" in text else text
@@ -241,7 +271,7 @@ def accept_licence(given):
           "copy on this computer, so that you can install your own apps." % path)
     if not given:
         if not sys.stdin.isatty():
-            raise Problem("Samsung's licence is not accepted yet. Run in a terminal: tvs get 9")
+            raise Problem("no-licence")
         if input("Do you accept Samsung's licence? [y/N] ").strip().lower() not in ("y", "yes"):
             raise Problem("not accepted, so nothing was downloaded")
     open(yes, "w").close()
@@ -310,7 +340,7 @@ def have(version: str) -> bool:
     return one("emulimg-*", os.path.join(HOME, "images", version)) is not None
 
 
-def prepare(version: str, say: Callable[[str], object]) -> tuple[str, str, str]:
+def prepare(version: str, say: Callable[..., object]) -> tuple[str, str, str]:
     """Everything a TV of this version needs: the disk, the kernel and the skin folder."""
     if not os.path.exists(os.path.join(PROGRAM, "bin/emulator-x86_64")) or not have(version):
         accept_licence(False)
@@ -338,8 +368,8 @@ def prepare(version: str, say: Callable[[str], object]) -> tuple[str, str, str]:
             raise Problem("the files of Tizen %s are not complete\n       Delete %s and start it again: they are downloaded again" % (version, folder))
         if not os.path.exists(disk):
             if free_disk() < 5 << 10:
-                raise Refused("the disk is nearly full: %d MB are free, and Tizen %s needs 5 GB to be prepared\n       Free some space, then start it again" % (free_disk(), version))
-            say("preparing the disk, once")
+                raise Refused("no-disk", free=free_disk(), needs=5 << 10)
+            say("preparing", step="disk")
             for old in glob.glob(os.path.join(folder, "disk-*.raw")):
                 os.remove(old)
             work = os.path.join(folder, "work")

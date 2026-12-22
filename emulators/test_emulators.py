@@ -5,7 +5,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import check, devtools, images, keys, qr, rootsh, sign, standin, tv, view
+import check, devtools, fleet, images, keys, qr, rootsh, sign, standin, tv, view
 
 HERE = images.HERE
 CONFIG = '<widget xmlns:tizen="http://tizen.org/ns/widgets"><tizen:application id="AbCdEfGhIj.App" package="AbCdEfGhIj"/></widget>'
@@ -69,7 +69,7 @@ class Downloads(unittest.TestCase):
 
     def fetch(self, url):
         with mock.patch.dict(images.SOURCES, {"5.5": url}), mock.patch.object(images.time, "sleep"):
-            images.fetch("5.5", images.IMAGE, self.folder, lambda text: None)
+            images.fetch("5.5", images.IMAGE, self.folder, lambda *_, **__: None)
 
     def check(self):
         self.assertEqual(os.path.getsize(self.folder + "/data/emulimg-5.5.x86"), 200000)
@@ -210,7 +210,7 @@ class Images(unittest.TestCase):
                 os.makedirs(os.path.dirname(os.path.join(home, name)))
                 open(os.path.join(home, name), "w").close()
             with self.assertRaisesRegex(images.Problem, "the files of Tizen 9 are not complete"):
-                images.prepare("9", lambda text: None)
+                images.prepare("9", lambda *_, **__: None)
 
 
 class Home(unittest.TestCase):
@@ -288,7 +288,7 @@ class Starts(unittest.TestCase):
             return boot(save)
         with mock.patch.multiple(tv, saved=lambda *_: self.save, keep=keep, boot=noted), \
                 mock.patch.object(images, "prepare", lambda *_: ("disk", "kernel", "skin")), concurrent.futures.ThreadPoolExecutor(times) as pool:
-            for one in [pool.submit(tv.start, "9", lambda text: None) for _ in range(times)]:
+            for one in [pool.submit(tv.start, "9", lambda *_, **__: None) for _ in range(times)]:
                 one.result()
 
     def test_a_save_is_made_once_and_used_by_each_start(self):
@@ -469,7 +469,7 @@ class Halted(unittest.TestCase):
 
     def test_no_tv_starts_on_a_full_disk(self):
         with mock.patch.object(tv, "free_disk", lambda: 700), mock.patch.object(tv.shutil, "which", lambda *a, **k: "x"), mock.patch.object(tv.os, "access", lambda *a: True), \
-                mock.patch.object(tv, "extra_library", lambda name: True), self.assertRaisesRegex(images.Refused, "700 MB are free, and 2 TVs need 1000"):
+                mock.patch.object(tv, "extra_library", lambda name: True), self.assertRaisesRegex(images.Refused, "700 MB are free, and 1000 are needed"):
             tv.check_computer(2)
 
 
@@ -519,11 +519,96 @@ class Network(unittest.TestCase):
             tv.only_here("monitor.sock", 26110)
 
 
-class List(unittest.TestCase):
-    def test_the_view_reads_the_list_itself_and_starts_no_program_for_it(self):
-        with mock.patch.object(view, "listing", lambda: [{"version": "9", "state": "off"}]), mock.patch.object(view.Roster, "at", 0), \
-                mock.patch.object(view.subprocess, "run", side_effect=AssertionError("a program was started")):
-            self.assertEqual(view.Roster.now(), [{"version": "9", "state": "off", "note": ""}])
+class States(unittest.TestCase):
+    """What the clients are told of a TV, from what can be seen of it and what was written."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.up = {}
+        self.enterContext(mock.patch.multiple(tv, TVS=folder.name, running=lambda: dict(self.up), check_computer=lambda count: None))
+        self.enterContext(mock.patch.object(images, "HOME", folder.name))
+        self.enterContext(mock.patch.object(fleet, "tvs", {"9": fleet.Tv("9")}))
+        os.mkdir(folder.name + "/9")
+
+    def on(self, **more):
+        self.up["9"] = dict(pid=1 << 22, display=77, port=26101, graphics="gpu: a card", ready=True, **more)
+        open(tv.folder("9") + "/ready", "w").close()
+
+    def state(self):
+        shown = fleet.tvs["9"].shown()
+        return shown["state"], shown["reason"] and shown["reason"]["code"]
+
+    def again(self):
+        """The service was killed, and another one looks."""
+        fleet.tvs["9"] = fleet.Tv("9")
+        fleet.look()
+        return self.state()
+
+    def until(self, state):
+        seen, late = -1, time.monotonic() + 5
+        while self.state()[0] != state and time.monotonic() < late:
+            seen, _ = fleet.news(seen, 1)
+        return self.state()
+
+    def test_a_tv_that_another_program_started_and_that_ended_is_said_also_after_a_kill(self):
+        self.on()
+        fleet.look()
+        self.assertEqual(self.state(), ("on", None))
+        self.assertEqual(self.again(), ("on", None))
+        self.up.clear()
+        self.assertEqual(self.again(), ("ended", "by-itself"))
+        self.assertEqual(self.again(), ("ended", "by-itself"))
+        fleet.tvs["9"].stop()
+        self.assertEqual(self.until("off"), ("off", None))
+        self.assertEqual(self.again(), ("off", None))
+
+    def test_a_kill_in_a_start_or_a_stop_is_seen_by_the_next_one(self):
+        for state, after in (("downloading", ("failed", "not-finished")), ("starting", ("failed", "not-finished")), ("stopping", ("off", None))):
+            with self.subTest(state):
+                fleet.tvs["9"].set(state=state, reason=None)
+                self.assertEqual(self.again(), after)
+
+    def test_a_restart_of_the_computer_is_no_news(self):
+        self.on()
+        fleet.look()
+        self.up.clear()
+        with mock.patch.object(fleet, "BOOT", "another"):
+            self.assertEqual(self.again(), ("off", None))
+
+    def test_a_start_that_is_stopped_ends_off_and_one_that_fails_has_its_code_and_numbers(self):
+        going = threading.Event()
+
+        def start(version, say, graphics, live_tv):
+            say("downloading", percent=10, mb=900)
+            going.wait(5)
+            say("starting", step="save")
+        with mock.patch.object(tv, "start", start):
+            self.assertTrue(fleet.tvs["9"].start())
+            self.assertFalse(fleet.tvs["9"].start(), "it starts already")
+            self.until("downloading")
+            self.assertEqual(fleet.tvs["9"].shown()["step"], {"percent": 10, "mb": 900})
+            fleet.tvs["9"].stop()
+            going.set()
+            self.assertEqual(self.until("off"), ("off", None))
+        with mock.patch.object(tv, "start", side_effect=images.Refused("no-disk", free=3, needs=500)):
+            fleet.tvs["9"].start()
+            self.until("failed")
+        self.assertEqual(fleet.tvs["9"].shown()["reason"], {"code": "no-disk", "free": 3, "needs": 500})
+
+    def test_a_client_gets_all_and_then_only_what_changed(self):
+        seen, all_of_them = fleet.news(-1, 0)
+        self.assertEqual([one["version"] for one in all_of_them], ["9"])
+        self.assertEqual(fleet.news(seen, 0.01), (seen, []))
+        self.on()
+        fleet.look()
+        self.assertEqual([one["state"] for one in fleet.news(seen, 1)[1]], ["on"])
+
+    def test_the_page_has_words_for_every_code(self):
+        with open(HERE + "/view.html") as file:
+            page = file.read()
+        known = set(re.findall(r"^  '?([\w-]+)'?: (?:r|\(\)) =>", page[page.index("const WHY"):page.index("const STEP")], re.M))
+        self.assertEqual(known, set(images.WORDS) | {"other"})
 
 
 class Memory(unittest.TestCase):
@@ -715,7 +800,9 @@ class View(unittest.TestCase):
     def setUp(self):
         for name, value in (("PORT", 0), ("E", HERE)):
             self.enterContext(mock.patch.object(view, name, value))
-        self.enterContext(mock.patch.object(view.Roster, "now", classmethod(lambda cls: [{"version": "9", "state": "on", "display": 77}])))
+        nine = fleet.Tv("9")
+        nine.facts.update(state="on", display=77)
+        self.enterContext(mock.patch.object(fleet, "tvs", {"9": nine}))
         self.enterContext(mock.patch.object(view.Phone, "where", staticmethod(lambda: "127.0.0.2")))
         self.pressed, self.refused = [], ""
         self.enterContext(mock.patch.object(view.Hand, "do", classmethod(lambda cls, *line: self.pressed.append(line) or self.refused)))
@@ -732,7 +819,7 @@ class View(unittest.TestCase):
         self.assertEqual(self.ask(self.here, "/press/9/OK", "POST")[::2], (502, b"the TV has stopped"))
 
     def test_a_file_that_came_in_part_is_not_installed(self):
-        with mock.patch.object(view, "background", side_effect=AssertionError("it was installed")), socket.create_connection(self.here, 5) as link:
+        with mock.patch.object(fleet.Tv, "install", side_effect=AssertionError("it was installed")), socket.create_connection(self.here, 5) as link:
             link.sendall(b"POST /install/9 HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Length: 1000\r\n\r\nPK" % self.here[1])
             link.shutdown(socket.SHUT_WR)
             self.assertIn(b"only a part of the file came", link.makefile("rb").read())
@@ -798,6 +885,27 @@ class View(unittest.TestCase):
             self.assertEqual(answer.read(), struct.pack(">II", view.GONE, 0), "the page hears that it is over")
             self.assertLess(time.time() - began, 1)
             link.close()
+
+    def test_who_is_connected_is_an_event_for_this_computer_only(self):
+        there, key = self.phone()
+
+        def events(at, **headers):
+            link = http.client.HTTPConnection(*at, timeout=5)
+            self.addCleanup(link.close)
+            link.request("GET", "/events", headers=headers)
+            answer = link.getresponse()
+            while line := answer.readline():
+                if line.startswith(b"data: "):
+                    yield json.loads(line[6:])
+        ours = events(self.here)
+        first = next(ours)
+        self.assertEqual(([one["version"] for one in first["tvs"]], first["share"]["guests"], first["far"]), (["9"], [], False))
+        cookie = self.guest(there, key)
+        self.assertEqual([guest["what"] for guest in next(told for told in ours if "share" in told)["share"]["guests"]], ["A browser"])
+        theirs = events(there, Cookie=cookie)
+        self.assertEqual(sorted(next(theirs)), ["far", "tvs"])
+        view.Phone.remove(next(iter(view.Phone.guests.values()))["id"])
+        self.assertEqual([told for told in theirs if told["tvs"]], [], "a device that was removed hears no more")
 
     def test_the_view_ends_when_this_computer_asks_and_not_when_a_phone_asks(self):
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), view.Handler)
@@ -870,7 +978,7 @@ class View(unittest.TestCase):
     def test_nobody_comes_in_without_the_key(self):
         there, key = self.phone()
         for cookie in ("", "tvs=", "tvs=wrong", "tvs=" + key, "x=" + self.guest(there, key)[4:]):
-            for method, path in (("GET", "/"), ("GET", "/list"), ("GET", "/feed?77.480.8"), ("GET", "/phone"), ("GET", "/phone.svg"),
+            for method, path in (("GET", "/"), ("GET", "/list"), ("GET", "/events"), ("GET", "/feed?77.480.8"), ("GET", "/phone"), ("GET", "/phone.svg"),
                                  ("POST", "/press/9/OK"), ("POST", "/install/9"), ("POST", "/stop/9")):
                 self.assertIn(self.ask(there, path, method, Cookie=cookie)[0], (403, 404), (cookie, path))
         self.assertEqual(self.ask(there, "/?k=wrong")[0], 403)

@@ -9,14 +9,11 @@
 # It listens on 127.0.0.1 only, and takes no request that another web page sends. "tvs share" opens it
 # to the network as well, for who has the key (Phone).
 import hmac, http.server, ipaddress, json, os, re, secrets, shutil, socket, struct, subprocess, sys, tempfile, threading, time, urllib.request, webbrowser
-from typing import Any, Optional
 
-import qr
+import fleet, qr
 from images import in_words
-from tv import listing
 
 E = os.path.dirname(os.path.realpath(__file__))
-TVS = [sys.executable, os.path.join(E, "tvs")]
 KEYS = ("Up", "Down", "Left", "Right", "OK", "Back", "Home", "Play", "VolumeUp", "VolumeDown", "ChannelUp", "ChannelDown")
 WIDTHS, RATES, GONE = (480, 960, 1920), (8, 25), 0xFFFFFFFF
 LARGEST_APP = 1 << 30
@@ -33,35 +30,9 @@ def seconds() -> float:
     return time.clock_gettime(time.CLOCK_BOOTTIME)
 
 
-class Roster:
-    """Every version and its state, looked up at most twice a second, and the starts and installs under way."""
-    lock, at = threading.Lock(), 0.0
-    tvs: "list[dict[str, Any]]" = []
-    notes: "dict[str, tuple[str, float]]" = {}
-
-    @classmethod
-    def now(cls) -> "list[dict[str, Any]]":
-        with cls.lock:
-            if time.monotonic() - cls.at > 0.5:
-                cls.tvs = listing()
-                cls.at = time.monotonic()
-            for tv in cls.tvs:
-                note = cls.notes.get(tv["version"])
-                if note and note[1] < time.monotonic():
-                    cls.notes.pop(tv["version"])
-                    note = None
-                tv["note"] = note[0] if note else ""
-                if tv["state"] == "off" and note and note[0].startswith(("Starting", "Downloading", "Preparing")):
-                    tv["state"] = "starting"
-            return cls.tvs
-
-    @classmethod
-    def find(cls, version: str) -> "Optional[dict[str, Any]]":
-        return next((tv for tv in cls.now() if tv["version"] == version), None)
-
-    @classmethod
-    def note(cls, version: str, text: str, seconds: float = 600) -> None:
-        cls.notes[version] = (text, time.monotonic() + seconds)
+def dark(picture: bytes, width: int) -> bool:
+    """Is this JPEG black? A block of 16x16 points without anything in it takes 3 bytes or so, and one of a TV's picture 10 and more."""
+    return len(picture) - 700 < width * (width * 9 // 16) // 256 * 5
 
 
 def screen(display: int) -> str:
@@ -152,6 +123,10 @@ class Camera:
                         self.lively = time.monotonic() + self.STILL
                     self.pace()
                 if moved:
+                    if not dark(picture, self.key[1]):
+                        for tv in fleet.tvs.values():
+                            if tv.facts["display"] == self.display and tv.facts["state"] == "on":
+                                tv.set(picture=True)
                     with fresh:
                         self.picture, self.number = picture, self.number + 1
                         fresh.notify_all()
@@ -212,7 +187,13 @@ class Phone:
     time, and the code is new after each use. Each device gets a cookie of its own, so that one can be removed. After
     WRONG wrong codes, only the QR code opens it. It goes off by itself when nobody used it for IDLE."""
     IDLE, WRONG = 2 * 3600, 10
-    lock, server, key, address, name, used, code, wrong, guests = threading.Lock(), None, "", "", "", 0, "", 0, {}
+    lock, server, key, address, name, used, code, wrong, guests, changed = threading.Lock(), None, "", "", "", 0, "", 0, {}, 0
+
+    @classmethod
+    def tell(cls):
+        """What state() says is new: this computer's page hears of it."""
+        with fleet.changed:
+            cls.changed = fleet.tell()
 
     @classmethod
     def renew(cls):
@@ -227,6 +208,7 @@ class Phone:
         token = secrets.token_urlsafe(16)
         cls.guests[token] = {"id": secrets.token_hex(4), "kind": "Phone" if system in ("Android", "iPhone") else "Tablet" if system == "iPad" else "Computer",
                              "what": program + (" on " + system if system else ""), "since": seconds(), "seen": seconds()}
+        cls.tell()
         return token
 
     @classmethod
@@ -236,6 +218,7 @@ class Phone:
             cls.guests = {token: guest for token, guest in cls.guests.items() if guest["id"] != ident}
             if cls.key:
                 cls.renew()
+        cls.tell()
         with fresh:
             fresh.notify_all()  # its pictures end now
 
@@ -295,6 +278,7 @@ class Phone:
         naming = threading.Thread(target=cls.find_name, args=(address,), daemon=True)
         naming.start()
         naming.join(1)  # a known name is there in milliseconds; a slow answer comes later
+        cls.tell()
         return None
 
     @classmethod
@@ -311,12 +295,14 @@ class Phone:
         if server:
             server.shutdown()
             server.server_close()
+        cls.tell()
 
     @classmethod
     def find_name(cls, address):
         name = cls.named(address)
         if cls.address == address:  # not moved to another network meanwhile
             cls.name = name
+            cls.tell()
 
     @classmethod
     def watch(cls, key):
@@ -345,6 +331,7 @@ class Phone:
             cls.wrong += 1
             if good:
                 cls.code, cls.wrong = "%06d" % secrets.randbelow(10 ** 6), 0  # a code opens it once
+            cls.tell()
             return good
 
     @classmethod
@@ -362,33 +349,6 @@ class Phone:
         """The Host headers that a page of ours sends: no other name, as a web page could point one here."""
         names = [server.server_address[0]] + ([cls.name] if cls.name else []) if getattr(server, "phone", False) else ["127.0.0.1", "localhost"]
         return ["%s:%d" % (name, server.server_address[1]) for name in names]
-
-
-def background(version, text, done, *command, after=None):
-    """Runs a tvs command and shows on that TV what it does and, for a while, how it ended."""
-    Roster.note(version, text)
-
-    def run():
-        said = []
-        job = subprocess.Popen(TVS + list(command), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        for line in filter(None, map(str.strip, job.stdout or ())):
-            said.append(line)
-            if "download" in line or "preparing" in line:
-                step = re.sub(r"^Tizen \S+\s+", "", line)
-                Roster.note(version, step[:1].upper() + step[1:])
-        if job.wait() == 0:
-            Roster.note(version, done, 4)
-        else:
-            first = next((i for i, line in enumerate(said) if "error" in line.lower() or "fail" in line.lower()), len(said) - 1)
-            why = ". ".join(said[max(first, 0):first + 2]) or "no reason given"  # the line after an error says what to do
-            if command[0] == "install":
-                why = why.replace(os.path.basename(command[1]), "that file")  # the page's file has another name here
-            # a start that failed stays in the page until the person starts it again
-            Roster.note(version, "Failed: " + re.sub(r"^Tizen \S+\s+(failed: )?|^error: ", "", why)[:300], 600 if command[0] == "start" else 30)
-        Roster.at = 0
-        if after:
-            after()
-    threading.Thread(target=run, daemon=True).start()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -476,23 +436,47 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if what == "font":
             return self.answer(200, "font/woff2", read("view-font.woff2"))
         if what == "list":
-            return self.answer(200, "application/json", json.dumps({"tvs": Roster.now(), "phone": None if self.remote() else Phone.state()["on"]}).encode())
+            return self.answer(200, "application/json", json.dumps({"tvs": fleet.news(-1, 0)[1]}).encode())
+        if what == "events":
+            return self.events()
         if what == "feed":
             return self.feed(query)
-        tv = Roster.find(what[8:]) if what.startswith("picture/") else None
-        if tv and tv["state"] != "off" and "display" in tv:
+        tv = fleet.tvs[what[8:]].facts if what.startswith("picture/") and what[8:] in fleet.tvs else None
+        if tv and tv["display"]:
             taken = subprocess.run(["ffmpeg", "-loglevel", "quiet", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "1920x1080", "-i", ":%d+12,12" % tv["display"],
                                       "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"], capture_output=True)
             if taken.returncode or not taken.stdout:
                 return self.answer(502, body=b"the TV gave no picture. Try again")
             self.send_response(200)
-            self.send_header("Content-Disposition", 'attachment; filename="tizen-%s-%s.png"' % (tv["version"], time.strftime("%H%M%S")))
+            self.send_header("Content-Disposition", 'attachment; filename="tizen-%s-%s.png"' % (what[8:], time.strftime("%H%M%S")))
             return self.answer_body("image/png", taken.stdout)
         self.answer(404)
 
+    def events(self):
+        """All TVs, and then each one that changed, as server-sent events. An event also comes when nothing changed, so that a
+        page notices a computer that is gone. "share" is for this computer's page: who may come in, and who is there."""
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.connection.settimeout(15)
+        seen = -1
+        try:
+            while not self.remote() or self.here():
+                now, tvs = fleet.news(seen, 1)
+                told = {"tvs": tvs, "far": self.remote()}
+                if not self.remote() and Phone.changed > seen:
+                    told["share"] = Phone.state()
+                self.wfile.write(b"data: %s\n\n" % json.dumps(told).encode())
+                seen = now
+        except OSError:
+            pass  # the page was closed
+
     def feed(self, query):
         """?<display>.<width>.<rate>,...: each picture as display, length (two 32-bit numbers) and JPEG."""
-        displays = {tv["display"] for tv in Roster.now() if tv["state"] != "off" and "display" in tv}
+        displays = {tv.facts["display"] for tv in fleet.tvs.values()}
         wanted = []
         for part in query.split(","):
             numbers = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", part)
@@ -551,40 +535,41 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if what == "quit" and not rest and not self.remote() and self.ours() and not size:  # tvs view off
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return self.answer(200, "application/json", b"{}")
-        tv = Roster.find(rest[0]) if self.ours() and rest else None
+        tv = fleet.tvs.get(rest[0]) if self.ours() and rest else None
         if tv is None or size > LARGEST_APP or (size and what != "install"):
             self.close_connection = True
             return self.answer(404)
-        on, version = tv["state"] == "on", tv["version"]
+        display = tv.facts["display"]
         why = None  # "" is good, other words are why not
-        if what == "press" and len(rest) == 2 and rest[1] in KEYS and "display" in tv:
-            Camera.stir(tv["display"])
-            why = Hand.do(tv["display"], "down " + rest[1])
-        elif what == "release" and "display" in tv:
-            why = Hand.do(tv["display"], "up")
-        elif what == "click" and len(rest) == 3 and rest[1].isdigit() and rest[2].isdigit() and "display" in tv:
-            Camera.stir(tv["display"])
-            why = Hand.do(tv["display"], "click %s %s" % (rest[1], rest[2])) or Hand.do(tv["display"], "up")
-        elif what == "start" and tv["state"] == "off":
+        if what == "press" and len(rest) == 2 and rest[1] in KEYS and display:
+            Camera.stir(display)
+            why = Hand.do(display, "down " + rest[1])
+        elif what == "release" and display:
+            why = Hand.do(display, "up")
+        elif what == "click" and len(rest) == 3 and rest[1].isdigit() and rest[2].isdigit() and display:
+            Camera.stir(display)
+            why = Hand.do(display, "click %s %s" % (rest[1], rest[2])) or Hand.do(display, "up")
+        elif what == "start":
             why = ""
-            background(version, "Starting", "Ready", "start", version)
-        elif what == "stop":  # also a TV that is off: its page says that it failed or stopped by itself, until it is closed
+            tv.start()
+        elif what == "stop":
             why = ""
-            background(version, "Stopping", "", "stop", version)
-        elif what == "install" and on and size:
-            app = tempfile.NamedTemporaryFile(prefix="", suffix=".wgt", delete=False)
+            tv.stop()
+        elif what == "install" and tv.facts["state"] == "on" and size:
+            folder = tempfile.mkdtemp()
+            app = os.path.join(folder, "That file")  # the page does not say its name
             try:
-                with app:
+                with open(app, "wb") as file:
                     while size > 0 and (part := self.rfile.read(min(size, 1 << 20))):
-                        app.write(part)
+                        file.write(part)
                         size -= len(part)
                 why = "" if not size else "only a part of the file came"
             except OSError as error:  # the disk is full, or the page has gone
                 why = in_words(error).split("\n")[0]
             if why:
-                os.remove(app.name)
+                shutil.rmtree(folder)
             else:
-                background(version, "Installing", "Installed and open", "install", app.name, version, after=lambda: os.remove(app.name))
+                tv.install(app, lambda: shutil.rmtree(folder))
         self.close_connection = size > 0
         self.answer(404 if why is None else 502 if why else 204, body=(why or "").encode())
 
@@ -637,6 +622,7 @@ def main():
         return "--open" in wants and webbrowser.open(url)
     if not shutil.which("ffmpeg"):
         sys.exit("The view needs ffmpeg for its pictures, and this computer does not have it.\nInstall it with your package manager, then start the view again.")
+    threading.Thread(target=fleet.follow, daemon=True).start()
     try:
         server = Server(("127.0.0.1", PORT), Handler)
     except OSError:
