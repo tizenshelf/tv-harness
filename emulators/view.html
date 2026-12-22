@@ -254,17 +254,26 @@ const rise = (e, wait, ms, y) => { go(e, { transform: 'none' }, ms, OUT, wait, {
 const show = (e, on, ms = 200) => { e.style.visibility = 'visible'; e.inert = !on; const a = go(e, { opacity: on ? 1 : 0 }, ms); if (!on) a.onfinish = () => { e.style.visibility = 'hidden' } }
 
 // ---- talking to the server: one after the other, so that a release never overtakes its press. A device that changed its
-// network has connections that nobody answers and nobody closes: each request has an end, and an old key is not sent
+// network has connections that nobody answers and nobody closes: each request has an end, and an old key is not sent.
+// An app goes beside the keys: it can take minutes, and ends when the computer was silent for half a minute
 let line = Promise.resolve()
-function post(path, body) {
+const sending = new Set()
+function post(path) {
   const asked = Date.now()
   line = line.then(() => {
     if (path.startsWith('/press/') && Date.now() - asked > 1500) throw 0
-    return fetch(path, { method: 'POST', body, signal: body ? undefined : AbortSignal.timeout(4000) })
-  }).then(async r => {
-    if (!r.ok) tell(r.status === 502 ? `That did not arrive: ${await r.text()}.` : 'That did not reach the TV. Is it still running?')
+    return request(path, AbortSignal.timeout(4000))
   }).catch(() => silent || tell('That did not reach the TV. Is it still running?'))
   return line
+}
+async function request(path, signal, body) {
+  const r = await fetch(path, { method: 'POST', body, signal })
+  if (!r.ok) tell(r.status === 502 ? `That did not arrive: ${await r.text()}.` : 'That did not reach the TV. Is it still running?')
+}
+function send(v, file) {
+  const end = new AbortController()
+  sending.add(end)
+  request('/install/' + v, end.signal, file).catch(() => tell(`The app did not reach Tizen ${v}. Send it again.`, 9000)).finally(() => sending.delete(end))
 }
 let quiet = 0
 function tell(text, ms = 4000) { hint.textContent = text; clearTimeout(quiet); quiet = setTimeout(() => { hint.textContent = '' }, ms) }
@@ -718,7 +727,7 @@ function install(file, to) {
   if (!/\.wgt$/i.test(file.name)) return tell(file.name + ' is not a .wgt file.')
   if (file.size > 2 ** 30) return tell(file.name + ' is too large: a TV has no space for an app of more than 1 GB.')
   if (!file.size) return tell(file.name + ' is empty.')
-  to.forEach(v => post('/install/' + v, file))
+  to.forEach(v => send(v, file))
 }
 picker.onchange = () => { install(picker.files[0], toAll ? up().map(t => t.version) : [chosen]); picker.value = '' }
 async function picture() {
@@ -748,6 +757,7 @@ function listen() {
 setInterval(() => {
   const now = Date.now() - answered > 2500
   if (now !== silent) lost(now)
+  if (!document.hidden && Date.now() - answered > 30000) for (const end of sending) end.abort()
   if (now && !document.hidden && (over || events.readyState !== 2) && Date.now() - began > 2500) listen()
   if (tvs.length) words() // the seconds of a start
   pairing(); note()
