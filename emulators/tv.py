@@ -10,6 +10,7 @@ WORK = os.path.join(HOME, "work")  # apps on their way to a TV: /tmp is often me
 MOST = 10  # the emulator has ports for ten
 TV_MB = 2048  # the memory that a TV has
 MEMORY_MB = 1800  # what one TV takes: 1510 with nothing open and 1675 with video (Tizen 9 and 10); an older TV takes 800 to 1100
+GROWS_S, GROWN_MB = 60, 1500  # a TV is ready with 1000, and has this much when Home is complete, 40 seconds later
 KEEP_MB = 3000  # what stays free for the person's own programs
 SPARE_MB = 600  # what a TV keeps free when it gives memory back: its next app does not have to wait for it
 INSTALL = {
@@ -151,7 +152,8 @@ def check_computer(count, taken=0):
     free = images.unpromised()
     if free < count * LOW_DISK_MB:
         raise Refused("no-disk", free=max(0, free), needs=count * LOW_DISK_MB)
-    need = count * MEMORY_MB + KEEP_MB - taken
+    young = [version for version, tv in running().items() if tv["ready"] and tv["age"] < GROWS_S]
+    need = count * MEMORY_MB + KEEP_MB - taken + sum(max(0, GROWN_MB - memory_of(version)) for version in young)
     if free_memory() < need:
         all_give_back(need)
     if free_memory() < need:
