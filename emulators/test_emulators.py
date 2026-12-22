@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests that need no TV: python3 emulators/test_emulators.py"""
-import base64, concurrent.futures, ctypes, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, json, os, re, shutil, signal, socket, socketserver, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
+import base64, concurrent.futures, contextlib, ctypes, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, json, os, re, shutil, signal, socket, socketserver, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -503,7 +503,7 @@ class Starts(unittest.TestCase):
         here, ended = self.folder.name, []
         os.mkdir(here + "/skin")
         run = mock.Mock(poll=lambda: None, pid=1 << 22)
-        with mock.patch.multiple(tv, own_group=lambda: [], running=lambda: {"9": {}}, SHARED=here, taken=lambda port: True, free_slot=lambda: 0, free_display=lambda number: None, end_group=ended.append), \
+        with mock.patch.multiple(tv, own_group=lambda: [], running=lambda: {"9": {}}, SHARED=here, taken=lambda port: True, free_slot=lambda: contextlib.nullcontext(0), end_group=ended.append), \
                 mock.patch.object(tv.subprocess, "Popen", lambda *_, **__: run), mock.patch.object(tv, "monitor", side_effect=TimeoutError("timed out")), self.assertRaises(TimeoutError):
             tv.launch("9", ("disk", "kernel", here + "/skin"), "auto", save=self.save)
         self.assertEqual(ended, [run.pid])
@@ -657,9 +657,19 @@ class Ports(unittest.TestCase):
                 pass
 
     def test_ports_with_one_listener_are_left_out_as_the_emulator_does(self):
-        for busy, first in (((), 0), ((26102,), 1), ((26101, 26113), 2)):
-            with mock.patch.object(tv, "taken", lambda port: port in busy):
-                self.assertEqual(tv.free_slot(), first)
+        def display(number):
+            if number in wrong:
+                raise wrong[number]
+        denied, used = PermissionError(1, "Operation not permitted"), images.Refused("display-taken", display=77, pid="1")
+        for busy, wrong, first in (((), {}, 0), ((26102,), {}, 1), ((26101, 26113), {}, 2), ((), {77: denied, 78: used}, 2)):
+            with mock.patch.multiple(tv, taken=lambda port, kind: port in busy, free_display=display), tv.free_slot() as slot:
+                self.assertEqual(slot, first)
+        wrong = dict.fromkeys(range(77, 87), used)
+        with mock.patch.multiple(tv, taken=lambda *_: False, free_display=display), self.assertRaisesRegex(images.Refused, "another program uses the display :77"), tv.free_slot():
+            pass
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other:
+            other.bind(("127.0.0.1", 0))
+            self.assertEqual([tv.taken(other.getsockname()[1], kind) for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM)], [False, True])
         other = socket.create_server(("127.0.0.3", 0))
         self.assertTrue(tv.taken(other.getsockname()[1]), "a listener on another address counts")
         port = other.getsockname()[1]
