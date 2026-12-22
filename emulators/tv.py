@@ -153,9 +153,7 @@ def check_computer(count, taken=0):
         raise Refused("no-disk", free=max(0, free), needs=count * LOW_DISK_MB)
     need = count * MEMORY_MB + KEEP_MB - taken
     if free_memory() < need:
-        for version, tv in running().items():
-            if tv["ready"]:
-                give_back(version)
+        all_give_back(need)
     if free_memory() < need:
         raise Problem("no-memory", needs=need, each=MEMORY_MB, keep=KEEP_MB, free=free_memory())
 
@@ -361,6 +359,19 @@ def give_back(version):
     finally:
         monitor(link, "balloon %d" % TV_MB)
     return TV_MB - size
+
+
+def all_give_back(need: int) -> None:
+    """Asks every TV at once, until enough is free. One that hangs or is busy with an install is not waited for longer than 10 seconds."""
+    def ask(version):
+        with contextlib.suppress(Problem, OSError, ValueError, AttributeError):  # it stopped, or its answer is no number: it gives nothing
+            give_back(version)
+    asked = [threading.Thread(target=ask, args=(version,), daemon=True) for version, tv in running().items() if tv["ready"]]
+    for one in asked:
+        one.start()
+    late = time.monotonic() + 10
+    while any(one.is_alive() for one in asked) and free_memory() < need and time.monotonic() < late:
+        time.sleep(0.1)
 
 
 def launch(version, files, graphics, held=False, save=None):
