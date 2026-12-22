@@ -82,7 +82,7 @@ class Tv:
         if self.job:
             pass  # the job says it
         elif t and t["ready"]:
-            state, why = ("halted", {"code": "no-disk"}) if halted else ("on", None)
+            state, why = ("halted", {"code": "stands-still"}) if halted else ("on", None)
         elif t:
             state, why = "failed", {"code": "not-finished"}
         elif state in ("on", "halted"):  # a stop takes "ready" away, a crash does not

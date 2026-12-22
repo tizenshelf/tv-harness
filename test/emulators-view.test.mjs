@@ -17,7 +17,7 @@ const on = (version, display) => ({
 });
 
 // The page with these TVs. view.silent: the network went, so nobody answers and nobody closes
-async function open(t, tvs, { far, ...options }) {
+async function open(t, tvs, { far, ...options } = {}) {
   const view = { silent: false, feeds: 0, posts: [], tell: null };
   const server = http.createServer((request, answer) => {
     if (view.silent) return;
@@ -100,4 +100,13 @@ test("a TV that opens turns round from where it stands, and one that did not sta
   await page.getByRole("button", { name: "Stop Tizen 7 and start" }).click();
   await page.evaluate("line");
   assert.ok(view.posts.includes("/instead/8/7"));
+});
+
+test("a reason that this page does not know is shown and stops nothing", async (t) => {
+  const { page, view } = await open(t, [on("9", 77)]);
+  const reason = { code: "from-tomorrow", free: 3 };
+  view.tell([{ ...on("8", null), state: "failed", age: 0, picture: false, reason }]);
+  await page.getByText("From-tomorrow.").waitFor();
+  view.tell([{ ...on("7", 79) }]);
+  await page.waitForFunction("tiles['7']");
 });

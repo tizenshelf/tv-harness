@@ -516,6 +516,7 @@ const clock = ago => new Date(Date.now() - ago * 1000).toLocaleTimeString([], { 
 const WHY = {
   'no-memory': r => ['Not enough memory', `${gb(r.free)} is free, this start needs ${gb(r.needs)}. ` + (r.unused ? `Nobody used Tizen ${r.unused} for ${minutes(r.seconds + r.ago)}.` : 'Stop a TV, or close other programs.')],
   'no-disk': r => ['The disk is nearly full', `${gb(r.free)} is free, this start needs ${gb(r.needs)}. Free some space.`],
+  'stands-still': () => ['The TV stands still', 'The disk of the computer is full. Free some space, and it goes on.'],
   'no-ports': () => ['Ten TVs run already', 'The emulator has ports for ten. Stop one.'],
   'no-kvm': r => ['This computer cannot run a TV yet', r.repair ? 'Type in a terminal: tvs setup' : r.said],
   'missing-programs': r => ['Something is not installed', `Missing: ${r.names}. Type: ${r.install}`],
@@ -535,10 +536,10 @@ const taking = t => (t.taking || 0) + (Date.now() - t.heard) / 1000
 function says(t) {
   const s = t.step || {}, tile = tiles[t.version]
   if (failed(t)) {
-    const [title, text] = WHY[t.reason.code]({ ...t.reason, ago: age(t) }), other = t.reason.unused
+    const why = t.reason, [title, text] = (WHY[why.code] || WHY.other)({ text: why.code, ...why, ago: age(t) }), other = why.unused
     return { title, text, short: t.state === 'ended' ? 'At ' + clock(age(t)) : '', word: t.state === 'ended' ? 'Stopped' : 'Did not start', warn: true, button: other ? [`Stop Tizen ${other} and start`, () => { chosen = t.version; post(`/instead/${t.version}/${other}`) }] : ['Start again', () => start(t.version)] }
   }
-  if (t.state === 'halted') return { title: 'The TV stands still', text: 'The disk of the computer is full. Free some space, and it goes on.', short: 'The disk is full', word: 'Stands still', warn: true }
+  if (t.state === 'halted') { const [title, text] = WHY['stands-still'](); return { title, text, short: 'The disk is full', word: 'Stands still', warn: true } }
   if (t.state === 'stopping') return { title: 'Stopping', text: '', short: '', line: true, word: 'Stopping' }
   if (s.percent !== undefined) { const done = `${mb(Math.round(s.percent * s.mb / 100))} of ${mb(s.mb)} MB`; return { title: 'Downloading from Samsung', text: done + '. Only this once.', short: done, line: s.percent / 100, word: `Downloading, ${s.percent} %` } }
   if (t.state === 'downloading' || t.state === 'preparing') return { title: 'Preparing', text: `${STEP[s.step] || 'Downloading'}. Only this once.`, short: STEP[s.step] || '', line: true, word: 'Preparing' }

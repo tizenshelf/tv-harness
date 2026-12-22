@@ -35,6 +35,7 @@ WORDS = {
     "no-memory": "this start needs %(needs)d MB of free memory (%(each)d for each TV, %(keep)d for your other programs), and %(free)d MB are free\n"
                  "       Stop a TV, or close other programs",
     "no-disk": "the disk is nearly full: %(free)d MB are free, and %(needs)d are needed\n       Free some space, then start again",
+    "stands-still": "it stands still: the disk of this computer is full\n       Free some space: the TV goes on where it was",
     "no-ports": "ten TVs run already, and the emulator has ports for ten\n       Stop one: tvs stop <version>",
     "no-kvm": "virtualisation: %(said)s%(repair)s",
     "missing-programs": "this computer does not have: %(names)s\n       Install: %(install)s",
@@ -57,7 +58,8 @@ class Problem(Exception):
 
 
 def words(why: dict[str, Any]) -> str:
-    return WORDS[why["code"]] % why if why["code"] in WORDS else why["text"]
+    """Another checkout can have written a reason that this code does not know."""
+    return WORDS[why["code"]] % why if why["code"] in WORDS else why.get("text", why["code"])
 
 
 def reason(error: BaseException) -> dict[str, Any]:
