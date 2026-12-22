@@ -5,19 +5,19 @@ and the known differences between an emulator and a TV.
 
 ## If something goes wrong
 
-| You see                                                | Do this                                                                                          |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| A TV does not start                                    | Read `logs/run.log` in `~/.local/share/tv-harness/emulators/tvs/<version>`                       |
-| "stopped by itself"                                    | The emulator crashed or was killed. When the memory was full, this is said. Start the TV again   |
-| "did not finish its start"                             | The service was ended while it started the TV. Start the TV again                                |
-| "stands still: the disk is full"                       | Free some space. The TV goes on by itself                                                        |
-| "another tvs is in the way"                            | A halted program of `tvs` holds the ports. Run the command that is below it                      |
-| "the quick start failed"                               | Nothing: the TV boots as a real one does, and the next start makes a new save                    |
-| "The graphics card is not used"                        | Run the command that is below it, then stop and start the TV. An update can cause this           |
-| "an app with this id from another author is installed" | Add `--replace`. This also removes the data of that app                                          |
-| "Open it with: tvs view"                               | Run `tvs view`: it gives this browser the key of the view                                        |
-| "waiting: the service runs the code of ..."            | Nothing: another folder of `tvs` is at work. Your command goes on when that is done              |
-| "/dev/kvm" or "virtualisation"                         | Run `tvs setup`: it says which of the possible causes it is, and repairs it where it can         |
+| You see                                                | Do this                                                                                        |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| A TV does not start                                    | Read `logs/run.log` in `~/.local/share/tv-harness/emulators/tvs/<version>`                     |
+| "stopped by itself"                                    | The emulator crashed or was killed. When the memory was full, this is said. Start the TV again |
+| "did not finish its start"                             | The service was ended while it started the TV. Start the TV again                              |
+| "stands still: the disk is full"                       | Free some space. The TV goes on by itself                                                      |
+| "another tvs is in the way"                            | A halted program of `tvs` holds the ports. Run the command that is below it                    |
+| "the quick start failed"                               | Nothing: the TV boots as a real one does, and the next start makes a new save                  |
+| "The graphics card is not used"                        | Run the command that is below it, then stop and start the TV. An update can cause this         |
+| "an app with this id from another author is installed" | Add `--replace`. This also removes the data of that app                                        |
+| "Open it with: tvs view"                               | Run `tvs view`: it gives this browser the key of the view                                      |
+| "waiting: the service runs the code of ..."            | Nothing: another folder of `tvs` is at work. Your command goes on when that is done            |
+| "/dev/kvm" or "virtualisation"                         | Run `tvs setup`: it says which of the possible causes it is, and repairs it where it can       |
 
 ## A program is missing
 
