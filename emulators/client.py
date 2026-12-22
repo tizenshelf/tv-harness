@@ -41,7 +41,7 @@ def connect() -> socket.socket:
 
 def ask(method: str, path: str, body: bytes = b"") -> "tuple[int, IO[bytes]]":
     """The status of the answer, and the file to read the rest from."""
-    said = ""
+    said, late = "", time.monotonic() + START_S
     while True:
         with connect() as link:
             answer = link.makefile("rb")  # stays open after the socket's own name for it is closed
@@ -51,12 +51,15 @@ def ask(method: str, path: str, body: bytes = b"") -> "tuple[int, IO[bytes]]":
             except ConnectionError:
                 status = []
         if not status:
+            if time.monotonic() > late:
+                raise Problem("the service that owns the TVs gives no answer\n       What it said is in service.log, in the folder of the TVs")
+            time.sleep(0.02)
             continue  # it was ending, and took nothing: the next one does it
         while answer.readline().strip():
             pass
         if int(status[1]) != 409:
             return int(status[1]), answer
-        other = json.load(answer)
+        other, late = json.load(answer), time.monotonic() + START_S
         if other["busy"] and other["busy"] != said:
             said = other["busy"]
             print("waiting: the service runs the code of %s, and is busy with %s" % (other["from"], said), file=sys.stderr, flush=True)
