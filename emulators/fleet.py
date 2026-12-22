@@ -193,7 +193,7 @@ class Tv:
         self.end("off")
 
     def get(self) -> None:
-        """Downloads and prepares a version, for a later start."""
+        """Downloads and prepares a version with its save, for a later start."""
         with changed:
             if self.facts["state"] not in (*UNDER_WAY, "on", "halted"):
                 self.begin("downloading", self.getting)
@@ -203,6 +203,22 @@ class Tv:
             if before:
                 before.join()
             images.prepare(self.version, self.say)
+            while not saving.acquire(timeout=0.3):  # one at a time: each takes the memory of a TV and 4 GB of disk
+                self.say("preparing", step="save")
+            try:
+                with changed:
+                    before_me = list(starts)
+                    starts.append(self.version)
+                try:
+                    tv.check_computer(len(before_me) + 1, sum(map(tv.memory_of, before_me)))
+                except images.Problem:
+                    return self.end("off")  # it is downloaded, and no TV can run here now: its first start makes the save
+                tv.ready_to_start(self.version, self.say)
+            finally:
+                saving.release()
+                with changed:
+                    if self.version in starts:
+                        starts.remove(self.version)
         except Exception as error:
             return self.end("failed", images.reason(error))
         self.end("off")
@@ -288,6 +304,6 @@ def news(seen: int, seconds: float) -> tuple[int, list[dict[str, Any]]]:
         return number, [one.shown() for one in tvs.values() if one.number > seen]
 
 
-looking = threading.Lock()
+looking, saving = threading.Lock(), threading.Lock()
 times: dict[str, list[float]] = kept("times", True).get("starts", {})  # of the last starts of each version
 tvs: dict[str, Tv] = {version: Tv(version) for version in images.YEARS}

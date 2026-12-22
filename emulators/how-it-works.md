@@ -44,7 +44,7 @@ Only a start or a stop that was under way must be done again.
 
 ## The quick start
 
-Once for each version, `tvs` boots the TV without Samsung's own devices (the screen, OpenGL, the
+Once for each version, in `tvs get` or in the first start, `tvs` boots the TV without Samsung's own devices (the screen, OpenGL, the
 remote) and stops it before its window manager starts. QEMU cannot save what these devices hold, and here they hold
 nothing yet. The memory and the disk of this TV go to `images/<version>/saved-*`. Each start loads them into a TV that
 has the devices, sets the clock, and lets the window manager start. `tvs` makes a new save when the disk, the settings

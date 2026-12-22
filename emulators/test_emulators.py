@@ -680,6 +680,27 @@ class States(unittest.TestCase):
             self.until("failed")
         self.assertEqual(fleet.tvs["9"].shown()["reason"], {"code": "no-disk", "free": 3, "needs": 500})
 
+    def test_a_download_makes_the_save_too_one_at_a_time_and_only_where_a_tv_can_run(self):
+        saves, together, most = [], [], []
+
+        def ready(version, say):
+            together.append(version)
+            most.append(len(together))
+            time.sleep(0.1)
+            saves.append(version)
+            together.remove(version)
+        with mock.patch.object(images, "prepare"), mock.patch.object(tv, "ready_to_start", ready), mock.patch.dict(fleet.tvs, {"10": fleet.Tv("10")}):
+            def get():
+                for one in fleet.tvs.values():
+                    one.get()
+                for one in fleet.tvs.values():
+                    while one.job:
+                        time.sleep(0.01)
+                return [one.facts["state"] for one in fleet.tvs.values()]
+            self.assertEqual((get(), sorted(saves), max(most), fleet.starts), (["off", "off"], ["10", "9"], 1, []))
+            with mock.patch.object(tv, "check_computer", side_effect=images.Problem("no-memory", needs=1, each=1, keep=1, free=0)):
+                self.assertEqual((get(), len(saves), fleet.starts), (["off", "off"], 2, []))
+
     def test_two_starts_at_once_count_each_others_memory(self):
         needs, loaded = [], threading.Event()
 
