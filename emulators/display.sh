@@ -26,7 +26,23 @@ run_part() { # <log> <program> ...: a program of programs/ gets its own librarie
 
 appears() { # <socket> <pid>: waits for the socket, at most 10 s, or until the program has ended
   # Windows' Linux gives a socket folder of X that nobody can write to: there X listens on the name only
-  for _ in $(seq 200); do { [ -S "$1" ] || grep -q "@$1\$" /proc/net/unix; } && return 0; kill -0 "$2" 2>/dev/null || return 1; sleep 0.05; done; return 1
+  for _ in $(seq 500); do { [ -S "$1" ] || grep -q "@$1\$" /proc/net/unix; } && return 0; kill -0 "$2" 2>/dev/null || return 1; sleep 0.02; done; return 1
+}
+
+card_draws() { # <number> <program> ...: draws a test picture on the display. Sets WHY to the card, or to why not and returns 1
+  # It takes half of the time that a display needs, so a good answer holds until this computer starts again, or the card,
+  # these programs or the drivers change: an update of a driver changes the time of its folder.
+  local mark drawn known=$TVS_HOME/.card number=$1; shift
+  mark=$({ cat /proc/sys/kernel/random/boot_id; env | grep -E '^(MESA|LIBGL|GALLIUM|DRI|__GL|__EGL|AMD|INTEL|VK|LD_)' | sort
+    stat -L -c '%n %i %Y %Z %s' "$@" "$E/gpu-probe.py" /dev/dri/renderD* /usr/lib /usr/lib64 /usr/lib*/dri /usr/lib/*-linux-gnu /usr/lib/*-linux-gnu/dri 2>/dev/null; } | cksum)
+  if [ "$(head -n 1 "$known" 2>/dev/null)" = "$mark" ]; then WHY=$(tail -n 1 "$known"); return; fi
+  drawn=$(env -u LIBGL_ALWAYS_SOFTWARE DISPLAY=":$number" timeout 20 python3 -I "$E/gpu-probe.py" 2>&1) ||
+    { WHY="the graphics card failed a test picture: $(grep -m 1 'X Error' <<<"$drawn" || tail -n 1 <<<"$drawn")"; return 1; }
+  drawn=$(tail -n 1 <<<"$drawn")
+  case $drawn in *llvmpipe*|*softpipe*|*swrast*|*"Software Rasterizer"*) WHY="the only OpenGL driver here draws with the processor"; return 1 ;; esac
+  WHY=${drawn%% |*}
+  printf '%s\n' "$mark" "$WHY" > "$known.$$" && mv "$known.$$" "$known"
+  return 0
 }
 
 lacks() { # <program> <its output> <else>: sets WHY to the library that a program did not find, or to the third word
@@ -38,7 +54,7 @@ lacks() { # <program> <its output> <else>: sets WHY to the library that a progra
 hide_display() { [ -z "$PARTS" ] || { kill $PARTS; wait $PARTS; } 2>/dev/null; PARTS=; } # gone when it returns: the next TV can have the display
 
 card_display() { # <number> <folder>: sets WHY and returns 1 when the card cannot be used
-  local number=$1 log=$2/logs weston xwayland node drawn
+  local number=$1 log=$2/logs weston xwayland node
   for node in /dev/dri/renderD*; do [ -r "$node" ] && [ -w "$node" ] && break; node=; done
   [ -n "$node" ] || { WHY="no graphics card that this user may use"; return 1; }
   weston=$(program weston); xwayland=$(program Xwayland)
@@ -55,17 +71,13 @@ card_display() { # <number> <folder>: sets WHY and returns 1 when the card canno
   appears "$XDG_RUNTIME_DIR/tvs-$number" "${PARTS%% *}" || { lacks weston "$(<"$log/weston.log")" "weston did not start"; return 1; }
   run_part "$log/xwayland.log" env WAYLAND_DISPLAY="tvs-$number" "$xwayland" ":$number" -geometry 2200x1300 -noreset
   appears "/tmp/.X11-unix/X$number" "${PARTS%% *}" || { lacks Xwayland "$(<"$log/xwayland.log")" "Xwayland did not start"; return 1; }
-  drawn=$(env -u LIBGL_ALWAYS_SOFTWARE DISPLAY=":$number" timeout 20 python3 -I "$E/gpu-probe.py" 2>&1) ||
-    { WHY="the graphics card failed a test picture: $(grep -m 1 'X Error' <<<"$drawn" || tail -n 1 <<<"$drawn")"; return 1; }
-  drawn=$(tail -n 1 <<<"$drawn")
-  case $drawn in *llvmpipe*|*softpipe*|*swrast*|*"Software Rasterizer"*) WHY="the only OpenGL driver here draws with the processor"; return 1 ;; esac
-  WHY=${drawn%% |*}
+  card_draws "$number" "$weston" "$xwayland"
 }
 
 show_display() {
   mkdir -p "$2/logs"; unset LIBGL_ALWAYS_SOFTWARE
   if [ "${TVS_GRAPHICS:-auto}" = software ]; then WHY="asked for with TVS_GRAPHICS"
-  elif [ "${TVS_GRAPHICS:-auto}" = failed ]; then WHY="the emulator ended when the graphics card drew this TV"
+  elif [ "${TVS_GRAPHICS:-auto}" = failed ]; then rm -f "$TVS_HOME/.card"; WHY="the emulator ended when the graphics card drew this TV"
   elif card_display "$1" "$2"; then GRAPHICS=gpu
   else
     hide_display

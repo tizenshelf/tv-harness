@@ -1106,6 +1106,24 @@ class Card(unittest.TestCase):
         self.assertIn("needs libdisplay-info.so.3, which this computer does not have", lacks(loader))
         self.assertEqual(lacks("caught signal 11"), "weston did not start")
 
+    def test_the_test_picture_is_drawn_again_only_when_something_changed(self):
+        with tempfile.TemporaryDirectory() as here:
+            shutil.copy(HERE + "/display.sh", here)
+            with open(here + "/gpu-probe.py", "w") as file:
+                file.write("import os, sys\nopen(%r, 'a').write('x')\nprint('A card | 3 ms')\nsys.exit(os.environ.get('BROKEN'))\n" % (here + "/drawn"))
+            weston = here + "/weston"
+            open(weston, "w").close()
+
+            def draws(**more):
+                said = subprocess.run(["bash", "-c", '. "$0/display.sh"; card_draws 177 "$1" || echo failed; echo "$WHY"', here, weston], capture_output=True, text=True, env=dict(os.environ, TVS_HOME=here, **more))
+                return said.stdout.split("\n")[0], len(tv.read(here + "/drawn"))
+            self.assertEqual([draws(), draws()], [("A card", 1)] * 2)
+            os.utime(weston, (1, 1))
+            self.assertEqual([draws(BROKEN="no display"), draws(BROKEN="no display")], [("failed", 2), ("failed", 3)], "a bad answer is not kept")
+            self.assertEqual([draws(), draws(), draws(MESA_LOADER_DRIVER_OVERRIDE="x")], [("A card", 4)] * 2 + [("A card", 5)])
+            subprocess.run(["bash", "-c", '. "$0/display.sh"; run_part() { :; }; appears() { :; }; TVS_GRAPHICS=failed show_display 177 "$0/9"', here], capture_output=True, env=dict(os.environ, TVS_HOME=here))
+            self.assertEqual(draws(), ("A card", 6), "the emulator ended on the card")
+
     def test_the_command_fits_the_reason(self):
         with mock.patch.object(tv.shutil, "which", lambda name, **_: name == "apt"), mock.patch.object(tv.glob, "glob", lambda pattern: ["/dev/dri/renderD128"]):
             self.assertEqual(tv.lost_card("software: weston needs libdisplay-info.so.3")[1], "sudo apt install weston xwayland")
