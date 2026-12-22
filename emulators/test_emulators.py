@@ -113,6 +113,11 @@ class Downloads(unittest.TestCase):
             self.assertEqual(server.asked[asked:], [None], "only the list")
         self.check()
 
+    def test_a_full_disk_is_said_at_once_and_not_tried_again(self):
+        full = lambda count: count and (_ for _ in ()).throw(OSError(28, "No space left on device"))
+        with Server({"/i.zip": self.package}) as server, mock.patch.object(images.time, "sleep", side_effect=AssertionError("it waited")), self.assertRaisesRegex(OSError, "No space"):
+            images.download(server.url + "/i.zip", 0, len(self.package), "", self.folder + "/i.zip", full)
+
     def test_a_damaged_package_is_refused_and_removed(self):
         wrong = self.package[:-1] + bytes([self.package[-1] ^ 1])
         with Server({"/snap/" + images.LIST: self.listed.encode(), "/binary/i.zip": wrong}) as server, mock.patch.object(images, "SERVER", server.url):
