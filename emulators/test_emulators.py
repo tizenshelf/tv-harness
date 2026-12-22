@@ -1998,6 +1998,12 @@ class Computer(unittest.TestCase):
         self.assertIn("log out", join(36, [me]).said)
         self.assertNotIn("root", sum(join(0, []).commands, []))  # nobody joins the group root
 
+    def test_a_device_whose_group_has_no_name_stops_no_setup(self):
+        with mock.patch.object(computer.os.path, "exists", lambda path: True), mock.patch.object(computer.os, "access", lambda *_: False), \
+                mock.patch.object(computer.os, "stat"), mock.patch.object(computer.grp, "getgrgid", side_effect=KeyError()), mock.patch.object(computer.os, "execvp") as again:
+            computer.with_new_groups()
+        again.assert_not_called()
+
     def test_nothing_runs_without_a_yes(self):
         found = computer.Finding("programs", "missing: weston", commands=[["false"]])
         with mock.patch.object(computer.subprocess, "run") as run, mock.patch.object(computer.sys, "stdin", io.StringIO()), mock.patch("builtins.print"), \
