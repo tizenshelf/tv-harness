@@ -2,10 +2,14 @@
 """tvs: real Samsung TV systems on this computer, from Tizen 3.0 (2017) to Tizen 10 (2026)."""
 import argparse, difflib, json, os, re, shutil, subprocess, sys, time
 
+if sys.platform != "linux":
+    sys.exit("error: tvs runs on Linux only. README.md beside this file says what to do on Windows and on a Mac")
+
 import client, images, keys
 from images import HERE, YEARS, Problem, in_words
 
 EXAMPLES = """start here:
+  tvs setup                    look at this computer, install what is missing, start a TV
   tvs start 9                  boot a Tizen 9 TV (the first time it downloads it)
   tvs view                     see and control the running TVs in the browser
   tvs install app.wgt 9        sign an app, install it and open it
@@ -89,6 +93,46 @@ def follow(names, good="on"):
                     print("Tizen %-4s %s" % (v, text), flush=True)
         if not alive:
             return [v for v in names if now[v]["state"] != good]
+
+
+def setup(args):
+    """Looks, says what is missing, repairs it after one yes, and proves it with a TV and its picture."""
+    import tempfile
+    import check, computer, tv
+    computer.with_new_groups()
+    findings = computer.look(tv.MEMORY_MB + tv.KEEP_MB, 1 if tv.running() else 4 if images.have("9") else 9)
+    show(findings)
+    refused = [finding for finding in findings if finding.stops and not finding.commands]
+    if refused:
+        raise Problem("no TV can start on this computer until this is repaired: %s\n       Nothing was changed" % ", ".join(finding.name for finding in refused))
+    if computer.repair(findings, args.yes):
+        computer.with_new_groups()
+        findings = computer.look(tv.MEMORY_MB + tv.KEEP_MB, 1)
+        print()
+        show(findings)
+        left = [finding.name for finding in findings if finding.stops or finding.commands]
+        if left:
+            raise Problem("it is still not right after the repair: %s" % ", ".join(left))
+    up = [v for v, t in tv.running().items() if t["ready"]]
+    if not up:
+        computer.end_service()
+        print("\nStarting a TV. The first time it downloads Tizen 9 from Samsung (about 1 GB).")
+        start(argparse.Namespace(version=["9"], accept_licence=args.accept_licence, live_tv=False))
+    v = up[0] if up else "9"
+    t, late = client.running()[v], time.monotonic() + 60
+    while check.dark(check.still(t["display"])):
+        if time.monotonic() > late:
+            raise Problem("Tizen %s runs, and its screen stays black\n       Its picture: %s" % (v, picture(v, tempfile.gettempdir(), 960)))
+    print("\nThis computer runs TVs. Tizen %s shows its picture, drawn by: %s\n  %s" % (v, t["graphics"], picture(v, tempfile.gettempdir(), 960)))
+    if "SSH_CONNECTION" in os.environ:
+        print("To see it on the computer in front of you: log in from there with  ssh -L 8790:127.0.0.1:8790 <this computer>\n"
+              "In that login run  %s view --no-browser  and open the address that it prints." % os.path.join(HERE, "tvs"))
+
+
+def show(findings):
+    for finding in findings:
+        mark = paint("31", "missing" if finding.commands else "no     ") if finding.stops else paint("33", "limited") if finding.note else paint("32", "ok     ")
+        print("  %s  %-14s  %s" % (mark, finding.name, finding.said.replace("\n", "\n" + " " * 27)), flush=True)
 
 
 def get(args):
@@ -454,6 +498,8 @@ def main():
 
     some = (("version",), dict(nargs="*", help="Tizen versions, or all"))
     licence = (("--accept-licence",), dict(action="store_true", help="you have read and accept Samsung's licence (for a script)"))
+    command("setup", setup, "look at this computer, install what is missing after one yes, and start a TV", licence,
+            (("--yes",), dict(action="store_true", help="install without asking (sudo still asks for your password)")))
     command("start", start, "boot TVs and leave them running (default: Tizen 9)", some, licence,
             (("--live-tv",), dict(action="store_true", help="keep the TV's own live TV on, for an app that uses tizen.tvwindow")))
     command("stop", stop, "stop TVs: a version, or all", some)

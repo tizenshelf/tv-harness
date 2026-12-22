@@ -61,6 +61,8 @@ a TV stops, and not your terminal.
 | -------------------------------------------------------- | -------------------------------------------------------------- |
 | `tvs`                                                    | The command                                                    |
 | `service.py`, `client.py`                                | The service that owns the TVs, and the way to it               |
+| `computer.py`                                            | `tvs setup`: what this computer needs, and the repair          |
+| `windows.ps1`                                            | Sets up a Linux in Windows 11 and runs `tvs setup` in it       |
 | `images.py`                                              | Downloads from Samsung, and prepares the disk of a version     |
 | `patch-image.sh`, `disk.py`, `guest-agent.sh`            | The changes to the copy of the disk                            |
 | `tv.py`, `rootsh.py`                                     | Start and stop a TV, run a command in it, install an app       |

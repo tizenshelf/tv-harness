@@ -5,7 +5,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import check, client, devtools, fleet, images, keys, qr, rootsh, service, sign, standin, tv, view
+import check, client, computer, devtools, fleet, images, keys, qr, rootsh, service, sign, standin, tv, view
 
 HERE = images.HERE
 CONFIG = '<widget xmlns:tizen="http://tizen.org/ns/widgets"><tizen:application id="AbCdEfGhIj.App" package="AbCdEfGhIj"/></widget>'
@@ -466,8 +466,7 @@ class Halted(unittest.TestCase):
         self.assertEqual(sent, ["info status", "info status", "cont"])
 
     def test_no_tv_starts_on_a_full_disk(self):
-        with mock.patch.object(tv, "free_disk", lambda: 700), mock.patch.object(tv.shutil, "which", lambda *a, **k: "x"), mock.patch.object(tv.os, "access", lambda *a: True), \
-                mock.patch.object(tv, "extra_library", lambda name: True), self.assertRaisesRegex(images.Refused, "700 MB are free, and 1000 are needed"):
+        with mock.patch.object(tv, "free_disk", lambda: 700), mock.patch.object(tv.computer, "check"), self.assertRaisesRegex(images.Refused, "700 MB are free, and 1000 are needed"):
             tv.check_computer(2)
 
 
@@ -1406,6 +1405,52 @@ class Check(unittest.TestCase):
         console.log(JSON.stringify([says("video/mp4; codecs=av01.0.08M.08"), says("video/webm; codecs=vp9"), JSON.parse(eval(process.argv[2]))]))"""
         said = subprocess.run(["node", "-e", page, check.NO_AV1, check.PLAYING], capture_output=True, text=True)
         self.assertEqual(json.loads(said.stdout or "null"), [[False, ""], [True, "probably"], {"plays": "1920x1080"}], said.stderr)
+
+
+class Computer(unittest.TestCase):
+    """tvs setup: a wrong command here runs as root on somebody's computer."""
+
+    def packages(self, manager, missing=(), broken=(), lost=(), fixed=None):
+        with mock.patch.object(computer.shutil, "which", lambda name, path=None: name == manager and "/usr/bin/" + name or None), \
+                mock.patch.object(computer, "programs", lambda: (list(missing), list(broken))), mock.patch.object(computer, "libraries", lambda: list(lost)), \
+                mock.patch.object(computer, "system", lambda: ("A Linux", fixed)):
+            return computer.packages()
+
+    def test_what_is_installed(self):
+        found = self.packages("apt", ["ffmpeg"], lost=["libSDL-1.2.so.0"])
+        self.assertEqual([command[2:4] for command in found.commands], [["apt", "update"], ["apt", "install"]])
+        self.assertIn("libsdl1.2debian", found.commands[1])
+        self.assertTrue(found.stops)
+        self.assertEqual(self.packages("zypper", ["weston"]).commands, [["zypper", "install", "-y", "weston", "xwayland"]])
+        found = self.packages("dnf")
+        self.assertEqual((found.commands, found.stops), ([], False))
+
+    def test_a_program_that_does_not_run_is_installed_again_and_weston_stops_no_start(self):
+        found = self.packages("dnf", broken=["weston"])
+        self.assertEqual((found.commands, found.stops), ([["dnf", "reinstall", "-y", "weston", "xorg-x11-server-Xwayland"]], False))
+
+    def test_a_system_that_cannot_be_changed_gets_a_box_and_no_command(self):
+        found = self.packages("dnf", ["Xvfb"], fixed="its system folder cannot be changed")
+        self.assertEqual((found.commands, found.stops), ([], True))
+        self.assertIn("create", found.said)
+
+    def test_the_right_to_use_kvm(self):
+        me = computer.pwd.getpwuid(os.getuid()).pw_name
+
+        def join(number, members, mode=0o660):
+            with mock.patch.object(computer.os, "stat", lambda path: mock.Mock(st_gid=number, st_mode=mode)), mock.patch.object(computer, "in_container", lambda: False), \
+                    mock.patch.object(computer.grp, "getgrgid", lambda _: mock.Mock(gr_name="kvm", gr_mem=members)):
+                return computer.join("/dev/kvm", "virtualisation")
+        self.assertEqual(join(36, []).commands, [["usermod", "-aG", "kvm", me]])
+        self.assertIn("log out", join(36, [me]).said)
+        self.assertNotIn("root", sum(join(0, []).commands, []))  # nobody joins the group root
+
+    def test_nothing_runs_without_a_yes(self):
+        found = computer.Finding("programs", "missing: weston", commands=[["false"]])
+        with mock.patch.object(computer.subprocess, "run") as run, mock.patch.object(computer.sys, "stdin", io.StringIO()), mock.patch("builtins.print"), \
+                mock.patch.object(computer.shutil, "which", lambda name, path=None: name):
+            self.assertRaises(images.Problem, computer.repair, [found], False)
+        run.assert_not_called()
 
 
 class Commands(unittest.TestCase):

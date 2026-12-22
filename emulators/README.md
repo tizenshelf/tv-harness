@@ -9,16 +9,68 @@ works on the real system of each year.
 
 ## What your computer needs
 
-- Linux on an Intel or AMD processor, with virtualisation (`/dev/kvm`) and Python 3.9 or newer.
-- 1.8 GB of free memory for each TV that you start, and 3 GB more for your other programs. 4 to 6 GB of disk for each
-  version. At most ten TVs run.
-- Some programs, which `tvs start` names when they are missing.
-  [The commands to install them](when-it-fails.md#a-program-is-missing).
+An Intel or AMD processor with virtualisation, 8 GB of memory, 9 GB of free disk for the first TV and 4 to 6 GB for each
+other version, and Python 3.9 or newer. Then, in this folder:
+
+```sh
+./tvs setup
+```
+
+It looks at the computer and says what is there and what is missing. After one yes it installs that with your
+system's package manager (`sudo` asks for your password), starts a TV and looks at its picture. You can
+run it again at any time: when nothing is missing, it changes nothing.
+
+Each TV that you start takes 1.8 GB of memory, and 3 GB must stay free for your other programs. At most ten TVs run.
+
+| Computer | Does it work? |
+| -------- | ------------- |
+| Linux: Fedora, Ubuntu, with or without a graphics card for Linux programs | Works |
+| Linux: Debian, Arch, openSUSE | Should work. Not run |
+| Linux with NVIDIA or Intel graphics | Should work: when the card fails the test picture, the processor draws. Not run |
+| Linux in a virtual machine | The TV starts, and Home of Tizen 9 can stay on its loading sign |
+| Linux that cannot be changed (Silverblue, SteamOS, NixOS), Alpine | In a box with Fedora: `tvs setup` gives the commands |
+| Windows 11 | Should work, [with one command](#windows-11). Not run |
+| Windows 10 | No: it gives its Linux no virtualisation. [Use the TVs of another computer](#the-tvs-of-another-computer) |
+| Mac, Intel or Apple | No. [Use the TVs of another computer](#the-tvs-of-another-computer) |
+| Linux on ARM, or without virtualisation | No: without it a TV showed no picture in 24 minutes. [Use the TVs of another computer](#the-tvs-of-another-computer) |
+
+"Not run" means that nobody has told us yet: please do, in an [issue](https://github.com/tizenshelf/tv-harness/issues).
+
+### Windows 11
+
+Open PowerShell and run:
+
+```powershell
+irm https://raw.githubusercontent.com/tizenshelf/tv-harness/main/emulators/windows.ps1 -OutFile windows.ps1
+powershell -ExecutionPolicy Bypass -File windows.ps1
+```
+
+It checks Windows first. Then it installs Microsoft's Linux for Windows (WSL 2) when it is not there, which needs an
+administrator and a restart: run the same command again after it. It makes a Linux of its own for the TVs, named `tvs`, runs
+`tvs setup` in it, and opens the view in your browser. It asks before each of these steps. `-Remove` removes that Linux.
+
+### The TVs of another computer
+
+A Mac, a small laptop or a tablet can use the TVs of a computer that runs them.
+
+- **In the same network**: run `tvs share` on the computer with the TVs, and open the address or scan the QR code
+  ([The view](view.md#on-your-phone-or-another-computer)).
+- **Everywhere else**, also for a rented Linux computer in the cloud: use SSH, and never `tvs share`. The TVs then
+  stay closed to the internet, and the connection is encrypted. On the computer in front of you:
+
+  ```sh
+  ssh -t -L 8790:127.0.0.1:8790 you@the-other-computer 'tv-harness/emulators/tvs view --no-browser'
+  ```
+
+  Then open `http://127.0.0.1:8790`. The rented computer must give `/dev/kvm`: ask for "nested virtualisation" or for a
+  computer without virtualisation ("bare metal"). Close the emulator's control ports to the internet
+  ([How it works](how-it-works.md#what-tvs-changes-and-what-it-opens)): let the firewall of the cloud pass SSH only.
 
 ## Start
 
 ```sh
 cd emulators
+./tvs setup                   # once: looks at this computer, installs what is missing
 ./tvs start 9                 # the first time it downloads Tizen 9 (about 1 GB)
 ./tvs view                    # see and control it in the browser
 ./tvs install my-app.wgt 9    # sign the app, install it and open it
@@ -37,6 +89,7 @@ To use `tvs` from every folder: `ln -s "$PWD/tvs" ~/.local/bin/tvs`.
 
 | Command                                                                          | What it does                                                |
 | -------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `tvs setup`                                                                      | Looks at this computer, and installs what is missing        |
 | `tvs start [version ...]`                                                        | Starts TVs, and downloads them if necessary                 |
 | `tvs stop [version ...]`                                                         | Stops TVs. A stopped TV forgets everything                  |
 | `tvs list`                                                                       | Shows each version and its state. `--json` is for programs  |
