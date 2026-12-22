@@ -20,9 +20,9 @@ def same(a, b):
     return sum(map(abs, map(operator.sub, a, b))) < 6 * len(a)
 
 
-def dark(picture):
+def dark(picture, percent=1):
     """Black, but for a mark of the TV's own, such as the sign for no sound: under 1 % of it is not."""
-    return picture.translate(DARK).count(1) * 100 < len(picture)
+    return picture.translate(DARK).count(1) * 100 < percent * len(picture)
 
 
 def kind(picture, before):

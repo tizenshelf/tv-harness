@@ -118,11 +118,12 @@ def setup(args):
         computer.end_service()
         print("\nStarting a TV. The first time it downloads Tizen 9 from Samsung (about 1 GB).")
         start(argparse.Namespace(version=["9"], accept_licence=args.accept_licence, live_tv=False))
-    v = up[0] if up else "9"
-    t, late = client.running()[v], time.monotonic() + 60
-    while check.dark(check.still(t["display"])):
+    # under 1 % of Home is not dark while it loads, and 93 % when it is there
+    v, least = (up[0], 1) if up else ("9", 50)
+    t, late = client.running()[v], time.monotonic() + 90
+    while check.dark(check.still(t["display"]), least):
         if time.monotonic() > late:
-            raise Problem("Tizen %s runs, and its screen stays black\n       Its picture: %s" % (v, picture(v, tempfile.gettempdir(), 960)))
+            raise Problem("Tizen %s runs, and its screen stays dark\n       Its picture: %s" % (v, picture(v, tempfile.gettempdir(), 960)))
     print("\nThis computer runs TVs. Tizen %s shows its picture, drawn by: %s\n  %s" % (v, t["graphics"], picture(v, tempfile.gettempdir(), 960)))
     if "SSH_CONNECTION" in os.environ:
         print("To see it on the computer in front of you: log in from there with  ssh -L 8790:127.0.0.1:8790 <this computer>\n"
