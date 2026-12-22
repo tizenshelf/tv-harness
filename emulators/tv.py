@@ -1,8 +1,8 @@
 """One emulated TV: start it, know what runs, run a command in it, install an app, stop it."""
-import base64, collections, contextlib, contextvars, ctypes.util, fcntl, functools, glob, hashlib, http.server, os, re, secrets, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, zipfile, zlib
+import base64, collections, contextlib, contextvars, fcntl, functools, glob, hashlib, http.server, os, re, secrets, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, zipfile, zlib
 from typing import Any, Callable, Iterator, Optional
 
-import devtools, images, rootsh, sign
+import computer, devtools, images, rootsh, sign
 from images import HERE, HOME, LOW_DISK_MB, NoAnswer, Problem, Refused, free_disk, reason
 
 TVS = os.path.join(HOME, "tvs")
@@ -13,14 +13,16 @@ MEMORY_MB = 1800  # what one TV takes: 1510 with nothing open and 1675 with vide
 KEEP_MB = 3000  # what stays free for the person's own programs
 SPARE_MB = 600  # what a TV keeps free when it gives memory back: its next app does not have to wait for it
 INSTALL = {
-    "dnf": "sudo dnf install weston xorg-x11-server-Xwayland xorg-x11-server-Xvfb ffmpeg-free e2fsprogs openssl sdl12-compat libv4l pixman",
-    "apt": "sudo apt install weston xwayland xvfb ffmpeg e2fsprogs openssl libsdl1.2debian libv4l-0 libpixman-1-0 libxtst6",
-    "pacman": "sudo pacman -S weston xorg-xwayland xorg-server-xvfb ffmpeg e2fsprogs openssl sdl12-compat v4l-utils pixman libxtst",
+    "dnf": "sudo dnf install weston xorg-x11-server-Xwayland xorg-x11-server-Xvfb ffmpeg-free e2fsprogs openssl gawk sdl12-compat libv4l pixman libXtst libSM xcb-util-wm xcb-util-image xcb-util-renderutil",
+    "apt": "sudo apt install weston xwayland xvfb ffmpeg e2fsprogs openssl gawk libsdl1.2debian libv4l-0 libpixman-1-0 libxtst6 libsm6 libxcb-icccm4 libxcb-image0 libxcb-render-util0",
+    "pacman": "sudo pacman -Syu --needed weston xorg-xwayland xorg-server-xvfb ffmpeg e2fsprogs openssl gawk sdl12-compat v4l-utils pixman libxtst libsm xcb-util-wm xcb-util-image xcb-util-renderutil",
+    "zypper": "sudo zypper install weston xwayland xorg-x11-server-Xvfb ffmpeg e2fsprogs openssl gawk libSDL-1_2-0 libv4l2-0 libpixman-1-0 libXtst6 libSM6 libxcb-icccm4 libxcb-image0 libxcb-render-util0",
 }
 WITH_CARD = {
     "dnf": "sudo dnf install weston xorg-x11-server-Xwayland",
     "apt": "sudo apt install weston xwayland",
-    "pacman": "sudo pacman -S weston xorg-xwayland",
+    "pacman": "sudo pacman -Syu --needed weston xorg-xwayland",
+    "zypper": "sudo zypper install weston xwayland",
 }
 CONFIG = """[[VARIABLES]]
 skin_path={skin}
@@ -145,13 +147,7 @@ def lost_card(graphics: str) -> tuple[str, str]:
 def check_computer(count, taken=0):
     """Says what is missing before anything is downloaded. count: this TV and those whose start is not over, which have
     taken some of their memory already."""
-    missing = [p for p in ("ffmpeg", "debugfs", "openssl", "mkswap", "Xvfb") if not shutil.which(p, path=os.environ["PATH"] + ":/usr/sbin:/sbin")]
-    missing += [n for n in ("SDL-1.2", "v4l2", "pixman-1", "Xtst") if not ctypes.util.find_library(n) and not extra_library(n)]
-    if missing:
-        manager = next((m for m in INSTALL if shutil.which(m)), None)
-        raise Problem("missing-programs", names=", ".join(missing), install=INSTALL[manager] if manager else "with your package manager")
-    if not os.access("/dev/kvm", os.R_OK | os.W_OK):
-        raise Problem("no-kvm")
+    computer.check()
     if free_disk() < count * LOW_DISK_MB:
         raise Refused("no-disk", free=free_disk(), needs=count * LOW_DISK_MB)
     need = count * MEMORY_MB + KEEP_MB - taken
@@ -199,11 +195,6 @@ def memory_was_full(version: str) -> bool:
             break
         time.sleep(0.1)
     return False
-
-
-def extra_library(name):
-    """A library in the folder for computers where nothing can be installed (README)."""
-    return os.path.exists(os.path.join(HOME, "programs/usr/lib", "lib%s.so.%s" % (name, "6" if name == "Xtst" else "0")))
 
 
 def taken(port: int) -> bool:

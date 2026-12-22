@@ -17,23 +17,16 @@ and the known differences between an emulator and a TV.
 | "an app with this id from another author is installed" | Add `--replace`. This also removes the data of that app                                          |
 | "Open it with: tvs view"                               | Run `tvs view`: it gives this browser the key of the view                                        |
 | "waiting: the service runs the code of ..."            | Nothing: another folder of `tvs` is at work. Your command goes on when that is done              |
-| You cannot install programs (an immutable system)      | Put `weston`, `Xwayland` and the libraries in `~/.local/share/tv-harness/emulators/programs/usr` |
+| "/dev/kvm" or "virtualisation"                         | Run `tvs setup`: it says which of the possible causes it is, and repairs it where it can         |
 
 ## A program is missing
 
-`tvs start` names the programs that are missing. Install them:
-
-| System         | Command                                                                                                                          |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Fedora         | `sudo dnf install weston xorg-x11-server-Xwayland xorg-x11-server-Xvfb ffmpeg-free e2fsprogs openssl sdl12-compat libv4l pixman` |
-| Debian, Ubuntu | `sudo apt install weston xwayland xvfb ffmpeg e2fsprogs openssl libsdl1.2debian libv4l-0 libpixman-1-0 libxtst6`                 |
-| Arch           | `sudo pacman -S weston xorg-xwayland xorg-server-xvfb ffmpeg e2fsprogs openssl sdl12-compat v4l-utils pixman libxtst`            |
+`tvs setup` names what is missing, installs it after one yes, and installs a program again that is there but does not run.
+It knows Fedora, Debian, Ubuntu, Arch and openSUSE. On a system where nothing can be installed (Silverblue, Bazzite, SteamOS,
+NixOS) or that has another C library (Alpine), it gives the two commands for a box: a Fedora in a container that sees your files.
 
 The graphics card draws the TVs when a test picture on it is correct. If not, the processor draws, which is
 slower: `tvs start`, `tvs list` and the view say so, with the reason and the command that repairs it. `TVS_GRAPHICS=software tvs start 9` does not use the card.
-
-`tvs` was developed on Fedora with AMD graphics. Other systems are not tested yet: tell us in an
-[issue](https://github.com/tizenshelf/tv-harness/issues) how it goes.
 
 ## An emulator is not a TV
 
