@@ -78,7 +78,7 @@ class Tv:
         elif t and t["ready"]:
             state, why = ("halted", {"code": "no-disk"}) if halted else ("on", None)
         elif t:
-            state, why = ("starting", None) if tv.start_lock(self.version).held() else ("failed", {"code": "not-finished"})
+            state, why = "failed", {"code": "not-finished"}
         elif state in ("on", "halted"):  # a stop takes "ready" away, a crash does not
             state, why = ("ended", {"code": "by-itself"}) if os.path.exists(tv.folder(self.version) + "/ready") else ("off", None)
             if state == "ended":

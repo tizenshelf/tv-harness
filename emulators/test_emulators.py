@@ -279,17 +279,21 @@ class Starts(unittest.TestCase):
         self.enterContext(mock.patch.object(images, "HOME", self.folder.name))
         self.enterContext(mock.patch.object(tv, "TVS", self.folder.name))
         os.mkdir(self.folder.name + "/9")
-        open(self.folder.name + "/9/stopped", "w").close()  # from the stop before
+        self.stopped = False
         self.enterContext(mock.patch.object(tv, "running", dict))
 
-    def start(self, keep, boot, times=1):
+    def start(self, keep, boot):
         def noted(version, files, say, graphics, live_tv, save=None):
+            say("starting")
             self.boots.append("save" if save else "cold")
             return boot(save)
+
+        def say(state, **step):
+            if self.stopped:
+                raise images.Refused("stopped")
         with mock.patch.multiple(tv, saved=lambda *_: self.save, keep=keep, boot=noted), \
-                mock.patch.object(images, "prepare", lambda *_: ("disk", "kernel", "skin")), concurrent.futures.ThreadPoolExecutor(times) as pool:
-            for one in [pool.submit(tv.start, "9", lambda *_, **__: None) for _ in range(times)]:
-                one.result()
+                mock.patch.object(images, "prepare", lambda *_: ("disk", "kernel", "skin")):
+            tv.start("9", say)
 
     def test_a_save_is_made_once_and_used_by_each_start(self):
         made = []
@@ -326,32 +330,25 @@ class Starts(unittest.TestCase):
     def test_a_tv_that_is_stopped_while_it_starts_stays_off_and_keeps_its_save(self):
         os.makedirs(self.save)
 
-        def boot(save):
-            open(self.folder.name + "/9/stopped", "w").close()
-            raise TimeoutError("the TV did not answer")
-        with self.assertRaisesRegex(images.Refused, "stopped while it started"):
-            self.start(lambda *_: self.fail("the save was made again"), boot)
-        self.assertEqual((self.boots, os.path.exists(self.save)), (["save"], True))
+        def say(state, **step):
+            if self.stopped:
+                raise images.Refused("stopped")
 
-    def test_two_starts_of_one_tv_give_one_tv(self):
-        up = {}
+        def launch(*_, **__):
+            self.stopped = True
+            return mock.Mock(poll=lambda: left)
+        for left in (None, 0):  # its emulator still runs, or is gone already
+            self.stopped = False
+            with self.subTest(left=left), mock.patch.multiple(tv, launch=launch, end=lambda run: None, HOME=self.folder.name, saved=lambda *_: self.save), \
+                    mock.patch.object(tv, "wake", side_effect=None if left == 0 else TimeoutError("the TV did not answer")), \
+                    mock.patch.object(images, "prepare", lambda *_: ("disk", "kernel", "skin")), self.assertRaisesRegex(images.Refused, "stopped while it started"):
+                tv.start("9", say)
+            self.assertTrue(os.path.exists(self.save))
 
-        def boot(save):
-            time.sleep(0.2)
-            up["9"] = {"ready": True}
-            return True
+    def test_a_tv_whose_start_was_broken_off_is_started_anew(self):
         os.mkdir(self.save)
-        with mock.patch.object(tv, "running", lambda: up):
-            self.start(None, boot, times=2)
-        self.assertEqual(self.boots, ["save"])
-
-    def test_a_tv_whose_start_was_broken_off_is_said_and_started_anew(self):
-        up, stopped = {"9": {"ready": False}}, []
-        os.mkdir(self.save)
-        with mock.patch.object(tv, "running", lambda: up), mock.patch.object(tv, "stop", stopped.append):
-            with tv.start_lock("9"):
-                self.assertEqual(tv.ended("9", up["9"]), "")
-            self.assertEqual(tv.ended("9", up["9"]), "did not finish its start")
+        stopped = []
+        with mock.patch.object(tv, "stop", stopped.append):
             self.start(None, lambda save: True)
         self.assertEqual((stopped, self.boots), (["9"], ["save"]))
 
@@ -427,17 +424,6 @@ class Ends(unittest.TestCase):
         with self.assertRaisesRegex(images.Refused, "another program uses the display :%d" % number):
             tv.free_display(number)
         self.assertFalse(tv.gone(other, 0))
-
-    def test_a_tv_that_ended_by_itself_is_said_until_it_is_stopped(self):
-        self.assertEqual(tv.ended("9", None), "")
-        open(self.here + "/ready", "w").close()
-        with mock.patch.object(tv, "running", dict):
-            self.assertEqual(tv.ended("9", None), "stopped by itself")
-            os.utime(self.here + "/ready", (0, 0))
-            self.assertEqual(tv.ended("9", None), "", "the computer was restarted since")
-            os.utime(self.here + "/ready")
-            tv.stop("9")
-            self.assertEqual(tv.ended("9", None), "")
 
 
 class Clock(unittest.TestCase):
