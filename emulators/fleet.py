@@ -70,13 +70,13 @@ class Tv:
         return shown
 
     # ---- what can be seen
-    def see(self, t: Optional[dict[str, Any]], low: bool) -> None:
-        """t: what running() says of this TV. low: the disk is nearly full, and QEMU halts a TV that writes."""
+    def see(self, t: Optional[dict[str, Any]], halted: bool, downloaded: bool) -> None:
+        """t: what running() says of this TV. The caller holds `changed`."""
         state, why = self.facts["state"], self.facts["reason"]
         if self.job:
             pass  # the job says it
         elif t and t["ready"]:
-            state, why = ("halted", {"code": "no-disk"}) if low and tv.halted(self.version) == "full" else ("on", None)
+            state, why = ("halted", {"code": "no-disk"}) if halted else ("on", None)
         elif t:
             state, why = ("starting", None) if tv.start_lock(self.version).held() else ("failed", {"code": "not-finished"})
         elif state in ("on", "halted"):  # a stop takes "ready" away, a crash does not
@@ -88,7 +88,7 @@ class Tv:
         seen = dict(t, **dict(zip(("lost_card", "repair"), tv.lost_card(t["graphics"])))) if t else {}
         if not t:
             self.set(picture=False, app=None)
-        self.set(state=state, reason=why, downloaded=images.have(self.version), **{name: seen.get(name) for name in SEEN})
+        self.set(state=state, reason=why, downloaded=downloaded, **{name: seen.get(name) for name in SEEN})
         if t and t["pid"] != self.watched:
             self.watched = t["pid"]
             threading.Thread(target=self.watch, args=(t["pid"],), daemon=True).start()
@@ -211,8 +211,13 @@ def look() -> None:
         before = {one: one.number for one in tvs.values()}
         up, low = tv.running(), images.free_disk() < images.LOW_DISK_MB
         for one, was in before.items():
-            if one.number == was:  # else a job ended meanwhile: what we saw is old
-                one.see(up.get(one.version), low or one.facts["state"] == "halted")
+            t = up.get(one.version)
+            # QEMU halts a TV that writes when the disk is full, and it goes on when it is asked and there is space
+            halted = bool(t and t["ready"]) and (low or one.facts["state"] == "halted") and tv.halted(one.version) == "full"
+            downloaded = images.have(one.version)
+            with changed:
+                if one.number == was:  # else what we saw is old: a job began or ended
+                    one.see(t, halted, downloaded)
 
 
 def busy() -> str:
