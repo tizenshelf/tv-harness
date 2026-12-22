@@ -3,15 +3,15 @@
 On Tizen 3.0 to 5.0 the image has Samsung's own server for them: the address is only forwarded to it. On later versions
 the answers come from the TV itself: Developer Mode and its address as the TV had them when it last started (Samsung's
 server reads them at its start, so a changed dialog shows only after a restart), which apps run and which one is in front. Keys
-that come over the socket are pressed in the TV (tv.press). Port 8002 is not served: only Samsung has a certificate for
+that come over the socket are pressed in the TV (client.press). Port 8002 is not served: only Samsung has a certificate for
 it, and an installer then uses 8001, as with a TV from before 2018. Every event is a line of JSON on stdout."""
 import base64, hashlib, http.server, json, queue, re, secrets, sys, threading, time, urllib.parse
 
-import tv
+import client
 from images import Problem
 
 PORT = 8001
-# The keys of Samsung's remote protocol, by the name the TV gives them (tv.press).
+# The keys of Samsung's remote protocol, by the name the TV gives them (client.press).
 KEYS = dict({"KEY_%d" % n: str(n) for n in range(10)}, KEY_ENTER="OK", KEY_UP="Up", KEY_DOWN="Down", KEY_LEFT="Left", KEY_RIGHT="Right",
             KEY_RETURN="Back", KEY_HOME="Home", KEY_EXIT="XF86Exit", KEY_PLAY="Play", KEY_VOLUP="VolumeUp", KEY_VOLDOWN="VolumeDown",
             KEY_CHUP="ChannelUp", KEY_CHDOWN="ChannelDown")
@@ -31,13 +31,13 @@ class Standin:
         threading.Thread(target=self.press_keys, daemon=True).start()
 
     def up(self):
-        return self.version in tv.running()
+        return self.version in client.running()
 
     def started_with(self):
         """Developer Mode as the TV had it at its last start: read again only when the TV has started again."""
-        boot = tv.shell(self.version, "cat /proc/sys/kernel/random/boot_id")[0].strip()
+        boot = client.shell(self.version, "cat /proc/sys/kernel/random/boot_id")[0].strip()
         if boot != self.boot:
-            self.boot, self.state = boot, tv.developer_mode(self.version)
+            self.boot, self.state = boot, client.developer_mode(self.version)
         return self.state
 
     def device(self):
@@ -50,7 +50,7 @@ class Standin:
 
     def app(self, ident):
         """The TV's answer about one app, or None when it is not installed."""
-        text, code = tv.shell(self.version, "app_launcher -l 2>/dev/null | grep -qF \"'%s'\" || exit 3; app_launcher -r %s >/dev/null 2>&1 && echo running; "
+        text, code = client.shell(self.version, "app_launcher -l 2>/dev/null | grep -qF \"'%s'\" || exit 3; app_launcher -r %s >/dev/null 2>&1 && echo running; "
                                          "aul_test get_status %s 2>&1 | grep -oE 'STATUS_[A-Z]+'; pkginfo --app %s 2>/dev/null | grep -i 'version'; exit 0"
                            % (ident, ident, ident, ident))
         if code == 3:
@@ -73,7 +73,7 @@ class Standin:
         while True:
             name = self.keys.get()
             try:
-                tv.press(self.version, [name])
+                client.press(self.version, [name])
                 say("pressed", key=name)
             except (Problem, OSError, TimeoutError) as error:
                 say("not pressed", key=name, why=str(error)[:200])
@@ -133,7 +133,7 @@ def handler(standin):
             ident = self.app_id()
             if not ident or not standin.app(ident):
                 return self.answer(404, {"code": 404, "message": "Not found error.", "status": 404})
-            text, _ = tv.shell(standin.version, command % ident + " 2>&1")
+            text, _ = client.shell(standin.version, command % ident + " 2>&1")
             say(what, app=ident, said=text.strip()[-120:])
             self.answer(200, True)
 
@@ -199,16 +199,9 @@ def handler(standin):
     return Handler
 
 
-def forward(version, address):
-    """Samsung's server in the TV answers on `address`, port 8001. Returns the QEMU monitor's answer."""
-    link = tv.folder(version) + "/monitor.sock"
-    tv.monitor(link, "hostfwd_remove tcp:%s:%d" % (address, PORT))
-    return tv.monitor(link, "hostfwd_add tcp:%s:%d-10.0.2.15:%d" % (address, PORT, PORT))
-
-
 def serve(version, address, allow):
-    if tv.shell(version, "[ -x /usr/bin/msf-server ]")[1] == 0:
-        said = forward(version, address)
+    if client.shell(version, "[ -x /usr/bin/msf-server ]")[1] == 0:
+        said = client.forward(version, address, PORT)
         if "could not" in said.lower():
             raise Problem("the TV's port 8001 could not be forwarded to %s: %s" % (address, said.strip()[-120:]))
         say("ready", tv=version, address="%s:%d" % (address, PORT), server="Samsung's own")

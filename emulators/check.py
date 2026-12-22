@@ -1,7 +1,7 @@
 """tvs check: starts an app again and again on a TV, looks at every picture, and names who failed: the app, the TV or this tool."""
 import json, operator, os, re, statistics, struct, subprocess, tempfile, threading, time, uuid, zipfile, zlib
 
-import tv
+import client
 from images import HERE, Problem
 
 W, H, RATE = 320, 180, 20  # the pictures that are read: size, and how many a second
@@ -126,7 +126,7 @@ def still(display):
 
 
 def home(version, display):
-    tv.press(version, ["Home"])
+    client.press(version, ["Home"])
     return still(display)
 
 
@@ -138,7 +138,7 @@ def since(kernel_log, mark):
 
 def in_front(version, pid):
     """The app's window has the keys, by the TV's window manager."""
-    said, _ = tv.shell(version, "enlightenment_info -topvwins 2>/dev/null | awk '$4 == %d { for (i = 5; i < NF; i++) if ($i == \"O\") print \"front\" }'" % pid)
+    said, _ = client.shell(version, "enlightenment_info -topvwins 2>/dev/null | awk '$4 == %d { for (i = 5; i < NF; i++) if ($i == \"O\") print \"front\" }'" % pid)
     return "front" in said
 
 
@@ -148,7 +148,7 @@ def left(version, display, pid):
     and leaves the app's picture: a return to an app that was never out of sight shows nothing new, and is not one."""
     app, end = still(display), time.monotonic() + HOME_LONGEST_S
     while time.monotonic() < end:
-        tv.press(version, ["Home"])
+        client.press(version, ["Home"])
         late = time.monotonic() + HOME_S
         while time.monotonic() < late:
             if not in_front(version, pid):
@@ -160,23 +160,23 @@ def left(version, display, pid):
 def one(version, app, back, watch, folder):
     """One start. back: the app runs, Home is pressed, and the app is opened again. Else the app is closed first, and the
     start is from Home: a TV that shows black after an app has ended gets the Home key."""
-    display, start, pictures = tv.running()[version]["display"], {"crashes": [], "dumps": [], "pid": None, "alive": False, "first": None}, []
+    display, start, pictures = client.running()[version]["display"], {"crashes": [], "dumps": [], "pid": None, "alive": False, "first": None}, []
     find = "P=$(grep -ls 'bin/[%s]%s' /proc/[0-9]*/cmdline | head -n 1); P=${P#/proc/}; echo ${P%%/*}" % (app[0], app[1:])
     mark, screen, log, seen = "tvs-mark-" + uuid.uuid4().hex, None, "", []
     try:
         if back:
-            start["was"] = int(tv.shell(version, find)[0].strip() or 0)
+            start["was"] = int(client.shell(version, find)[0].strip() or 0)
             start["home"] = left(version, display, start["was"])
         else:
-            tv.close(version, app)
+            client.close(version, app)
             if dark(still(display)):
                 start["dark"] = dark(home(version, display))
         if start.get("home", True):
-            dumps = tv.shell(version, "dlogutil -c >/dev/null 2>&1; echo %s > /dev/kmsg; %s" % (mark, DUMPS))[0].split()
+            dumps = client.shell(version, "dlogutil -c >/dev/null 2>&1; echo %s > /dev/kmsg; %s" % (mark, DUMPS))[0].split()
             screen = Screen(display)
             before = screen.picture()
             answer = []
-            ask = threading.Thread(target=lambda: answer.append(tv.shell(version, "su owner -c 'app_launcher -s %s' 2>&1 | tail -n 1" % app)[0].strip()), daemon=True)
+            ask = threading.Thread(target=lambda: answer.append(client.shell(version, "su owner -c 'app_launcher -s %s' 2>&1 | tail -n 1" % app)[0].strip()), daemon=True)
             begun, last, shown = time.monotonic(), None, None
             ask.start()
             while time.monotonic() - begun < (LONGEST_S if shown is None else shown + watch):
@@ -197,7 +197,7 @@ def one(version, app, back, watch, folder):
                 raise Problem("%s is not installed on Tizen %s\n       tvs apps %s lists what is" % (app, version, version))
             pid = re.search(r"pid = (\d+)", start["answer"])
             start["pid"] = int(pid.group(1)) if pid else None
-            after, _ = tv.shell(version, "[ -d /proc/%d ] && echo alive; dmesg | sed -n '/%s/,$p'; echo ==; %s" % (start["pid"] or 0, mark, DUMPS))
+            after, _ = client.shell(version, "[ -d /proc/%d ] && echo alive; dmesg | sed -n '/%s/,$p'; echo ==; %s" % (start["pid"] or 0, mark, DUMPS))
             log, new = after.split("\n==\n") if "\n==\n" in after else (after, "")
             if since(log, mark) is None:
                 raise OSError("the kernel's log lost the mark of this start: a crash would not be seen")
@@ -215,7 +215,7 @@ def one(version, app, back, watch, folder):
         png(os.path.join(folder, "%02d-%05.2fs-%s.png" % (n, seen[n][0], seen[n][1])), picture)
     if failed:
         try:  # the TV's own log of this start, and what the kernel said
-            log = tv.shell(version, "dlogutil -v time -d 2>/dev/null | cut -c1-300 | tail -n 8000", 120)[0] + "\n" + log
+            log = client.shell(version, "dlogutil -v time -d 2>/dev/null | cut -c1-300 | tail -n 8000", 120)[0] + "\n" + log
         except (OSError, TimeoutError) as error:
             log = "the TV gave no log: %s\n%s" % (error, log)
         with open(os.path.join(folder, "tv.log"), "w") as file:
@@ -233,9 +233,9 @@ def check(version, app, count, watch, folder):
             break
         for n in range(count):
             try:
-                tv.shell(version, WATCH)
+                client.shell(version, WATCH)
                 if back and not (result[name] or result["starts"])[-1].get("alive"):
-                    tv.shell(version, "su owner -c 'app_launcher -s %s' >/dev/null 2>&1; sleep 5" % app)  # a return needs an app that runs
+                    client.shell(version, "su owner -c 'app_launcher -s %s' >/dev/null 2>&1; sleep 5" % app)  # a return needs an app that runs
             except (OSError, TimeoutError):
                 pass  # the start itself says that the TV does not answer
             result[name].append(one(version, app, back, seconds, os.path.join(folder, "tizen-%s-%s-%02d" % (version, name[:-1], n + 1))))
@@ -243,8 +243,8 @@ def check(version, app, count, watch, folder):
                 result["returns"], result["no_home"] = [], True  # Home never took the screen: not 20 presses to say it again
                 break
     try:
-        tv.shell(version, UNWATCH)
-        tv.close(version, app)
+        client.shell(version, UNWATCH)
+        client.close(version, app)
     except (Problem, OSError, TimeoutError):
         pass
     return result
@@ -305,11 +305,11 @@ def video_app(path):
 def video(version):
     """What the video app says on a TV where it is installed: per film, what the TV says it plays and what played."""
     try:
-        tv.wait_for_video(version)
-        tv.open_with_devtools(version, VIDEO_APP)
+        client.wait_for_video(version)
+        client.open_with_devtools(version, VIDEO_APP)
         end = time.monotonic() + 90
         while time.monotonic() < end:
-            rows = tv.evaluate(version, "JSON.stringify(window.result||null)")
+            rows = client.evaluate(version, "JSON.stringify(window.result||null)")
             if rows and rows != "null":
                 return {"version": version, "films": json.loads(rows)}
             time.sleep(1)
@@ -318,7 +318,7 @@ def video(version):
         return {"version": version, "tool": str(error)}
     finally:
         try:
-            tv.close(version, VIDEO_APP)
+            client.close(version, VIDEO_APP)
         except (OSError, TimeoutError, Problem):
             pass
 
@@ -342,15 +342,15 @@ said='a video element with '+(v.error?'error '+v.error.code:v.currentSrc?'a sour
 def video_site(version, app, seconds):
     """Opens a website's app and waits until one of its videos plays: a person, or tvs key, chooses it."""
     try:
-        tv.wait_for_video(version)
-        tv.open_with_devtools(version, app)
+        client.wait_for_video(version)
+        client.open_with_devtools(version, app)
         begun, said = time.monotonic(), {}
         while time.monotonic() - begun < seconds:
             # Asked again each second, so a page that loads anew can ask about AV1 before it is told no.
             # DevTools can add a script to every new document, but only while one connection stays open.
             if version == "5.5":
-                tv.evaluate(version, NO_AV1)
-            said = json.loads(tv.evaluate(version, PLAYING))
+                client.evaluate(version, NO_AV1)
+            said = json.loads(client.evaluate(version, PLAYING))
             if "plays" in said:
                 return {"version": version, "site": "a video plays (%s) %d s after the app opened" % (said["plays"], time.monotonic() - begun)}
             time.sleep(1)

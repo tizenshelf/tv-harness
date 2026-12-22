@@ -1,6 +1,6 @@
 """The way to the service that owns the TVs (service.py), over a socket in the home that only its owner can open. It starts
 the service when none runs, and replaces one that runs other code, when that one has nothing to do."""
-import glob, hashlib, json, os, socket, subprocess, sys, time
+import functools, glob, hashlib, json, os, socket, subprocess, sys, time
 from typing import IO, Any, Iterator
 
 from images import HERE, HOME, NoAnswer, Problem
@@ -86,12 +86,26 @@ def events() -> Iterator[dict[str, Any]]:
             pass
 
 
+def running() -> dict[str, dict[str, Any]]:
+    """The TVs with an emulator or a job, by version."""
+    return {t["version"]: t for t in get("list")["tvs"] if t["pid"] or t["state"] in (*UNDER_WAY, "stopping")}
+
+
 def call(name: str, *arguments: Any) -> Any:
     """Runs a function in the service (service.CALLS) and returns what it returns."""
-    answer = ask("POST", "do/" + name, json.dumps(arguments).encode())[1].read()
-    if not answer:
-        raise Problem("the service of the TVs was ended while it did this\n       The TVs go on. Try it again")
-    said = json.loads(answer)
+    said: dict[str, Any] = {}
+    for line in ask("POST", "do/" + name, json.dumps(arguments).encode())[1]:
+        said = json.loads(line)
+        if "waits" in said:
+            print("waiting for " + said["waits"], file=sys.stderr, flush=True)
     if "error" in said:
         raise (NoAnswer if said["silent"] else Problem)(said["error"])
+    if "done" not in said:
+        raise Problem("the service of the TVs was ended while it did this\n       The TVs go on. Try it again")
     return said["done"]
+
+
+# tv.py says what each does
+install, shell, press, open_app, close, open_with_devtools, evaluate, developer_mode, open_apps, apps_focused, wait_for_video, forward = (
+    functools.partial(call, name) for name in ("install", "shell", "press", "open_app", "close", "open_with_devtools", "evaluate", "developer_mode",
+                                               "open_apps", "apps_focused", "wait_for_video", "forward"))

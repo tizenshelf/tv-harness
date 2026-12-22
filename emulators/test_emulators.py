@@ -5,7 +5,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import check, devtools, fleet, images, keys, qr, rootsh, sign, standin, tv, view
+import check, client, devtools, fleet, images, keys, qr, rootsh, service, sign, standin, tv, view
 
 HERE = images.HERE
 CONFIG = '<widget xmlns:tizen="http://tizen.org/ns/widgets"><tizen:application id="AbCdEfGhIj.App" package="AbCdEfGhIj"/></widget>'
@@ -720,6 +720,48 @@ class Service(unittest.TestCase):
         self.assertEqual(os.stat(self.home + "/service.sock").st_mode & 0o777, 0o600)
 
 
+class Queue(unittest.TestCase):
+    """The root channel of a TV takes one command at a time."""
+
+    def test_who_came_first_is_first_who_waits_hears_for_what_and_who_has_gone_is_left_out(self):
+        first, ran, heard = threading.Event(), [], []
+
+        def run(path, command, seconds):
+            ran.append(command)
+            return first.wait(5) and "", 0
+
+        def ask(what, command, tell):
+            tv.asked.set((what, tell))
+            try:
+                tv.shell("9", command)
+            except BrokenPipeError:
+                heard.append(what + " has gone")
+        gone = mock.Mock(side_effect=[None, BrokenPipeError()])
+        clients = [threading.Thread(target=ask, args=args) for args in (("an install", "1", heard.append), ("an app", "2", gone), ("keys", "3", heard.append))]
+        with mock.patch.object(tv.rootsh, "run", run), mock.patch.object(tv, "lines", {"9": tv.Line()}):
+            for client_ in clients:
+                client_.start()
+                time.sleep(0.05)
+            clients[1].join(5)
+            self.assertEqual(ran, ["1"])
+            first.set()
+            for client_ in clients:
+                client_.join(5)
+        self.assertEqual(ran, ["1", "3"])
+        self.assertEqual((set(heard), gone.mock_calls[0]), ({"an install", "an app has gone"}, mock.call("an install")))
+
+    def test_a_key_of_the_drawn_remote_waits_for_no_command(self):
+        nine, held, sent = fleet.Tv("9"), [], []
+        nine.facts["display"] = 77
+        with mock.patch.object(fleet, "tvs", {"9": nine}), mock.patch.object(tv, "press", lambda *keys: sent.append(keys)), mock.patch.object(tv, "KEY_GAP_S", 0), \
+                mock.patch.object(view.Hand, "do", lambda display, line: held.append(line) or ""):
+            service.press("9", ["Right", "OK"])
+            service.press("9", ["OK", "1"])
+            self.assertEqual((held, sent), (["down Right", "up", "down OK", "up"], [("9", ["OK", "1"])]))
+            with mock.patch.object(view.Hand, "do", lambda display, line: "the TV has stopped"), self.assertRaisesRegex(images.Problem, "OK did not reach Tizen 9: the TV has stopped"):
+                service.press("9", ["OK"])
+
+
 class Memory(unittest.TestCase):
     def test_a_tv_that_the_system_ended_for_its_memory_is_told_apart(self):
         for states, full in ((["active", "active", "failed\nResult=oom-kill"], True), (["active", "inactive\nResult=success"], False)):
@@ -783,9 +825,9 @@ class Standin(unittest.TestCase):
 
     def setUp(self):
         self.pressed = []
-        patches = [mock.patch.object(tv, "running", lambda: {"9": {}}), mock.patch.object(tv, "developer_mode", lambda v: {"mode": "1", "address": "192.0.2.18"}),
-                   mock.patch.object(tv, "shell", lambda v, c: ("boot", 0)),
-                   mock.patch.object(tv, "press", lambda v, keys: self.pressed.extend(keys)), mock.patch.object(standin, "say", lambda *a, **k: None)]
+        patches = [mock.patch.object(client, "running", lambda: {"9": {}}), mock.patch.object(client, "developer_mode", lambda v: {"mode": "1", "address": "192.0.2.18"}),
+                   mock.patch.object(client, "shell", lambda v, c: ("boot", 0)),
+                   mock.patch.object(client, "press", lambda v, keys: self.pressed.extend(keys)), mock.patch.object(standin, "say", lambda *a, **k: None)]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -807,14 +849,14 @@ class Standin(unittest.TestCase):
     def test_the_rest_port_gives_developer_mode_as_the_tv_started(self):
         boots = iter(["a", "a", "b"])
         kept = iter([{"mode": "0", "address": "0.0.0.0"}, {"mode": "1", "address": "192.0.2.18"}])
-        with mock.patch.object(tv, "shell", lambda v, c: (next(boots), 0)), mock.patch.object(tv, "developer_mode", lambda v: next(kept)):
+        with mock.patch.object(client, "shell", lambda v, c: (next(boots), 0)), mock.patch.object(client, "developer_mode", lambda v: next(kept)):
             seen = [self.tv.device()["device"]["developerIP"] for _ in range(3)]
         self.assertEqual(seen, ["0.0.0.0", "0.0.0.0", "192.0.2.18"])
 
     def test_samsungs_own_server_is_forwarded_where_the_image_has_it(self):
         asked = []
-        with mock.patch.object(tv, "shell", lambda v, c: ("", 0)), mock.patch.object(tv, "folder", lambda v: "/x"), \
-                mock.patch.object(tv, "monitor", lambda link, c: asked.append(c) or ""), mock.patch.object(standin.sys, "stdin", []), \
+        with mock.patch.object(client, "shell", lambda v, c: ("", 0)), \
+                mock.patch.object(client, "forward", lambda *a: tv.forward(*a)), mock.patch.object(tv, "monitor", lambda link, c: asked.append(c) or ""), mock.patch.object(standin.sys, "stdin", []), \
                 mock.patch.object(standin.threading.Event, "wait", lambda self: None):
             standin.serve("5.0", "127.0.0.3", "yes")
         self.assertEqual(asked[-1], "hostfwd_add tcp:127.0.0.3:8001-10.0.2.15:8001")
@@ -943,7 +985,7 @@ class View(unittest.TestCase):
             self.assertIn(b"only a part of the file came", link.makefile("rb").read())
 
     def test_a_picture_that_ffmpeg_does_not_make_is_not_an_empty_file(self):
-        with mock.patch.object(view.subprocess, "run", lambda *a, **k: mock.Mock(returncode=1, stdout=b"")):
+        with mock.patch.object(view.subprocess, "run", lambda *a, **k: mock.Mock(stdout=b"")):
             self.assertEqual(self.ask(self.here, "/picture/9")[0], 502)
 
     def test_a_reader_that_ends_before_its_first_picture_is_replaced(self):
@@ -1325,31 +1367,31 @@ class Check(unittest.TestCase):
         self.assertIn("returns not tested: Home does not take the screen on this TV", line)
 
     def test_three_returns_without_home_end_the_returns(self):
-        kept, asked = (check.one, check.tv.shell, check.tv.close), []
+        kept, asked = (check.one, check.client.shell, check.client.close), []
         def one(version, app, back, watch, folder):
             asked.append(back)
             return {"alive": True, "first": 1.0, "home": False, "who": "TV", "why": "Home did not take the screen"} if back else {"alive": True, "first": 1.0}
-        check.one, check.tv.shell, check.tv.close = one, lambda *a, **k: ("", 0), lambda *a: None
+        check.one, check.client.shell, check.client.close = one, lambda *a, **k: ("", 0), lambda *a: None
         try:
             result = check.check("6.0", "Abc.App", 5, 8, "/nonexistent")
         finally:
-            check.one, check.tv.shell, check.tv.close = kept
+            check.one, check.client.shell, check.client.close = kept
         self.assertEqual(asked.count(True), 3)
         self.assertEqual((len(result["starts"]), result["returns"], result["no_home"]), (5, [], True))
 
     def test_home_that_takes_the_keys_and_leaves_the_apps_picture_is_no_return(self):
-        kept = (check.still, check.in_front, check.tv.press)
+        kept = (check.still, check.in_front, check.client.press)
         pictures = iter([b"\x40" * 600, b"\x40" * 600, b"\x40" * 600, b"\xc0" * 600])
-        check.still, check.in_front, check.tv.press = lambda display: next(pictures), lambda version, pid: False, lambda *a, **k: None
+        check.still, check.in_front, check.client.press = lambda display: next(pictures), lambda version, pid: False, lambda *a, **k: None
         try:
             self.assertFalse(check.left("6.0", 77, 7))  # the picture after Home is the app's
             self.assertTrue(check.left("9", 77, 7))  # Home covers it
         finally:
-            check.still, check.in_front, check.tv.press = kept
+            check.still, check.in_front, check.client.press = kept
 
     def test_home_that_comes_minutes_late_is_waited_for(self):
         clock, pictures = [0], iter([b"\x40" * 600, b"\xc0" * 600])
-        with mock.patch.object(check, "still", lambda display: next(pictures)), mock.patch.object(check.tv, "press"), \
+        with mock.patch.object(check, "still", lambda display: next(pictures)), mock.patch.object(check.client, "press"), \
                 mock.patch.object(check, "in_front", lambda version, pid: clock[0] < 120), \
                 mock.patch.object(check.time, "monotonic", lambda: clock[0]), mock.patch.object(check.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s)):
             self.assertTrue(check.left("6.5", 77, 7))

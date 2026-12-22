@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """tvs: real Samsung TV systems on this computer, from Tizen 3.0 (2017) to Tizen 10 (2026)."""
-import argparse, concurrent.futures, difflib, json, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, difflib, json, os, re, shutil, subprocess, sys, time
 
-import check, client, devtools, images, standin, tv
+import client, images, keys
 from images import HERE, YEARS, Problem, in_words
 
 EXAMPLES = """start here:
@@ -35,21 +35,23 @@ def versions(given):
 
 def targets(given):
     """Running TVs to work on: the named ones, "all" that run, or the only one that runs."""
-    up = {v: t for v, t in tv.running().items() if t["ready"]}
-    if not up and (not given or "all" in given):
+    told = {t["version"]: t for t in client.get("list")["tvs"]}
+    up = {v: t for v, t in told.items() if t["state"] == "on"}
+    names = versions(given) if "all" not in given else []
+    if not up and not names:
         raise Problem("no TV is running\n       Start one: tvs start 9")
     if "all" in given:
         return up
-    names = versions(given) or (list(up) if len(up) == 1 else None)
-    if names is None:
-        raise Problem("which TV? Running: %s\n       Add the version, or: all" % ", ".join(sorted(up, key=float)))
+    if not names and len(up) > 1:
+        raise Problem("which TV? Running: %s\n       Add the version, or: all" % ", ".join(up))
     for v in names:
+        if told[v]["state"] in client.UNDER_WAY:
+            raise Problem("Tizen %s is still starting\n       Try again when tvs list says that it is running" % v)
+        if told[v]["state"] == "halted":
+            raise Problem("Tizen %s stands still: the disk of this computer is full\n       Free some space: the TV goes on where it was" % v)
         if v not in up:
-            now = tv.running().get(v)
-            if now and not tv.ended(v, now):
-                raise Problem("Tizen %s is still starting\n       Try again when tvs list says that it is running" % v)
-            raise Problem("Tizen %s %s\n       Start it: tvs start %s" % (v, tv.ended(v, now) or "is not running", v))
-    return {v: up[v] for v in names}
+            raise Problem("Tizen %s %s\n       Start it: tvs start %s" % (v, images.words(told[v]["reason"]).splitlines()[0] if told[v]["reason"] else "is not running", v))
+    return {v: up[v] for v in names or up}
 
 
 STEPS = {"unpack": "unpacking", "disk": "preparing the disk, once", "save": "preparing the quick start, once",
@@ -92,7 +94,7 @@ def follow(names, good="on"):
 def get(args):
     wanted = versions(args.version or ["9"])
     images.accept_licence(args.accept_licence)
-    up = running()
+    up = client.running()
     wanted = [v for v in wanted if v not in up]
     for v in wanted:
         client.post("get/" + v)
@@ -100,15 +102,10 @@ def get(args):
         sys.exit(1)
 
 
-def running():
-    """The TVs with an emulator or a job, by version."""
-    return {t["version"]: t for t in client.get("list")["tvs"] if t["pid"] or t["state"] in (*client.UNDER_WAY, "stopping")}
-
-
 def say_lost_cards(up):
     """A TV that the processor draws works, but slowly: nobody should have to find that out."""
-    for why, repair in sorted({tv.lost_card(t["graphics"]) for t in up.values()} - {("", "")}):
-        slow = [v for v, t in up.items() if tv.lost_card(t["graphics"])[0] == why]
+    for why, repair in sorted({(t["lost_card"], t["repair"]) for t in up.values() if t["lost_card"]}):
+        slow = [v for v, t in up.items() if t["lost_card"] == why]
         print("%s Tizen %s drawn by the processor, and slower: %s" % (paint("33", "The graphics card is not used."), ", ".join(slow) + (" is" if len(slow) == 1 else " are"), why))
         if repair:
             print("       Repair it: %s\n       Then stop and start the TV" % repair)
@@ -132,7 +129,7 @@ def start(args):
                 ours.append(v)
         failed = follow(wanted)
     except KeyboardInterrupt:
-        up = running()
+        up = client.running()
         ended = [v for v in ours if v in up and up[v]["state"] != "on"]
         for v in ended:
             client.post("stop/" + v)
@@ -142,13 +139,13 @@ def start(args):
         os._exit(130)
     if failed:
         sys.exit(1)
-    say_lost_cards({v: t for v, t in running().items() if v in wanted})
+    say_lost_cards({v: t for v, t in client.running().items() if v in wanted})
     print("See and control them: tvs view")
 
 
 def stop(args):
     named = [] if "all" in args.version else versions(args.version)
-    up = running()
+    up = client.running()
     if not up and not named:
         return print("No TV is running.")
     if not args.version and len(up) > 1:
@@ -190,9 +187,9 @@ def status(args=None):
 
 
 def install(args):
-    app, results = client.call("install", os.path.abspath(args.wgt), list(targets(args.version)), args.replace, not args.no_open and not args.devtools)
+    app, results = client.install(os.path.abspath(args.wgt), list(targets(args.version)), args.replace, not args.no_open and not args.devtools)
     for v in [v for v in results if args.devtools and not results[v]]:
-        tv.open_with_devtools(v, app)
+        client.open_with_devtools(v, app)
     for v, problem in results.items():
         print("Tizen %-4s %s  %s" % (v, paint("31" if problem else "32", app), problem or ("installed" if args.no_open else "installed and open")))
     sys.exit(1 if any(results.values()) else 0)
@@ -200,7 +197,7 @@ def install(args):
 
 def apps(args):
     for v in targets(args.version):
-        text, _ = tv.shell(v, "pkgcmd -l 2>/dev/null")
+        text, _ = client.shell(v, "pkgcmd -l 2>/dev/null")
         print("Tizen " + v)
         for kind, package, name, version in sorted(re.findall(r"pkg_type \[(\w+)\]\s+pkgid \[([^\]]+)\]\s+name \[([^\]]*)\]\s+version \[([^\]]*)\]", text)):
             if args.system or kind == "wgt":
@@ -217,8 +214,8 @@ def open_app(args):
     failed = []
     for v in targets(args.version):
         if args.devtools:
-            tv.open_with_devtools(v, ident(args.app))
-        elif not tv.open_app(v, ident(args.app)):
+            client.open_with_devtools(v, ident(args.app))
+        elif not client.open_app(v, ident(args.app)):
             failed.append(v)
         print("Tizen %s: %s" % (v, "there is no app %s. tvs apps lists what is installed" % args.app if v in failed else "opened " + args.app))
     sys.exit(1 if failed else 0)
@@ -226,13 +223,14 @@ def open_app(args):
 
 def close(args):
     for v in targets(args.version):
-        tv.close(v, ident(args.app))
+        client.close(v, ident(args.app))
         print("Tizen %s: closed %s" % (v, args.app))
 
 
 def inspect(args):
+    import devtools
     v, t = next(iter(targets([args.version]).items()))
-    inside = tv.open_with_devtools(v, ident(args.app))
+    inside = client.open_with_devtools(v, ident(args.app))
     with devtools.Developer(t["port"]) as developer:
         server = devtools.forward(developer, inside, args.port)
         port = server.getsockname()[1]
@@ -247,13 +245,13 @@ def inspect(args):
 
 def evaluate(args):
     v = next(iter(targets([args.version])))
-    print(json.dumps(tv.evaluate(v, args.javascript), ensure_ascii=False, indent=2))
+    print(json.dumps(client.evaluate(v, args.javascript), ensure_ascii=False, indent=2))
 
 
 def remove(args):
     failed = []
     for v in targets(args.version):
-        if "uninstall completed" not in tv.shell(v, "wascmd -u " + ident(args.package))[0]:
+        if "uninstall completed" not in client.shell(v, "wascmd -u " + ident(args.package))[0]:
             failed.append(v)
         print("Tizen %s: %s" % (v, "there is no package %s. tvs apps lists what is installed" % args.package if v in failed else "removed " + args.package))
     sys.exit(1 if failed else 0)
@@ -261,33 +259,36 @@ def remove(args):
 
 def key(args):
     """The first word names the TVs (9, 9,10 or all), the others are keys: digits are keys, not versions."""
-    names = {n.lower(): n for n in tv.KEY_NAMES}
+    names = {n.lower(): n for n in keys.REMOTE}
     given = [names.get(w.lower(), w) for w in args.key[1:]]
     if not given:
         raise Problem("which key?\n       For example: tvs key 9 Right OK, or tvs key 9 1 2 3 4 5")
     up = targets(args.key[0].split(","))
     for v in up if args.expect else ():
-        if not tv.evaluate(v, "document.querySelector(%s)!==null" % json.dumps(args.expect)):
+        if not client.evaluate(v, "document.querySelector(%s)!==null" % json.dumps(args.expect)):
             raise Problem("not pressed: nothing on Tizen %s matches %s" % (v, args.expect))
     for v in up:
-        tv.press(v, given)
+        client.press(v, given)
 
 
 def type_text(args):
     for v in targets([args.version]):
-        tv.press(v, list(args.text))
+        client.press(v, list(args.text))
 
 
-def picture(v, t, folder, width, name=None):
+def picture(v, folder, width, name=None):
+    status, answer = client.ask("GET", "picture/%s?width=%d" % (v, width))
+    if status != 200:
+        raise Problem("Tizen %s: %s" % (v, answer.read().decode() or "it has just stopped"))
     path = os.path.abspath(os.path.join(folder, "tizen-%s-%s.png" % (v, name or time.strftime("%H%M%S"))))
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "1920x1080",
-                    "-i", ":%d+12,12" % t["display"], "-frames:v", "1", "-vf", "scale=%d:-2:flags=area" % width, path], check=True)
+    with open(path, "wb") as file:
+        file.write(answer.read())
     return path
 
 
 def shot(args):
-    for v, t in targets(args.version).items():
-        print(picture(v, t, args.folder, args.width))
+    for v in targets(args.version):
+        print(picture(v, args.folder, args.width))
 
 
 def screen_now(t):
@@ -304,32 +305,34 @@ def devmode(args):
     """Sets Developer Mode with the remote's keys, as a person does, with a picture after each group of keys.
 
     Keys other than digits go only to a dialog that came: in Apps, OK and Down can open, move or delete an app."""
+    import tv
     v, t = next(iter(targets([args.version]).items()))
     os.makedirs(args.folder, exist_ok=True)
     stamp, before = time.strftime("%H%M%S"), b""
     for step, keys in tv.developer_mode_steps(args.what, args.address):
         if step == "apps":
-            tv.open_apps(v)
-        elif not tv.apps_focused(v):
+            client.open_apps(v)
+        elif not client.apps_focused(v):
             raise Problem("Apps lost the focus before the step %s: no more keys sent" % step)
         else:
-            tv.press(v, keys)
+            client.press(v, keys)
         time.sleep(tv.STEP_WAIT_S[step])
         now = screen_now(t)
-        print("%-8s %s" % (step, picture(v, t, args.folder, 960, "%s-%s" % (stamp, step))), flush=True)
+        print("%-8s %s" % (step, picture(v, args.folder, 960, "%s-%s" % (stamp, step))), flush=True)
         if step == "dialog" and same(now, before):
-            tv.press(v, keys)  # digits are safe to send again: Apps that has just opened can miss them (Tizen 3.0, 1 run in 3)
+            client.press(v, keys)  # digits are safe to send again: Apps that has just opened can miss them (Tizen 3.0, 1 run in 3)
             time.sleep(tv.STEP_WAIT_S[step])
             now = screen_now(t)
             if same(now, before):
                 raise Problem("1 2 3 4 5 opened no dialog on Tizen %s: no more keys sent" % v)
         before = now
-    state = tv.developer_mode(v)
+    state = client.developer_mode(v)
     print("mode %s, address %s" % (state["mode"], state["address"]))
     sys.exit(0 if state == {"mode": "1", "address": args.address} else 1)
 
 
 def stand_in(args):
+    import standin
     v = next(iter(targets([args.version])))
     try:
         standin.serve(v, args.address, args.allow)
@@ -339,6 +342,8 @@ def stand_in(args):
 
 def check_video(args):
     """With no app: the films of this tool. With the id of an installed app: a video of that app's website."""
+    import concurrent.futures, tempfile
+    import check
     site = args.app if args.app and not re.fullmatch(r"\d+(\.\d+)?|all", args.app) else None
     up = targets(args.version if site or not args.app else [args.app] + args.version)
     if site:
@@ -348,7 +353,7 @@ def check_video(args):
     else:
         with tempfile.TemporaryDirectory() as work:
             check.video_app(work + "/video.wgt")
-            _, installed = tv.install(work + "/video.wgt", up, replace=True, launch=False)
+            _, installed = client.install(work + "/video.wgt", list(up), True, False)
         results = [{"version": v, "tool": "not installed: " + installed[v]} for v in up if installed[v]]
         with concurrent.futures.ThreadPoolExecutor(len(up)) as pool:
             results += pool.map(check.video, [v for v in up if not installed[v]])
@@ -358,13 +363,15 @@ def check_video(args):
 
 
 def check_app(args):
+    import concurrent.futures
+    import check
     if args.video:
         return check_video(args)
     if not args.app:
         raise Problem("which app?\n       For example: tvs check app.wgt 9, or tvs check --video 9")
     up, app = targets(args.version), args.app
     if app.endswith(".wgt"):
-        app, results = tv.install(app, up, launch=False)
+        app, results = client.install(os.path.abspath(app), list(up), False, False)
         for v, problem in results.items():
             if problem:
                 raise Problem("Tizen %s did not install it: %s" % (v, problem))
@@ -382,7 +389,7 @@ def check_app(args):
 
 
 def root_shell(args):
-    text, code = tv.shell(next(iter(targets([args.version]))), " ".join(args.command), args.seconds)
+    text, code = client.shell(next(iter(targets([args.version]))), " ".join(args.command), args.seconds)
     sys.stdout.write(text)
     sys.exit(code)
 
@@ -393,7 +400,7 @@ def log(args):
     for v in up:
         if len(up) > 1:
             print(paint("1", "Tizen %s" % v))
-        print(tv.shell(v, "cat /opt/usr/home/owner/share/boot.log.1 /opt/usr/home/owner/share/boot.log 2>/dev/null%s | tail -n %d" % (wanted, args.lines))[0], end="")
+        print(client.shell(v, "cat /opt/usr/home/owner/share/boot.log.1 /opt/usr/home/owner/share/boot.log 2>/dev/null%s | tail -n %d" % (wanted, args.lines))[0], end="")
 
 
 def view(args):
@@ -463,7 +470,7 @@ def main():
     command("eval", evaluate, "run JavaScript in the app that was opened with DevTools", (("version",), {}), (("javascript",), {}))
     command("apps", apps, "the apps on a TV", some, (("--system",), dict(action="store_true", help="also Samsung's own")))
     command("remove", remove, "remove an app and its data", (("package",), dict(help="package id, as tvs apps lists it")), some)
-    command("key", key, "press keys of the remote: tvs key 9 Right Right OK, tvs key 9,10 1 2 3", (("key",), dict(nargs="+", help="the version (9, 9,10 or all), then keys: %s, digits, or a name of the TV's key list" % " ".join(tv.KEY_NAMES))),
+    command("key", key, "press keys of the remote: tvs key 9 Right Right OK, tvs key 9,10 1 2 3", (("key",), dict(nargs="+", help="the version (9, 9,10 or all), then keys: %s, digits, or a name of the TV's key list" % " ".join(keys.REMOTE))),
             (("--expect",), dict(metavar="SELECTOR", help="press only if this matches something in the app (opened with --devtools)")))
     command("devmode", devmode, "set Developer Mode with the remote's keys: tvs devmode 9 on 10.0.2.2, tvs devmode 9 address 127.0.0.1",
             (("version",), {}), (("what",), dict(choices=("on", "address"), help="on: turn it on and set the address; address: only the address")),

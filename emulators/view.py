@@ -10,11 +10,10 @@ import hashlib, hmac, http.server, ipaddress, json, os, re, secrets, shutil, soc
 
 from typing import Any
 
-import fleet, qr, tv
+import fleet, keys, qr, tv
 from images import in_words
 
 E = os.path.dirname(os.path.realpath(__file__))
-KEYS = ("Up", "Down", "Left", "Right", "OK", "Back", "Home", "Play", "VolumeUp", "VolumeDown", "ChannelUp", "ChannelDown")
 WIDTHS, RATES, GONE = (480, 960, 1920), (8, 25), 0xFFFFFFFF
 LARGEST_APP = 1 << 30
 fresh = threading.Condition()
@@ -516,14 +515,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if what == "feed":
             return self.feed(query)
         display = fleet.tvs[what[8:]].facts["display"] if what.startswith("picture/") and what[8:] in fleet.tvs else None
+        width = re.fullmatch(r"width=(\d{2,4})", query)
         if display:
-            taken = subprocess.run(["ffmpeg", "-loglevel", "quiet", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "1920x1080", "-i", ":%d+12,12" % display,
-                                      "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"], capture_output=True)
-            if taken.returncode or not taken.stdout:
+            try:
+                picture = subprocess.run(["ffmpeg", "-loglevel", "quiet", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "1920x1080", "-i", ":%d+12,12" % display, "-frames:v", "1",
+                                          "-vf", "scale=%s:-2:flags=area" % (width.group(1) if width else 1920), "-c:v", "png", "-f", "image2pipe", "-"], capture_output=True).stdout
+            except OSError as error:
+                return self.answer(502, body=in_words(error).encode())
+            if not picture:
                 return self.answer(502, body=b"the TV gave no picture. Try again")
             self.send_response(200)
             self.send_header("Content-Disposition", 'attachment; filename="tizen-%s-%s.png"' % (what[8:], time.strftime("%H%M%S")))
-            return self.answer_body("image/png", taken.stdout)
+            return self.answer_body("image/png", picture)
         self.answer(404)
 
     def events(self):
@@ -611,7 +614,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.answer(404)
         display = one.facts["display"]
         why = None  # "" is good, other words are why not
-        if what == "press" and len(rest) == 2 and rest[1] in KEYS and display:
+        if what == "press" and len(rest) == 2 and rest[1] in keys.REMOTE and display:
             Camera.stir(display)
             why = Hand.do(display, "down " + rest[1])
         elif what == "release" and display:
