@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tvs: real Samsung TV systems on this computer, from Tizen 3.0 (2017) to Tizen 10 (2026)."""
-import argparse, difflib, json, os, re, subprocess, sys, time
+import argparse, contextlib, difflib, itertools, json, os, re, subprocess, sys, time
 
 if sys.platform != "linux":
     sys.exit("error: tvs runs on Linux only. README.md beside this file says what to do on Windows and on a Mac")
@@ -328,10 +328,11 @@ def picture(v, folder, width, name=None):
     status, answer = client.ask("GET", "picture/%s?width=%d" % (v, width))
     if status != 200:
         raise Problem("Tizen %s: %s" % (v, answer.read().decode() or "it has just stopped"))
-    path = os.path.abspath(os.path.join(folder, "tizen-%s-%s.png" % (v, name or time.strftime("%H%M%S"))))
-    with open(path, "wb") as file:
-        file.write(answer.read())
-    return path
+    path = os.path.abspath(os.path.join(folder, "tizen-%s-%s" % (v, name or time.strftime("%H%M%S"))))
+    for more in itertools.chain([""], map("-{}".format, itertools.count(2))):  # two pictures of one second
+        with contextlib.suppress(FileExistsError), open(path + more + ".png", "xb") as file:
+            file.write(answer.read())
+            return file.name
 
 
 def shot(args):
