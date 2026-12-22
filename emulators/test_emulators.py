@@ -28,6 +28,8 @@ class Server:
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                if self.path not in files:
+                    return self.send_error(404)
                 data, part = files[self.path], self.headers.get("Range")
                 owner.asked.append(part)
                 first, last = 0, len(data) - 1
@@ -94,6 +96,21 @@ class Downloads(unittest.TestCase):
     def test_a_package_of_the_server_is_fetched(self):
         with Server({"/snap/" + images.LIST: self.listed.encode(), "/binary/i.zip": self.package}) as server, mock.patch.object(images, "SERVER", server.url):
             self.fetch(server.url + "/snap")
+        self.check()
+
+    def test_what_was_downloaded_is_not_asked_for_again_after_a_fault(self):
+        kernel = archive({"data/skin": "x"})
+        listed = self.listed + "\nPackage : tv-samsung-emulator-resources\nPath : /binary/r.zip\nSize : %d\nSHA256 : %s\n" % (len(kernel), hashlib.sha256(kernel).hexdigest())
+        files = {"/snap/" + images.LIST: listed.encode(), "/binary/i.zip": self.package}
+        with Server(files) as server, mock.patch.object(images, "SERVER", server.url):
+            with self.assertRaisesRegex(images.Problem, "the download stopped"):
+                self.fetch(server.url + "/snap")  # the second package is not there
+            files["/binary/r.zip"] = kernel
+            with mock.patch.object(images, "unpack", side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError):
+                self.fetch(server.url + "/snap")
+            asked = len(server.asked)
+            self.fetch(server.url + "/snap")
+            self.assertEqual(server.asked[asked:], [None], "only the list")
         self.check()
 
     def test_a_damaged_package_is_refused_and_removed(self):

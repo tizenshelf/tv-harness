@@ -187,6 +187,14 @@ def source(version):
     return packages(archive.read(LIST).decode()), where
 
 
+def whole(path: str, sha256: str) -> bool:
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        while data := file.read(1 << 20):
+            digest.update(data)
+    return digest.hexdigest() == sha256.lower()
+
+
 def download(url, start, size, sha256, path, tell):
     """Gets size bytes from start on. A download that was cut off goes on where it stopped."""
     import http.client
@@ -205,11 +213,7 @@ def download(url, start, size, sha256, path, tell):
             if tries == 6:
                 raise Problem("the download stopped: %s. Run the command again to go on" % error)
             time.sleep(2 ** tries)
-    digest = hashlib.sha256()
-    with open(part, "rb") as file:
-        while data := file.read(1 << 20):
-            digest.update(data)
-    if digest.hexdigest() != sha256.lower():
+    if not whole(part, sha256):
         os.remove(part)
         raise Problem("a download was damaged (%s). Run the command again" % os.path.basename(path))
     os.replace(part, path)
@@ -220,6 +224,8 @@ def unpack(path, folder):
     with zipfile.ZipFile(path) as archive:
         for item in archive.infolist():
             kind = item.external_attr >> 16
+            if os.path.islink(os.path.join(folder, item.filename)):  # from an unpacking that was broken off
+                os.remove(os.path.join(folder, item.filename))
             target = archive.extract(item, folder)
             if stat.S_ISLNK(kind):
                 with open(target) as file:
@@ -231,7 +237,8 @@ def unpack(path, folder):
 
 
 def fetch(version, pattern, folder, say):
-    """Downloads and unpacks the packages of a version whose names match."""
+    """Downloads and unpacks the packages of a version whose names match. What was downloaded stays until all of them are
+    unpacked: a start that is broken off or fails asks the server for nothing twice."""
     say("downloading")
     listed, where = source(version)
     wanted = [p for p in listed if re.fullmatch(pattern, p["Package"])]
@@ -246,14 +253,21 @@ def fetch(version, pattern, folder, say):
         done[0] += count
         say("downloading", percent=min(100, done[0] * 100 // total), mb=total >> 20)
 
+    paths = []
     for package in wanted:
         path = os.path.join(folder, os.path.basename(package["Path"]))
+        paths.append(path)
+        if os.path.exists(path) and whole(path, package["SHA256"]):
+            tell(int(package["Size"]))
+            continue
         if os.path.exists(path + ".part"):
             tell(os.path.getsize(path + ".part"))
         url, first = where(package)
         download(url, first, int(package["Size"]), package["SHA256"], path, tell)
-        say("preparing", step="unpack")
+    say("preparing", step="unpack")
+    for path in paths:
         unpack(path, folder)
+    for path in paths:
         os.remove(path)
 
 
