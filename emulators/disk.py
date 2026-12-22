@@ -47,15 +47,19 @@ def split(image, folder):
         os.ftruncate(out, length)
         files.append((out, first, length))
 
+    zeros = bytes(cluster)
+
     def copy(job):
         start, entries_here = job
         for number, (entry,) in enumerate(struct.iter_unpack(">Q", entries_here)):
             data = content(entry) if entry else None
-            if data and data.count(0) != len(data):
+            if data and data != zeros[:len(data)]:
                 at = start + number * cluster
                 for out, first, length in files:
                     if first <= at < first + length:
                         os.pwrite(out, data[:first + length - at], at - first)
+                        if number % 256 == 255:  # the disk writes while the next ones are read: e2fsck waits until all is written
+                            os.posix_fadvise(out, max(0, at - first - 255 * cluster), 256 * cluster, os.POSIX_FADV_DONTNEED)
 
     with concurrent.futures.ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:  # zlib lets the threads run side by side
         list(pool.map(copy, tables()))
