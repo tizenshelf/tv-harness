@@ -447,7 +447,8 @@ def prepare(version: str, say: Callable[..., object]) -> tuple[str, str, str]:
                 with space(5 << 10, work):
                     said, code = run([os.path.join(HERE, "patch-image.sh"), image, work], env, lambda: say("preparing", step="disk"))
                 if code:
-                    raise Problem("the disk of Tizen %s could not be prepared:\n%s" % (version, said[-1500:]))
+                    raise Problem("the disk of Tizen %s could not be prepared: %s\n       When it fails again, delete %s: its files are damaged, and are downloaded again"
+                                  % (version, (said.strip() or "it said nothing").splitlines()[-1][-300:], folder))
                 os.replace(os.path.join(work, "disk.raw"), disk)
             finally:
                 shutil.rmtree(work, ignore_errors=True)
