@@ -753,6 +753,14 @@ class States(unittest.TestCase):
                 fleet.tvs["9"].set(state=state, reason=None)
                 self.assertEqual(self.again(), after)
 
+    def test_a_tv_that_stands_still_and_a_reason_of_another_checkout_have_words(self):
+        self.on()
+        with mock.patch.object(images, "free_disk", lambda: 0), mock.patch.object(tv, "halted", lambda version: "full"):
+            fleet.look()
+        self.assertEqual(self.state(), ("halted", "stands-still"))
+        self.assertIn("the disk of this computer is full", images.words(fleet.tvs["9"].facts["reason"]))
+        self.assertEqual(images.words({"code": "from-tomorrow", "free": 3}), "from-tomorrow")
+
     def test_a_restart_of_the_computer_is_no_news(self):
         self.on()
         fleet.look()
