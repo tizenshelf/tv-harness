@@ -130,6 +130,7 @@ class Signing(unittest.TestCase):
             sign.sign(app, signed, keys)
             with zipfile.ZipFile(signed) as out:
                 files = {name: out.read(name) for name in out.namelist()}
+                self.assertEqual({item.compress_type for item in out.infolist()}, {zipfile.ZIP_STORED})
             self.assertEqual(sorted(files), ["author-signature.xml", "config.xml", "dir/ü 100%.js", "signature1.xml"])
             for role, name, signs in (("author", "author-signature.xml", ["config.xml", "dir/ü 100%.js"]),
                                       ("distributor", "signature1.xml", ["author-signature.xml", "config.xml", "dir/ü 100%.js"])):

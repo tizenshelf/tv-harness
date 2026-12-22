@@ -42,7 +42,7 @@ def digest(data):
 
 
 def signature(role, files, folder):
-    """The signature file of one role over {name: bytes}."""
+    """The signature file of one role over {name: digest}."""
     ident = role.capitalize() + "Signature"
     values = {"profile": '<dsp:Profile URI="%s#profile"></dsp:Profile>' % WIDGET, "role": '<dsp:Role URI="%s#role-%s"></dsp:Role>' % (WIDGET, role),
               "identifier": "<dsp:Identifier></dsp:Identifier>"}
@@ -51,7 +51,7 @@ def signature(role, files, folder):
     block = '<Object%%s Id="prop"><SignatureProperties xmlns:dsp="%s">%s</SignatureProperties></Object>' % (PROPERTIES, properties)
     space = ' xmlns="%s"' % DSIG
     method = '<DigestMethod Algorithm="%s"></DigestMethod><DigestValue>%%s</DigestValue>' % SHA512
-    references = "".join('<Reference URI="%s">%s</Reference>' % (urllib.parse.quote(name, safe=""), method % digest(data)) for name, data in files.items())
+    references = "".join('<Reference URI="%s">%s</Reference>' % (urllib.parse.quote(name, safe=""), method % value) for name, value in files.items())
     references += '<Reference URI="#prop"><Transforms><Transform Algorithm="http://www.w3.org/2006/12/xml-c14n11"></Transform></Transforms>%s</Reference>' % (
         method % digest((block.replace("%s", space, 1)).encode()))
     info = ('<SignedInfo%s><CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"></CanonicalizationMethod>'
@@ -68,12 +68,21 @@ def signature(role, files, folder):
 
 
 def sign(app, signed, folder):
-    """Writes the app again with our signatures in place of those it had."""
+    """Writes the app again with our signatures in place of those it had. The files are not packed: the way to the TV is
+    this computer's own memory, and the TV has less to unpack."""
     roots(folder)
-    with zipfile.ZipFile(app) as source:
-        files = {item.filename: source.read(item) for item in source.infolist() if not item.is_dir() and not SIGNATURE.match(item.filename)}
-    author = signature("author", files, folder)
-    distributor = signature("distributor", {"author-signature.xml": author, **files}, folder)
-    with zipfile.ZipFile(signed, "w", zipfile.ZIP_DEFLATED) as out:
-        for name, data in {"author-signature.xml": author, "signature1.xml": distributor, **files}.items():
-            out.writestr(name, data)
+    digests = {}
+    with zipfile.ZipFile(app) as source, zipfile.ZipFile(signed, "w") as out:
+        for item in {item.filename: item for item in source.infolist()}.values():
+            if item.is_dir() or SIGNATURE.match(item.filename):
+                continue
+            whole, copy = hashlib.sha512(), zipfile.ZipInfo(item.filename, item.date_time)
+            copy.file_size = item.file_size
+            with source.open(item) as data, out.open(copy, "w") as to:
+                while part := data.read(1 << 20):
+                    whole.update(part)
+                    to.write(part)
+            digests[item.filename] = base64.b64encode(whole.digest()).decode()
+        author = signature("author", digests, folder)
+        out.writestr("author-signature.xml", author)
+        out.writestr("signature1.xml", signature("distributor", {"author-signature.xml": digest(author), **digests}, folder))
