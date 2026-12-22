@@ -884,6 +884,7 @@ class View(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.enterContext(mock.patch.object(tv, "TVS", folder.name))
+        self.enterContext(mock.patch.object(tv, "WORK", folder.name))
         self.enterContext(mock.patch.multiple(view.Here, cookie="ours", port=0))
         self.assertIsNone(view.Here.on(0))
         self.addCleanup(view.Here.off)

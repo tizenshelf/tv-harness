@@ -6,6 +6,7 @@ import devtools, images, rootsh, sign
 from images import HERE, HOME, LOW_DISK_MB, NoAnswer, Problem, Refused, free_disk, in_words, reason
 
 TVS = os.path.join(HOME, "tvs")
+WORK = os.path.join(HOME, "work")  # apps on their way to a TV: /tmp is often memory. The service empties it at its start
 MOST = 10  # the emulator has ports for ten
 TV_MB = 2048  # the memory that a TV has
 MEMORY_MB = 1800  # what one TV takes: 1510 with nothing open and 1675 with video (Tizen 9 and 10); an older TV takes 800 to 1100
@@ -773,7 +774,7 @@ def install(app, names, replace=False, launch=True):
     """Signs an app and installs it on running TVs, side by side. Returns {version: None or what went wrong}."""
     package, ident = identity(app)
     results = {}
-    with tempfile.TemporaryDirectory() as work:
+    with tempfile.TemporaryDirectory(dir=WORK) as work:
         signed = os.path.join(work, "app.wgt")
         sign.sign(app, signed, os.path.join(HOME, "certificates"))
         with Served(signed) as url:

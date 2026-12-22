@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The service that owns the TVs of one home: it starts, stops and watches them, and serves the view. tvs starts it
 (client.py). It ends by itself when nobody needs it, and can be killed at any time: the TVs go on, and the next one finds them."""
-import fcntl, json, os, socket, socketserver, sys, threading, time
+import fcntl, json, os, shutil, socket, socketserver, sys, threading, time
 
-import client, fleet, images, view
+import client, fleet, images, tv, view
 
 IDLE_S = 600
 
@@ -99,6 +99,8 @@ def main() -> None:
         return
     if os.path.lexists(client.SOCKET):
         os.remove(client.SOCKET)
+    shutil.rmtree(tv.WORK, ignore_errors=True)
+    os.makedirs(tv.WORK)
     fleet.look()
     view.resume()
     before = os.umask(0o177)
