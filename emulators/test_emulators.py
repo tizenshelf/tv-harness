@@ -277,6 +277,9 @@ class Starts(unittest.TestCase):
         self.addCleanup(self.folder.cleanup)
         self.save, self.boots = os.path.join(self.folder.name, "saved-1"), []
         self.enterContext(mock.patch.object(images, "HOME", self.folder.name))
+        self.enterContext(mock.patch.object(tv, "TVS", self.folder.name))
+        os.mkdir(self.folder.name + "/9")
+        open(self.folder.name + "/9/stopped", "w").close()  # from the stop before
         self.enterContext(mock.patch.object(tv, "running", dict))
 
     def start(self, keep, boot, times=1):
@@ -321,9 +324,7 @@ class Starts(unittest.TestCase):
         self.assertEqual((self.boots, os.path.exists(self.save)), (["save"], True))
 
     def test_a_tv_that_is_stopped_while_it_starts_stays_off_and_keeps_its_save(self):
-        self.enterContext(mock.patch.object(tv, "TVS", self.folder.name))
         os.makedirs(self.save)
-        os.mkdir(self.folder.name + "/9")
 
         def boot(save):
             open(self.folder.name + "/9/stopped", "w").close()

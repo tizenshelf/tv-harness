@@ -151,11 +151,11 @@ def launch(port, version, app):
 
 def start(port, version, app):
     """Opens an app with its DevTools on. Returns their port inside the TV. The app must be closed: an open one gives no answer."""
-    end = time.time() + 15
+    end = time.monotonic() + 15
     while True:
         said = launch(port, version, app)
         # Tizen 8 says this in the seconds after its start, and nothing opened: ask again
-        if b"launch failed" not in said or time.time() > end:
+        if b"launch failed" not in said or time.monotonic() > end:
             break
         time.sleep(1)
     found = re.search(rb"port[^\n]*?(\d+)", said, re.I)
