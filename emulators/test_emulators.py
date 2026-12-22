@@ -1204,7 +1204,7 @@ class Standin(unittest.TestCase):
                 mock.patch.object(client, "forward", lambda *a: tv.forward(*a)), mock.patch.object(tv, "monitor", lambda link, c: asked.append(c) or ""), mock.patch.object(standin.sys, "stdin", []), \
                 mock.patch.object(standin.threading.Event, "wait", lambda self: None):
             standin.serve("5.0", "127.0.0.3", "yes")
-        self.assertEqual(asked[-1], "hostfwd_add tcp:127.0.0.3:8001-10.0.2.15:8001")
+        self.assertEqual(asked[1:], ["hostfwd_add tcp:127.0.0.3:8001-10.0.2.15:8001", "hostfwd_remove tcp:127.0.0.3:8001"])
 
     def connect(self, token=""):
         link = socket.create_connection(("127.0.0.1", self.port), 5)
