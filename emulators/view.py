@@ -10,7 +10,7 @@ import hashlib, hmac, http.server, ipaddress, json, os, re, secrets, shutil, soc
 
 from typing import Any
 
-import fleet, qr
+import fleet, qr, tv
 from images import in_words
 
 E = os.path.dirname(os.path.realpath(__file__))
@@ -124,9 +124,9 @@ class Camera:
                     self.pace()
                 if moved:
                     if not dark(picture, self.key[1]):
-                        for tv in fleet.tvs.values():
-                            if tv.facts["display"] == self.display and tv.facts["state"] == "on":
-                                tv.set(picture=True)
+                        for one in fleet.tvs.values():
+                            if one.facts["display"] == self.display and one.facts["state"] == "on":
+                                one.set(picture=True)
                     with fresh:
                         self.picture, self.number = picture, self.number + 1
                         fresh.notify_all()
@@ -515,9 +515,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.events()
         if what == "feed":
             return self.feed(query)
-        tv = fleet.tvs[what[8:]].facts if what.startswith("picture/") and what[8:] in fleet.tvs else None
-        if tv and tv["display"]:
-            taken = subprocess.run(["ffmpeg", "-loglevel", "quiet", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "1920x1080", "-i", ":%d+12,12" % tv["display"],
+        display = fleet.tvs[what[8:]].facts["display"] if what.startswith("picture/") and what[8:] in fleet.tvs else None
+        if display:
+            taken = subprocess.run(["ffmpeg", "-loglevel", "quiet", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "1920x1080", "-i", ":%d+12,12" % display,
                                       "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"], capture_output=True)
             if taken.returncode or not taken.stdout:
                 return self.answer(502, body=b"the TV gave no picture. Try again")
@@ -550,7 +550,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def feed(self, query):
         """?<display>.<width>.<rate>,...: each picture as display, length (two 32-bit numbers) and JPEG."""
-        displays = {tv.facts["display"] for tv in fleet.tvs.values()}
+        displays = {one.facts["display"] for one in fleet.tvs.values()}
         wanted = []
         for part in query.split(","):
             numbers = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", part)
@@ -605,11 +605,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if what == "phone" and rest[:1] == ["remove"] and len(rest) == 2 and not self.remote() and self.ours() and not size:
             Phone.remove(rest[1])
             return self.answer(200, "application/json", json.dumps(Phone.state()).encode())
-        tv = fleet.tvs.get(rest[0]) if self.ours() and rest else None
-        if tv is None or size > LARGEST_APP or (size and what != "install"):
+        one = fleet.tvs.get(rest[0]) if self.ours() and rest else None
+        if one is None or size > LARGEST_APP or (size and what != "install"):
             self.close_connection = True
             return self.answer(404)
-        display = tv.facts["display"]
+        display = one.facts["display"]
         why = None  # "" is good, other words are why not
         if what == "press" and len(rest) == 2 and rest[1] in KEYS and display:
             Camera.stir(display)
@@ -621,12 +621,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             why = Hand.do(display, "click %s %s" % (rest[1], rest[2])) or Hand.do(display, "up")
         elif what == "start":
             why = ""
-            tv.start()
+            one.start()
         elif what == "stop":
             why = ""
-            tv.stop()
-        elif what == "install" and tv.facts["state"] == "on" and size:
-            folder = tempfile.mkdtemp()
+            one.stop()
+        elif what == "install" and one.facts["state"] == "on" and size:
+            folder = tempfile.mkdtemp(dir=tv.WORK)
             app = os.path.join(folder, "That file")  # the page does not say its name
             try:
                 with open(app, "wb") as file:
@@ -641,7 +641,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 def install():
                     try:
-                        fleet.install(app, [tv.version])
+                        fleet.install(app, [one.version])
                     except Exception:
                         pass  # the page is told of it, as of every install
                     finally:
