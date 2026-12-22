@@ -3,7 +3,7 @@
 The two signatures follow the W3C's "XML Digital Signatures for Widgets": the author signs every file,
 and the distributor signs every file and the author's signature.
 """
-import base64, hashlib, os, re, subprocess, urllib.parse, zipfile
+import base64, hashlib, os, re, subprocess, threading, urllib.parse, zipfile
 
 DSIG = "http://www.w3.org/2000/09/xmldsig#"
 PROPERTIES = "http://www.w3.org/2009/xmldsig-properties"
@@ -17,8 +17,16 @@ def openssl(*arguments, data=None):
     return subprocess.run(["openssl", *arguments], input=data, check=True, capture_output=True).stdout
 
 
+making = threading.Lock()
+
+
 def roots(folder):
     """The author's and the distributor's root certificate, made the first time."""
+    with making:  # versions that are prepared together ask for them at the same moment
+        return made(folder)
+
+
+def made(folder):
     os.makedirs(folder, mode=0o700, exist_ok=True)
     for role in ("author", "distributor"):
         path = os.path.join(folder, role)
