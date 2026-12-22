@@ -4,11 +4,9 @@ Tizen 7 to 10 come from Samsung's package server. Older versions are only in the
 Samsung's "TV extension" page: a part of such a file can be asked for, so only what is needed is
 downloaded. Each package is compared with the SHA-256 in Samsung's own list.
 """
-import errno, fcntl, glob, hashlib, http.client, io, os, re, shutil, stat, subprocess, sys, time, urllib.request, zipfile
+import errno, fcntl, glob, hashlib, io, os, re, shutil, stat, subprocess, sys, time
 
 from typing import Any, Callable, Optional
-
-import sign
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 YEARS = {"3.0": 2017, "4.0": 2018, "5.0": 2019, "5.5": 2020, "6.0": 2021, "6.5": 2022, "7": 2023, "8": 2024, "9": 2025, "10": 2026}
@@ -120,6 +118,7 @@ def in_words(error: BaseException) -> str:
 
 
 def get(url, first=None, last=None):
+    import urllib.request  # slow to load, and only a download needs it
     headers = {"User-Agent": "Mozilla/5.0"}  # the archive page refuses Python's own name
     if first is not None:
         headers["Range"] = "bytes=%d-%s" % (first, "" if last is None else last)
@@ -174,6 +173,7 @@ def source(version):
     if url.startswith(SERVER):
         with get(url + "/" + LIST) as answer:
             return packages(answer.read().decode()), lambda package: (SERVER + package["Path"], 0)
+    import zipfile
     remote = RemoteFile(url)
     archive = zipfile.ZipFile(io.BufferedReader(remote, 1 << 16))
 
@@ -189,6 +189,7 @@ def source(version):
 
 def download(url, start, size, sha256, path, tell):
     """Gets size bytes from start on. A download that was cut off goes on where it stopped."""
+    import http.client
     part, tries = path + ".part", 0
     while (have := os.path.getsize(part) if os.path.exists(part) else 0) < size:
         try:
@@ -215,6 +216,7 @@ def download(url, start, size, sha256, path, tell):
 
 
 def unpack(path, folder):
+    import zipfile
     with zipfile.ZipFile(path) as archive:
         for item in archive.infolist():
             kind = item.external_attr >> 16
@@ -322,6 +324,7 @@ def patched(version: str) -> str:
     for name in ("patch-image.sh", "guest-agent.sh", "disk.py"):
         with open(os.path.join(HERE, name), "rb") as file:
             mark.update(file.read())
+    import sign
     for root in sign.roots(os.path.join(HOME, "certificates")):
         with open(root, "rb") as file:
             mark.update(file.read())
