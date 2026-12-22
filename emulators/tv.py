@@ -321,8 +321,23 @@ def keep(version, files, save, say, graphics):
 
 def end(run):
     with ports():  # a port that becomes free while another TV starts would be taken by that one
-        run.terminate()
-        run.wait()
+        end_group(run.pid)
+
+
+END_S = 10  # for run.sh, which ends the emulator and its display in half a second
+
+
+def end_group(leader: int) -> bool:
+    """Ends run.sh, which leads the group of the emulator and its display and ends them. When it hangs or is gone, all of
+    the group: the emulator then has another parent, which can be the person's whole session, so nothing else is ended.
+    The caller holds ports(). False: something hangs in the system."""
+    if "run.sh" in read("/proc/%d/cmdline" % leader):
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(leader, signal.SIGTERM)
+        gone(leader, END_S)
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(leader, signal.SIGKILL)
+    return gone(leader, 20)
 
 
 def monitor(path: str, command: str, seconds: float = 120) -> str:
@@ -416,16 +431,14 @@ def launch(version, files, graphics, held=False, save=None):
         late = time.monotonic() + 60
         while run.poll() is None and not (version in running() and taken(26101 + 10 * slot)):
             if time.monotonic() > late:
-                run.terminate()
-                run.wait()
+                end_group(run.pid)
                 raise Problem("the emulator did not open its port")
             time.sleep(0.05)
         if run.poll() is None:
             try:
                 only_here(here + "/monitor.sock", 26100 + 10 * slot)
             except Problem:
-                run.terminate()
-                run.wait()
+                end_group(run.pid)
                 raise
     return run
 
@@ -557,8 +570,9 @@ def settle(live_tv):
 
 
 def gone(pid: int, seconds: float) -> bool:
+    """Has this process ended? One that waits for its parent to notice has, and in a container nobody may ever notice."""
     late = time.monotonic() + seconds
-    while os.path.exists("/proc/%d" % pid):
+    while read("/proc/%d/stat" % pid).rpartition(")")[2].split()[:1] not in ([], ["Z"]):
         if time.monotonic() > late:
             return False
         time.sleep(0.05)
@@ -569,15 +583,8 @@ def stop(version: str) -> None:
     tv = running().get(version)
     if tv:
         with ports():  # as end()
-            # run.sh leads the group of the emulator and its display, and ends them. When it is gone, the emulator has
-            # another parent, which can be the person's whole session: only the group is ever ended.
-            if "run.sh" in read("/proc/%d/cmdline" % tv["group"]):
-                os.kill(tv["group"], signal.SIGTERM)
-                gone(tv["group"], 10)
-            if not (gone(tv["pid"], 0) and gone(tv["group"], 0)):
-                os.killpg(tv["group"], signal.SIGKILL)
-                if not gone(tv["pid"], 20):
-                    raise Problem("Tizen %s did not stop\n       Restart this computer: its emulator hangs in the system" % version)
+            if not (end_group(tv["group"]) and gone(tv["pid"], 20)):
+                raise Problem("Tizen %s did not stop\n       Restart this computer: its emulator hangs in the system" % version)
     for name in ("swap.img", "ready", "monitor.sock", "root.sock", "vm.lock"):
         if os.path.exists(os.path.join(folder(version), name)):
             os.remove(os.path.join(folder(version), name))
