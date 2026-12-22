@@ -12,6 +12,7 @@ from client import UNDER_WAY
 SEEN = ("pid", "display", "port", "graphics", "lost_card", "repair")
 changed = threading.Condition()  # guards all that is below, and wakes who waits for news
 number = 0  # of the last change
+starts: list[str] = []  # the versions whose start is not over, in their order
 BOOT = tv.read("/proc/sys/kernel/random/boot_id").strip()
 
 
@@ -122,6 +123,7 @@ class Tv:
         with changed:
             if self.facts["state"] in (*UNDER_WAY, "on", "halted"):
                 return False
+            starts.append(self.version)
             self.begin("starting", self.starting, graphics, live_tv)
             return True
 
@@ -136,10 +138,15 @@ class Tv:
         try:
             if before:
                 before.join()
-            tv.check_computer(1)
+            with changed:  # who came first has the memory that it will take
+                before_me = starts[:starts.index(self.version)]
+            tv.check_computer(len(before_me) + 1, sum(map(tv.memory_of, before_me)))
             tv.start(self.version, self.say, graphics, live_tv)
         except Exception as error:  # a person must read about each of them
             return self.end("failed", images.reason(error))
+        finally:
+            with changed:
+                starts.remove(self.version)
         self.end("on")
 
     def stop(self) -> None:

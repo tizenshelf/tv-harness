@@ -526,7 +526,7 @@ class States(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.up = {}
-        self.enterContext(mock.patch.multiple(tv, TVS=folder.name, running=lambda: dict(self.up), check_computer=lambda count: None))
+        self.enterContext(mock.patch.multiple(tv, TVS=folder.name, running=lambda: dict(self.up), check_computer=lambda *_: None))
         self.enterContext(mock.patch.object(images, "HOME", folder.name))
         self.enterContext(mock.patch.object(fleet, "tvs", {"9": fleet.Tv("9")}))
         os.mkdir(folder.name + "/9")
@@ -596,6 +596,26 @@ class States(unittest.TestCase):
             self.until("failed")
         self.assertEqual(fleet.tvs["9"].shown()["reason"], {"code": "no-disk", "free": 3, "needs": 500})
 
+    def test_two_starts_at_once_count_each_others_memory(self):
+        needs, loaded = [], threading.Event()
+
+        def check(count, taken):
+            needs.append((count, taken))
+
+        def start(version, *_):
+            loaded.wait(5)
+        with mock.patch.multiple(tv, check_computer=check, start=start, memory_of=lambda version: 700), mock.patch.dict(fleet.tvs, {"10": fleet.Tv("10")}):
+            for one in ("9", "10"):
+                fleet.tvs[one].start()
+            seen = -1
+            while len(needs) < 2:
+                time.sleep(0.01)
+            loaded.set()
+            self.until("on")
+            while fleet.starts:
+                seen, _ = fleet.news(seen, 0.1)
+        self.assertEqual(sorted(needs), [(1, 0), (2, 700)])
+
     def test_a_client_gets_all_and_then_only_what_changed(self):
         seen, all_of_them = fleet.news(-1, 0)
         self.assertEqual([one["version"] for one in all_of_them], ["9"])
@@ -621,7 +641,7 @@ class Service(unittest.TestCase):
         self.addCleanup(self.kill)
         shutil.copytree(HERE, self.other, ignore=shutil.ignore_patterns("__pycache__"))
         with open(self.other + "/tv.py", "a") as file:  # another checkout: its starts take 2 seconds and fail
-            file.write("\ndef check_computer(count):\n    time.sleep(2)\n    raise Refused('no-ports')\n")
+            file.write("\ndef check_computer(*_):\n    time.sleep(2)\n    raise Refused('no-ports')\n")
         with open(self.other + "/images.py", "a") as file:
             file.write("\ndef have(version):\n    return True\n")
 
