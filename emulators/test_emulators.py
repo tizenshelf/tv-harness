@@ -1286,6 +1286,13 @@ class View(unittest.TestCase):
         self.assertEqual(self.type_code(there, code, Origin="http://evil.example"), (404, ""))
         self.assertEqual(self.ask(self.here, "/enter", "POST")[0], 404)
 
+    def test_a_length_that_is_no_number_is_refused_before_anything_is_read(self):
+        there, _ = self.phone()
+        for length in (b"-1", b"abc", b"1e9", b"\xb2"):
+            with self.subTest(length), socket.create_connection(there, 5) as link:
+                link.sendall(b"POST /enter HTTP/1.1\r\nHost: %s:%d\r\nContent-Length: %s\r\n\r\n1234" % (there[0].encode(), there[1], length))
+                self.assertIn(b" 400 ", link.makefile("rb").readline())
+
     def test_nobody_can_try_every_code(self):
         there, key = self.phone()
         code = json.loads(self.ask(self.here, "/phone")[2])["code"]

@@ -31,7 +31,8 @@ def connect() -> socket.socket:
             link.close()
         if started is None or started.poll() is not None:
             os.makedirs(HOME, exist_ok=True)
-            with open(os.path.join(HOME, "service.log"), "a") as log:
+            path = os.path.join(HOME, "service.log")
+            with open(path, "w" if os.path.exists(path) and os.path.getsize(path) > 1 << 20 else "a") as log:
                 started = subprocess.Popen([sys.executable, os.path.join(HERE, "service.py")], cwd="/", stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
                                            env=dict(os.environ, TVS_HOME=HOME))
         if time.monotonic() > late:

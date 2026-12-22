@@ -754,7 +754,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         what, *rest = self.path.split("/")[1:]
-        size = int(self.headers.get("Content-Length") or 0)
+        length = self.headers.get("Content-Length") or "0"
+        if not re.fullmatch("[0-9]{1,12}", length):  # -1 would read until the memory is full
+            self.close_connection = True
+            return self.answer(400)
+        size = int(length)
         if what == "enter" and self.remote():
             return self.enter(size)
         if what == "typed" and self.remote() and not size and re.fullmatch("[0-6]", "/".join(rest)) and self.from_the_door():
