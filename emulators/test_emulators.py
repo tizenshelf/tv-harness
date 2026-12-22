@@ -1460,7 +1460,8 @@ class View(unittest.TestCase):
         self.assertIn(b"Open it with: tvs view", self.ask(self.here, "/", Cookie="")[2])
         status, headers, _ = self.ask(self.here, key, Cookie="")
         self.assertEqual((status, headers["Location"], headers["Set-Cookie"].split(";")[0]), (303, "/", self.cookie))
-        self.assertEqual(self.ask(self.here, "/")[0], 200)
+        status, headers, _ = self.ask(self.here, "/")
+        self.assertEqual((status, headers["Set-Cookie"]), (200, self.cookie + "; HttpOnly; SameSite=Lax; Max-Age=2592000; Path=/"), "a page that stays open for days keeps its keys")
         self.assertEqual(self.ask(self.here, key, Cookie="")[0], 403, "somebody saw the address")
         self.assertEqual(self.ask(self.here, key)[0], 303, "the browser that has the cookie")
 
