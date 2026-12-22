@@ -246,6 +246,8 @@ def download(url, start, size, sha256, path, tell):
                     tell(len(data))
                     tries = 0
         except (OSError, http.client.HTTPException) as error:
+            if getattr(error, "errno", None) == errno.ENOSPC:
+                raise
             tries += 1
             if tries == 6:
                 raise Problem("the download stopped: %s. Run the command again to go on" % error)
