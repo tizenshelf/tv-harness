@@ -22,17 +22,16 @@ run it again at any time: when nothing is missing, it changes nothing.
 
 Each TV that you start takes 1.8 GB of memory, and 3 GB must stay free for your other programs. At most ten TVs run.
 
-| Computer | Does it work? |
-| -------- | ------------- |
-| Linux: Fedora, Ubuntu, with or without a graphics card for Linux programs | Works |
-| Linux: Debian, Arch, openSUSE | Should work. Not run |
-| Linux with NVIDIA or Intel graphics | Should work: when the card fails the test picture, the processor draws. Not run |
-| Linux in a virtual machine | The TV starts, and Home of Tizen 9 can stay on its loading sign |
-| Linux that cannot be changed (Silverblue, SteamOS, NixOS), Alpine | In a box with Fedora: `tvs setup` gives the commands |
-| Windows 11 | Should work, [with one command](#windows-11). Not run |
-| Windows 10 | No: it gives its Linux no virtualisation. [Use the TVs of another computer](#the-tvs-of-another-computer) |
-| Mac, Intel or Apple | No. [Use the TVs of another computer](#the-tvs-of-another-computer) |
-| Linux on ARM, or without virtualisation | No: without it a TV showed no picture in 24 minutes. [Use the TVs of another computer](#the-tvs-of-another-computer) |
+| Computer                                                                       | Does it work?                                                                                                        |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| Linux: Fedora 44, Ubuntu 24.04 and 26.04, Debian 13, Arch, openSUSE Tumbleweed | Works. Run without a graphics card, and with one from AMD on Fedora and Arch                                         |
+| Linux with NVIDIA or Intel graphics                                            | Should work: when the card fails the test picture, the processor draws. Not run                                      |
+| Linux in a virtual machine that has `/dev/kvm`                                 | Works, drawn by the processor                                                                                        |
+| Linux that cannot be changed (Silverblue, SteamOS, NixOS), Alpine              | In a box with Fedora: `tvs setup` gives the commands                                                                 |
+| Windows 11                                                                     | Should work, [with one command](#windows-11). Not run                                                                |
+| Windows 10                                                                     | No: it gives its Linux no virtualisation. [Use the TVs of another computer](#the-tvs-of-another-computer)            |
+| Mac, Intel or Apple                                                            | No. [Use the TVs of another computer](#the-tvs-of-another-computer)                                                  |
+| Linux on ARM, or without virtualisation                                        | No: without it a TV showed no picture in 24 minutes. [Use the TVs of another computer](#the-tvs-of-another-computer) |
 
 "Not run" means that nobody has told us yet: please do, in an [issue](https://github.com/tizenshelf/tv-harness/issues).
 
@@ -59,10 +58,11 @@ A Mac, a small laptop or a tablet can use the TVs of a computer that runs them.
   stay closed to the internet, and the connection is encrypted. On the computer in front of you:
 
   ```sh
-  ssh -t -L 8790:127.0.0.1:8790 you@the-other-computer 'tv-harness/emulators/tvs view --no-browser'
+  ssh -L 8790:127.0.0.1:8790 you@the-other-computer
   ```
 
-  Then open `http://127.0.0.1:8790`. The rented computer must give `/dev/kvm`: ask for "nested virtualisation" or for a
+  In that login, run `tv-harness/emulators/tvs view --no-browser`, and open the address that it prints on the computer in
+  front of you. Leave the login open: the view goes through it. The rented computer must give `/dev/kvm`: ask for "nested virtualisation" or for a
   computer without virtualisation ("bare metal"). Close the emulator's control ports to the internet
   ([How it works](how-it-works.md#what-tvs-changes-and-what-it-opens)): let the firewall of the cloud pass SSH only.
 
