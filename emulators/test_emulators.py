@@ -899,6 +899,18 @@ class Service(unittest.TestCase):
         self.assertNotEqual(self.said(HERE, "get", "list")[0]["pid"], pid)
         self.assertTrue(tv.gone(pid, 5))
 
+    def test_a_service_that_hangs_or_cannot_start_is_said(self):
+        pid = self.said(HERE, "get", "list")[0]["pid"]
+        os.kill(pid, signal.SIGSTOP)
+        self.addCleanup(os.kill, pid, signal.SIGCONT)
+        with mock.patch.multiple(client, SOCKET=self.home + "/service.sock", HOME=self.home, ANSWER_S=0.3), self.assertRaisesRegex(images.Problem, "hangs\n.*kill -9 %d" % pid):
+            client.get("list")
+        with tempfile.TemporaryDirectory() as home:
+            with mock.patch.multiple(client, SOCKET=home + "/s", HOME=home, HERE=home), self.assertRaisesRegex(images.Problem, "ended at its start"):
+                client.get("list")  # there is no service.py
+            with mock.patch.multiple(client, SOCKET=home + "/x/s", HOME="/proc/x"), self.assertRaisesRegex(images.Problem, "cannot write to /proc/x.*\n.*TVS_HOME"):
+                client.get("list")
+
     def test_the_socket_is_for_its_owner_only(self):
         self.said(HERE, "get", "list")
         self.assertEqual(os.stat(self.home + "/service.sock").st_mode & 0o777, 0o600)

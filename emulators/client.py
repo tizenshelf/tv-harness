@@ -6,7 +6,7 @@ from typing import IO, Any, Iterator
 from images import HERE, HOME, NoAnswer, Problem
 
 SOCKET = os.path.join(HOME, "service.sock")
-START_S = 10
+START_S, ANSWER_S = 10, 30
 UNDER_WAY = ("downloading", "preparing", "starting")
 
 
@@ -30,9 +30,15 @@ def connect() -> socket.socket:
         except (FileNotFoundError, ConnectionRefusedError):
             link.close()
         if started is None or started.poll() is not None:
-            os.makedirs(HOME, exist_ok=True)
+            if started and started.returncode:
+                raise Problem("the service that owns the TVs ended at its start\n       What it said is in service.log, in the folder of the TVs")
             path = os.path.join(HOME, "service.log")
-            with open(path, "w" if os.path.exists(path) and os.path.getsize(path) > 1 << 20 else "a") as log:
+            try:
+                os.makedirs(HOME, exist_ok=True)
+                log = open(path, "w" if os.path.exists(path) and os.path.getsize(path) > 1 << 20 else "a")
+            except OSError as error:
+                raise Problem("tvs cannot write to %s: %s\n       Repair that, or set TVS_HOME to a folder of yours" % (HOME, error.strerror))
+            with log:
                 started = subprocess.Popen([sys.executable, os.path.join(HERE, "service.py")], cwd="/", stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
                                            env=dict(os.environ, TVS_HOME=HOME))
         if time.monotonic() > late:
@@ -45,12 +51,18 @@ def ask(method: str, path: str, body: bytes = b"") -> "tuple[int, IO[bytes]]":
     said, late = "", time.monotonic() + START_S
     while True:
         with connect() as link:
+            link.settimeout(ANSWER_S)
             answer = link.makefile("rb")  # stays open after the socket's own name for it is closed
             try:
                 link.sendall(("%s /%s HTTP/1.0\r\nMark: %s\r\nContent-Length: %d\r\n\r\n" % (method, path, mark(), len(body))).encode() + body)
                 status = answer.readline().split()
             except ConnectionError:
                 status = []
+            except TimeoutError:
+                with open(os.path.join(HOME, ".service.lock")) as lock:
+                    raise Problem("the service that owns the TVs hangs\n       End it: kill -9 %s. The TVs run on, and the next command starts a new one" % lock.read())
+            if path.startswith("do/"):
+                link.settimeout(None)  # a command in a TV can take as long as it was given
         if not status:
             if time.monotonic() > late:
                 raise Problem("the service that owns the TVs gives no answer\n       What it said is in service.log, in the folder of the TVs")
