@@ -163,24 +163,32 @@ class Agent(unittest.TestCase):
         self.addCleanup(listener.close)
         self.damage = 0
 
+        with open(HERE + "/guest-agent.sh") as file:
+            script = file.read().replace("stty raw -echo", "").replace("/tmp/.tsroot", folder.name + "/command")
+        agent = subprocess.Popen(["bash", "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True, bufsize=0)
+        self.addCleanup(agent.communicate)
+        self.addCleanup(os.killpg, agent.pid, 9)
+        links: list[socket.socket] = []  # as in a TV: one agent for all, and what it says goes to who is there now
+
+        def answer():
+            while data := agent.stdout.read(65536):
+                try:
+                    links[-1].sendall(data)
+                except OSError:
+                    pass  # it did not wait
+
         def serve():
-            with open(HERE + "/guest-agent.sh") as file:
-                script = file.read().replace("stty raw -echo", "").replace("/tmp/.tsroot", folder.name + "/command")
             while True:
                 try:
-                    link, _ = listener.accept()
+                    links.append(listener.accept()[0])
                 except OSError:
                     return
-                agent = subprocess.Popen(["bash", "-c", script], stdin=subprocess.PIPE, stdout=link, stderr=subprocess.DEVNULL, start_new_session=True)
-                while data := link.recv(65536):
+                while data := links[-1].recv(65536):
                     if self.damage:
                         self.damage, data = 0, data.replace(b"Q ", b"Q x", 1)
                     agent.stdin.write(data)
-                    agent.stdin.flush()
-                os.killpg(agent.pid, 9)
-                agent.wait()
-                agent.stdin.close()
-                link.close()
+                links[-1].close()
+        threading.Thread(target=answer, daemon=True).start()
         threading.Thread(target=serve, daemon=True).start()
 
     def test_a_command_gives_its_output_and_its_exit_code(self):
@@ -201,6 +209,18 @@ class Agent(unittest.TestCase):
     def test_no_answer_in_time_is_an_error(self):
         with self.assertRaises(TimeoutError):
             rootsh.run(self.path, "sleep 30", 1)
+
+    def test_a_program_that_never_ends_is_ended_with_its_command_and_spoils_no_later_answer(self):
+        for endless in ("yes", "(while :; do echo here; sleep 0.01; done) & sleep 60"):
+            with self.subTest(endless):
+                self.assertRaises(TimeoutError, rootsh.run, self.path, "echo $$ > %s.pid; %s" % (self.path, endless), 1)
+                self.assertEqual([rootsh.run(self.path, "echo %d; sleep 0.05; echo end" % n, 10) for n in range(10)], [("%d\nend\n" % n, 0) for n in range(10)])
+                group = tv.read(self.path + ".pid").strip()
+                self.assertEqual([p for p in filter(str.isdigit, os.listdir("/proc")) if tv.read("/proc/%s/stat" % p).rpartition(")")[2].split()[2:3] == [group]], [])
+
+    def test_a_program_that_is_left_behind_on_purpose_goes_on(self):
+        rootsh.run(self.path, "(sleep 1; echo there > %s.late) & echo begun" % self.path, 10)
+        self.assertEqual(rootsh.run(self.path, "sleep 1.5; cat %s.late" % self.path, 10), ("there\n", 0))
 
 
 class Images(unittest.TestCase):
