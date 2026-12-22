@@ -65,6 +65,8 @@ def blame(start):
     """None for a good start. Else (who, why): "app", "TV" or "tool"."""
     if start.get("tool"):
         return "tool", start["tool"]
+    if start.get("gone"):
+        return "TV", start["gone"]
     if start.get("home") is False:
         return "TV", "Home did not take the screen, so the return was not tested"
     crashed = ", ".join("%s got %s" % (program, signal) for signal, _, program in start["crashes"])
@@ -157,13 +159,21 @@ def left(version, display, pid):
     return False
 
 
+def display_of(version):
+    tv = client.running().get(version)
+    if not tv or not tv["display"]:
+        raise Problem("Tizen %s stopped" % version)
+    return tv["display"]
+
+
 def one(version, app, back, watch, folder):
     """One start. back: the app runs, Home is pressed, and the app is opened again. Else the app is closed first, and the
     start is from Home: a TV that shows black after an app has ended gets the Home key."""
-    display, start, pictures = client.running()[version]["display"], {"crashes": [], "dumps": [], "pid": None, "alive": False, "first": None}, []
+    start, pictures = {"crashes": [], "dumps": [], "pid": None, "alive": False, "first": None}, []
     find = "P=$(grep -ls 'bin/[%s]%s' /proc/[0-9]*/cmdline | head -n 1); P=${P#/proc/}; echo ${P%%/*}" % (app[0], app[1:])
     mark, screen, log, seen = "tvs-mark-" + uuid.uuid4().hex, None, "", []
     try:
+        display = display_of(version)
         if back:
             start["was"] = int(client.shell(version, find)[0].strip() or 0)
             start["home"] = left(version, display, start["was"])
@@ -202,7 +212,11 @@ def one(version, app, back, watch, folder):
             if since(log, mark) is None:
                 raise OSError("the kernel's log lost the mark of this start: a crash would not be seen")
             start.update(alive=after.startswith("alive"), crashes=crashes(since(log, mark)), dumps=[name for name in new.split() if name not in dumps])
-    except (OSError, TimeoutError, subprocess.CalledProcessError, ValueError) as error:
+    except TimeoutError as error:
+        start["tool"] = str(error)
+    except Problem as error:  # every later start would say the same
+        start["gone"] = str(error).splitlines()[0]
+    except (OSError, subprocess.CalledProcessError, ValueError) as error:
         start["tool"] = str(error) or type(error).__name__
     finally:
         if screen:
@@ -216,7 +230,7 @@ def one(version, app, back, watch, folder):
     if failed:
         try:  # the TV's own log of this start, and what the kernel said
             log = client.shell(version, "dlogutil -v time -d 2>/dev/null | cut -c1-300 | tail -n 8000", 120)[0] + "\n" + log
-        except (OSError, TimeoutError) as error:
+        except (Problem, OSError) as error:
             log = "the TV gave no log: %s\n%s" % (error, log)
         with open(os.path.join(folder, "tv.log"), "w") as file:
             file.write(log)
@@ -225,7 +239,7 @@ def one(version, app, back, watch, folder):
 
 
 def check(version, app, count, watch, folder):
-    """Cold starts, then returns from Home. {"version", "starts": [...], "returns": [...]}"""
+    """Cold starts, then returns from Home. {"version", "starts": [...], "returns": [...]} The first start that finds no TV or no app is the last."""
     result = {"version": version, "starts": [], "returns": []}
     for back, name, seconds in ((False, "starts", watch), (True, "returns", 3)):
         if back and all(start.get("dark") for start in result["starts"]):
@@ -236,9 +250,11 @@ def check(version, app, count, watch, folder):
                 client.shell(version, WATCH)
                 if back and not (result[name] or result["starts"])[-1].get("alive"):
                     client.shell(version, "su owner -c 'app_launcher -s %s' >/dev/null 2>&1; sleep 5" % app)  # a return needs an app that runs
-            except (OSError, TimeoutError):
+            except (Problem, OSError):
                 pass  # the start itself says that the TV does not answer
             result[name].append(one(version, app, back, seconds, os.path.join(folder, "tizen-%s-%s-%02d" % (version, name[:-1], n + 1))))
+            if "gone" in result[name][-1]:
+                return result
             if back and n == 2 and not any(run.get("home", True) for run in result[name]):
                 result["returns"], result["no_home"] = [], True  # Home never took the screen: not 20 presses to say it again
                 break
