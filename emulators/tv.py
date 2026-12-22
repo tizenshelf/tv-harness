@@ -834,8 +834,14 @@ def install(app, names, replace=False, launch=True):
 
 
 def open_app(version: str, app: str) -> bool:
-    """The TV's clock stood still while this computer slept, and a website refuses an old clock: it is set again."""
-    return "launched" in shell(version, "date -s @%d >/dev/null; wascmd -r %s" % (time.time(), app))[0]
+    return "launched" in shell(version, "wascmd -r " + app)[0]
+
+
+def set_clock(version: str) -> None:
+    try:
+        shell(version, "date -s @%d >/dev/null" % time.time())
+    except (OSError, Problem):
+        pass  # it does not answer, and then its clock is the smaller problem
 
 
 def close(version, app):

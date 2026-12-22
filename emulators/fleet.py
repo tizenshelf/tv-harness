@@ -228,6 +228,20 @@ def look() -> None:
                     one.see(t, halted, downloaded)
 
 
+slept = 0.0  # how long this computer has slept since its start, when the clocks of the TVs were last set
+
+
+def wake() -> None:
+    """A TV's clock stands still while this computer sleeps, and a website refuses an old clock."""
+    global slept
+    now = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+    if now - slept > 1:
+        slept = now
+        for one in tvs.values():
+            if one.facts["state"] == "on":
+                threading.Thread(target=tv.set_clock, args=(one.version,), daemon=True).start()
+
+
 def busy() -> str:
     """What the service does now, in words, or "". It is not replaced meanwhile."""
     for one in tvs.values():
