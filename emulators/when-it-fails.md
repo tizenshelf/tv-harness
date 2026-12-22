@@ -8,7 +8,7 @@ and the known differences between an emulator and a TV.
 | You see                                                | Do this                                                                                          |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
 | A TV does not start                                    | Read `logs/run.log` in `~/.local/share/tv-harness/emulators/tvs/<version>`                       |
-| "stopped by itself"                                    | The emulator crashed or was killed, for example because the memory was full. Start the TV again  |
+| "stopped by itself"                                    | The emulator crashed or was killed. When the memory was full, this is said. Start the TV again   |
 | "did not finish its start"                             | The service was ended while it started the TV. Start the TV again                                |
 | "stands still: the disk is full"                       | Free some space. The TV goes on at the next command, or by itself while the view is open         |
 | "another tvs is in the way"                            | A halted `tvs` holds the ports. Run the command that is below it                                 |

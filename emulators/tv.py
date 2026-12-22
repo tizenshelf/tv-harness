@@ -198,16 +198,31 @@ def free_memory():
 
 
 @functools.lru_cache(None)
-def own_group():
-    """The words before a command that put it in a memory group of its own, where the computer has systemd.
+def own_group() -> list[str]:
+    """The words before a command that put it in a memory group of its own, where the computer has systemd. The name of the
+    group follows them.
 
     When memory ends, the system stops one group. Without this it can be the terminal that started the TVs, with all that
     runs in it."""
-    words = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "MemoryMax=%dM" % (TV_MB * 3 // 2)]
+    words = ["systemd-run", "--user", "--scope", "--quiet", "-p", "MemoryMax=%dM" % (TV_MB * 3 // 2), "--unit"]
     try:
-        return words if subprocess.run(words + ["true"], capture_output=True, timeout=10).returncode == 0 else []
+        return words if subprocess.run(words + ["tvs-%s" % secrets.token_hex(4), "true"], capture_output=True, timeout=10).returncode == 0 else []
     except (OSError, subprocess.TimeoutExpired):
         return []
+
+
+def memory_was_full(version: str) -> bool:
+    """Is that why the system ended this TV? systemd keeps a group that ended so until it is told to forget it."""
+    unit, late = read(folder(version) + "/group").strip(), time.monotonic() + 10
+    while unit and time.monotonic() < late:
+        said = subprocess.run(["systemctl", "--user", "show", unit, "-p", "ActiveState", "-p", "Result"], capture_output=True, text=True).stdout
+        if "=oom-kill" in said:
+            subprocess.run(["systemctl", "--user", "reset-failed", unit], capture_output=True)
+            return True
+        if "=active" not in said and "=deactivating" not in said:
+            break
+        time.sleep(0.1)
+    return False
 
 
 def extra_library(name):
@@ -422,7 +437,12 @@ def launch(version, files, graphics, held=False, save=None):
         free_display(77 + slot)
         with open(here + "/logs/run.log", "w") as log:
             launched.add(version)
-            run = subprocess.Popen(own_group() + [os.path.join(HERE, "run.sh"), here, str(slot)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+            group = own_group()
+            if group:
+                group = group + ["tvs-%s.scope" % secrets.token_hex(4)]
+                with open(here + "/group", "w") as file:
+                    file.write(group[-1])
+            run = subprocess.Popen(group + [os.path.join(HERE, "run.sh"), here, str(slot)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
                                    env=dict(os.environ, TVS_HOME=HOME, TVS_PROGRAM=images.PROGRAM, TVS_GRAPHICS=graphics, TVS_HOLD="tvs_hold" if held else ""))
             threading.Thread(target=run.wait, daemon=True).start()  # a program that ended stays in the list of processes until then
         late = time.monotonic() + 60

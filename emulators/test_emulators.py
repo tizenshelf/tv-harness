@@ -709,6 +709,13 @@ class Service(unittest.TestCase):
 
 
 class Memory(unittest.TestCase):
+    def test_a_tv_that_the_system_ended_for_its_memory_is_told_apart(self):
+        for states, full in ((["active", "active", "failed\nResult=oom-kill"], True), (["active", "inactive\nResult=success"], False)):
+            said = iter(states)
+            ran = lambda words, **_: mock.Mock(stdout="ActiveState=" + next(said) if "show" in words else "")
+            with self.subTest(states), mock.patch.object(tv, "read", lambda path: "tvs-1.scope"), mock.patch.object(tv.subprocess, "run", ran), mock.patch.object(tv.time, "sleep"):
+                self.assertEqual(tv.memory_was_full("9"), full)
+
     def give_back(self, free, sizes):
         sent, sizes = [], iter(sizes)
 

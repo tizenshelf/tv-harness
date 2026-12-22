@@ -81,6 +81,8 @@ class Tv:
             state, why = ("starting", None) if tv.start_lock(self.version).held() else ("failed", {"code": "not-finished"})
         elif state in ("on", "halted"):  # a stop takes "ready" away, a crash does not
             state, why = ("ended", {"code": "by-itself"}) if os.path.exists(tv.folder(self.version) + "/ready") else ("off", None)
+            if state == "ended":
+                threading.Thread(target=self.look_why, daemon=True).start()
         elif state in UNDER_WAY:
             state, why = "failed", {"code": "not-finished"}
         elif state == "stopping":
@@ -92,6 +94,12 @@ class Tv:
         if t and t["pid"] != self.watched:
             self.watched = t["pid"]
             threading.Thread(target=self.watch, args=(t["pid"],), daemon=True).start()
+
+    def look_why(self) -> None:
+        full = tv.memory_was_full(self.version)
+        with changed:
+            if full and self.facts["state"] == "ended":
+                self.set(reason={"code": "memory"})
 
     def watch(self, pid: int) -> None:
         """Hears at once of the end of an emulator, whoever started it."""
