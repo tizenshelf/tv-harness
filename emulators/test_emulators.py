@@ -150,6 +150,11 @@ class Signing(unittest.TestCase):
                     file.write(public)
                 self.assertIn(b"OK", sign.openssl("dgst", "-sha512", "-verify", folder + "/public", "-signature", folder + "/value", data=info.encode()))
 
+    def test_two_versions_that_are_prepared_at_once_get_the_same_certificates(self):
+        with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(8) as pool, mock.patch.object(sign, "openssl", side_effect=sign.openssl) as made:
+            self.assertEqual(len(set(map(tuple, pool.map(sign.roots, [folder] * 8)))), 1)
+            self.assertEqual(made.call_count, 6)
+
     def test_the_properties_have_the_digests_that_a_tv_expects(self):
         # the two values that Samsung's own tools write: the same for every app
         known = {"author": "aXbSAVgmAz0GsBUeZ1UmNDRrxkWhDUVGb45dZcNRq429wX3X+x6kaXT3NdNDTSNVTU+ypkysPMGvQY10fG1EWQ==",
