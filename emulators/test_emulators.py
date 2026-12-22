@@ -250,6 +250,35 @@ class Images(unittest.TestCase):
                 images.prepare("9", lambda *_, **__: None)
 
 
+    def test_versions_that_are_prepared_together_do_not_count_the_same_free_disk(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(images, "free_disk", lambda: 6000 - images.size(home)):
+            ends, together, told = threading.Event(), threading.Barrier(3), []
+
+            def job(name):
+                together.wait()
+                try:
+                    with images.space(4000, home + "/" + name):
+                        told.append("room")
+                        ends.wait(5)
+                except images.Problem as error:
+                    told.append(error.reason)
+                    if len(told) == 3:
+                        ends.set()
+            jobs = [threading.Thread(target=job, args=(name,)) for name in "abc"]
+            for one in jobs:
+                one.start()
+            for one in jobs:
+                one.join()
+            self.assertEqual((told.count("room"), told.count({"code": "no-disk", "free": 2000, "needs": 4000})), (1, 2))
+            os.mkdir(home + "/a")
+            with images.space(4000, home + "/a"):
+                with open(home + "/a/x", "wb") as file:
+                    file.write(bytes(3 << 20))
+                    os.fsync(file.fileno())
+                self.assertEqual(images.unpromised(), 2000, "what a job has written is not counted twice")
+            self.assertEqual(images.unpromised(), 5997, "a job that has ended needs nothing")
+
+
 class Home(unittest.TestCase):
     def test_a_folder_that_the_emulator_cannot_read_gets_a_plain_name(self):
         with tempfile.TemporaryDirectory(prefix="a b,c") as home:
@@ -523,7 +552,7 @@ class Halted(unittest.TestCase):
         self.assertEqual(sent, ["info status", "info status", "cont"])
 
     def test_no_tv_starts_on_a_full_disk(self):
-        with mock.patch.object(tv, "free_disk", lambda: 700), mock.patch.object(tv.computer, "check"), self.assertRaisesRegex(images.Refused, "700 MB are free, and 1000 are needed"):
+        with mock.patch.object(images, "free_disk", lambda: 700), mock.patch.object(tv.computer, "check"), self.assertRaisesRegex(images.Refused, "700 MB are free, and 1000 are needed"):
             tv.check_computer(2)
 
 

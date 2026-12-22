@@ -4,9 +4,9 @@ Tizen 7 to 10 come from Samsung's package server. Older versions are only in the
 Samsung's "TV extension" page: a part of such a file can be asked for, so only what is needed is
 downloaded. Each package is compared with the SHA-256 in Samsung's own list.
 """
-import errno, fcntl, glob, hashlib, io, os, re, shutil, stat, subprocess, sys, time
+import contextlib, errno, fcntl, glob, hashlib, io, os, re, shutil, stat, subprocess, sys, threading, time
 
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 YEARS = {"3.0": 2017, "4.0": 2018, "5.0": 2019, "5.5": 2020, "6.0": 2021, "6.5": 2022, "7": 2023, "8": 2024, "9": 2025, "10": 2026}
@@ -102,6 +102,40 @@ def free_disk() -> int:
     while not os.path.isdir(place):
         place = os.path.dirname(place)
     return shutil.disk_usage(place).free >> 20
+
+
+promised: list[tuple[int, str, int]] = []  # the MB that a job will need in a folder, and what was in it when it began
+counting = threading.Lock()
+
+
+def size(folder: str) -> int:
+    """The MB that the files in a folder take."""
+    total = 0
+    for path, _, names in os.walk(folder):
+        for name in names:
+            with contextlib.suppress(OSError):  # it was removed while we looked
+                total += os.lstat(os.path.join(path, name)).st_blocks
+    return total >> 11
+
+
+def unpromised() -> int:
+    """The MB of the disk that are free, without what the jobs of this process will still write."""
+    return free_disk() - sum(max(0, mb - max(0, size(folder) - before)) for mb, folder, before in list(promised))
+
+
+@contextlib.contextmanager
+def space(mb: int, folder: str) -> Iterator[None]:
+    """Keeps so much of the disk for a job that writes into this folder. Versions that are prepared together do not count the same free space."""
+    with counting:
+        free = unpromised()
+        if free < mb:
+            raise Problem("no-disk", free=max(0, free), needs=mb)
+        mine = (mb, folder, size(folder))
+        promised.append(mine)
+    try:
+        yield
+    finally:
+        promised.remove(mine)
 
 
 def in_words(error: BaseException) -> str:
@@ -246,29 +280,28 @@ def fetch(version, pattern, folder, say):
         raise Problem("Samsung's list for Tizen %s names no %s" % (version, pattern))
     os.makedirs(folder, exist_ok=True)
     total, done = sum(int(p["Size"]) for p in wanted), [0]
-    if shutil.disk_usage(folder).free < total * 2 + (4 << 30):
-        raise Problem("not enough disk: Tizen %s needs %d GB free in %s" % (version, (total * 2 + (4 << 30)) >> 30, HOME))
 
     def tell(count):
         done[0] += count
         say("downloading", percent=min(100, done[0] * 100 // total), mb=total >> 20)
 
     paths = []
-    for package in wanted:
-        path = os.path.join(folder, os.path.basename(package["Path"]))
-        paths.append(path)
-        if os.path.exists(path) and whole(path, package["SHA256"]):
-            tell(int(package["Size"]))
-            continue
-        if os.path.exists(path + ".part"):
-            tell(os.path.getsize(path + ".part"))
-        url, first = where(package)
-        download(url, first, int(package["Size"]), package["SHA256"], path, tell)
-    say("preparing", step="unpack")
-    for path in paths:
-        unpack(path, folder)
-    for path in paths:
-        os.remove(path)
+    with space(max(0, (total * 2 >> 20) - size(folder)) + (4 << 10), folder):
+        for package in wanted:
+            path = os.path.join(folder, os.path.basename(package["Path"]))
+            paths.append(path)
+            if os.path.exists(path) and whole(path, package["SHA256"]):
+                tell(int(package["Size"]))
+                continue
+            if os.path.exists(path + ".part"):
+                tell(os.path.getsize(path + ".part"))
+            url, first = where(package)
+            download(url, first, int(package["Size"]), package["SHA256"], path, tell)
+        say("preparing", step="unpack")
+        for path in paths:
+            unpack(path, folder)
+        for path in paths:
+            os.remove(path)
 
 
 def accept_licence(given):
@@ -376,14 +409,13 @@ def prepare(version: str, say: Callable[..., object]) -> tuple[str, str, str]:
         if not (image and kernel and skin):
             raise Problem("the files of Tizen %s are not complete\n       Delete %s and start it again: they are downloaded again" % (version, folder))
         if not os.path.exists(disk):
-            if free_disk() < 5 << 10:
-                raise Refused("no-disk", free=free_disk(), needs=5 << 10)
             say("preparing", step="disk")
             for old in glob.glob(os.path.join(folder, "disk-*.raw")):
                 os.remove(old)
             work = os.path.join(folder, "work")
             env = dict(os.environ, CERTIFICATES=os.path.join(HOME, "certificates"), EMU_DNS="1" if version in ("3.0", "4.0") else "")
-            done = subprocess.run([os.path.join(HERE, "patch-image.sh"), image, work], env=env, capture_output=True, text=True)
+            with space(5 << 10, work):
+                done = subprocess.run([os.path.join(HERE, "patch-image.sh"), image, work], env=env, capture_output=True, text=True)
             if done.returncode == 0:
                 os.replace(os.path.join(work, "disk.raw"), disk)
             shutil.rmtree(work, ignore_errors=True)
