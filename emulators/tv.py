@@ -273,16 +273,16 @@ def start(version, say, graphics="auto", live_tv=False):
         if not glob.glob(save + "-*"):
             keep(version, files, save, say, graphics)
         if boot(version, files, say, graphics, live_tv, save):
-            return
+            return loaded(save + "-" + drawn_by(version))
         if not os.path.exists(save + "-" + drawn_by(version)):
             keep(version, files, save, say, graphics)
             if boot(version, files, say, graphics, live_tv, save):
-                return
+                return loaded(save + "-" + drawn_by(version))
         shutil.rmtree(save + "-" + drawn_by(version), ignore_errors=True)
     except Refused:
         raise
-    except (Problem, OSError, TimeoutError, subprocess.CalledProcessError) as error:
-        shutil.rmtree(save + "-" + drawn_by(version), ignore_errors=True)
+    except (Problem, OSError, subprocess.CalledProcessError) as error:
+        too_late(save + "-" + drawn_by(version), isinstance(error, TimeoutError))
         tell, failed = say, reason(error)
         say = lambda state, **facts: tell(state, save_failed=failed, **facts)
     if boot(version, files, say, graphics, live_tv):
@@ -291,6 +291,20 @@ def start(version, say, graphics="auto", live_tv=False):
     if not read(folder(version) + "/graphics").startswith("gpu") or graphics != "auto" or not boot(version, files, say, "failed", live_tv):
         why = re.findall(r"^emulator-x86_64: (.*)", read(folder(version) + "/logs/run.log"), re.M)
         raise Problem("emulator-ended", said=re.sub(r"\S*/\S*", "...", why[-1])[:200] if why else "it said nothing")
+
+
+def too_late(save: str, late: bool) -> None:
+    """Removes a save that did not load. One that was only late can be good, on a busy computer: it goes when the next start is late too."""
+    if late and os.path.isdir(save) and not os.path.exists(save + "/late"):
+        with contextlib.suppress(OSError):
+            open(save + "/late", "w").close()
+            return
+    shutil.rmtree(save, ignore_errors=True)
+
+
+def loaded(save: str) -> None:
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(save + "/late")
 
 
 def ready_to_start(version: str, say: Callable[..., object]) -> None:
@@ -452,7 +466,7 @@ def launch(version, files, graphics, held=False, save=None):
         while run.poll() is None and not (version in running() and taken(26101 + 10 * slot)):
             if time.monotonic() > late:
                 end_group(run.pid)
-                raise Problem("the emulator did not open its port")
+                raise TimeoutError("the emulator did not open its port")
             time.sleep(0.05)
         if run.poll() is None:
             try:
@@ -520,7 +534,7 @@ def wake(path, run, live_tv):
             # what is sent before the save is loaded is lost: QEMU says when the TV runs
             if "running" in monitor(os.path.dirname(path) + "/monitor.sock", "info status"):
                 if rootsh.run(path, GO % (time.time(), secrets.token_hex(64), settle(live_tv)), 40)[1]:
-                    raise Problem("the window manager did not start")
+                    raise TimeoutError("the window manager did not start")
                 return
         except OSError:
             pass
