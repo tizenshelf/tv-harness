@@ -76,12 +76,14 @@ if [ "$jobs" = "$last" ] && [ $((idle*100)) -ge $((all*88)) ]; then same=$((same
 # Run in a TV that came back from disk: its clock, other random numbers than the last time, Samsung's devices, which it
 # now sees for the first time, and the window manager. Tizen 3.0 draws only on the card that the firmware switched on
 # (boot_vga), and no firmware has seen this one. The loaders, from which each app starts, and the media server looked for
-# the screen when there was none: when the window manager is up they are ended, and the TV starts new ones. settle.sh, in
+# the screen when there was none: when the window manager is up they are ended, and the TV starts new ones. Only when they are
+# gone does the viewer of Live TV start (patch-image.sh): it was started in one of them, and ended with it. settle.sh, in
 # the TV, does the rest: it waits for /run/tvs.go too.
 GO = """date -s @%d >/dev/null; echo %s > /dev/urandom; %s; echo 1 > /sys/bus/pci/rescan
 echo 1 > /run/tvs.vga; mount --bind /run/tvs.vga /sys/bus/pci/devices/0000:00:06.0/boot_vga
 touch /run/tvs.go; for n in $(seq 600); do [ ! -e /run/.wm_ready ] || break; sleep 0.05; done; [ -e /run/.wm_ready ] || exit 1
-kill -9 $(pidof wrt-loader launchpad-loader volt-loader dotnet-loader dotnet-launcher muse-server) 2>/dev/null; exit 0"""
+old=$(pidof wrt-loader launchpad-loader volt-loader dotnet-loader dotnet-launcher muse-server); kill -9 $old 2>/dev/null
+for one in $old; do while [ -e /proc/$one ]; do sleep 0.02; done; done; touch /run/tvs.awake"""
 
 
 def read(path):

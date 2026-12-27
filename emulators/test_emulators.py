@@ -635,6 +635,34 @@ class Starts(unittest.TestCase):
         for part in ("date -s @", "touch /run/tvs.go"):
             self.assertIn(part, asked[0])
 
+    def test_the_viewer_of_live_tv_starts_when_the_old_loaders_are_gone(self):
+        """It was started in a loader that a start ends, and ended with it: the TV then waited two minutes for its window."""
+        root, loader = self.folder.name, subprocess.Popen(["sleep", "60"])
+        self.addCleanup(loader.kill)
+        for folder in ("bin", "run", "proc", "dev", "sys/bus/pci"):
+            os.makedirs(root + "/" + folder)
+        with open(root + "/proc/cmdline", "w") as file:
+            file.write("tvs_hold")
+        for name, does in {"pidof": "echo %d" % loader.pid, "mount": "", "date": ""}.items():
+            with open(root + "/bin/" + name, "w") as file:
+                file.write("#!/bin/bash\n" + does + "\n")
+            os.chmod(root + "/bin/" + name, 0o755)
+
+        def runs(script):
+            script = re.sub(r"/(run|sys|dev/urandom|proc/cmdline)\b", lambda found: root + found.group(), script)
+            program = subprocess.Popen(["bash", "-c", script], env=dict(os.environ, PATH=root + "/bin:" + os.environ["PATH"]))
+            self.addCleanup(program.wait)
+            self.addCleanup(program.kill)
+            return program
+        viewer = runs(re.search(r"sed '1a (.*)' > \"\$W/viewer\.sh\"", tv.read(HERE + "/patch-image.sh")).group(1))
+        wakes = runs(tv.GO % (0, "", ":"))
+        open(root + "/run/.wm_ready", "w").close()
+        os.waitid(os.P_PID, loader.pid, os.WEXITED | os.WNOWAIT)  # it was ended, and the TV has not noticed
+        with self.assertRaises(subprocess.TimeoutExpired):
+            viewer.wait(0.5)
+        loader.wait()
+        self.assertEqual((wakes.wait(10), viewer.wait(10)), (0, 0))
+
     def test_a_home_that_was_moved_keeps_its_saves(self):
         self.assertEqual(os.path.basename(tv.saved("9", "/one/images/9/disk-1.raw")), os.path.basename(tv.saved("9", "/two/images/9/disk-1.raw")))
         self.assertNotEqual(tv.saved("9", "/one/images/9/disk-1.raw"), tv.saved("9", "/one/images/9/disk-2.raw"))
