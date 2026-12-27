@@ -9,6 +9,9 @@
 # Failure". On Tizen 3.0 and 4.0 no film played.
 [ -e /dev/snd/controlC0 ] || ln -s controlC2 /dev/snd/controlC0
 
+# Samsung's images of Tizen 7 to 10 are muted, and the TV shows its sign for that over every app.
+until vconftool set -t int file/private/sound/volume/MasterMuteOn 0 -f >/dev/null 2>&1; do sleep 0.2; done &
+
 # A TV that waits to be saved has no screen yet (tv.py, keep).
 if grep -q tvs_hold /proc/cmdline; then while [ ! -e /run/tvs.go ]; do sleep 0.1; done; fi
 
