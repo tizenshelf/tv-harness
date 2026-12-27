@@ -1644,13 +1644,18 @@ class View(unittest.TestCase):
                 if line.startswith(b"data: "):
                     yield json.loads(line[6:])
         ours = events(self.here, Cookie=self.cookie)
+
+        def guests(wanted):
+            """The first list of devices like this. The state of the firewall can be told before it; an event comes each second."""
+            lists = (told["share"]["guests"] for told in itertools.islice(ours, 20) if "share" in told)
+            return next((known for known in lists if wanted(known)), [])
         first = next(ours)
         self.assertEqual(([one["version"] for one in first["tvs"]], first["share"]["guests"], first["far"]), (["9"], [], False))
         cookie = self.guest(there, key)
-        self.assertEqual([(guest["name"], guest["here"]) for guest in next(told for told in ours if "share" in told)["share"]["guests"]], [("A device", False)])
+        self.assertEqual([(guest["name"], guest["here"]) for guest in guests(len)], [("A device", False)])
         theirs = events(there, Cookie=cookie)
         self.assertEqual(sorted(next(theirs)), ["computer", "far", "tvs"])
-        self.assertTrue(next(told for told in ours if "share" in told)["share"]["guests"][0]["here"], "its page is open")
+        self.assertTrue(guests(lambda known: known and known[0]["here"]), "its page is open")
         view.Phone.remove(next(iter(view.Phone.guests.values()))["id"])
         self.assertEqual([told for told in theirs if told.get("tvs") or "gone" in told], [{"gone": "removed"}], "a device that was removed hears that, and no more")
 
