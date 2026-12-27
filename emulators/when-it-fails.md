@@ -42,7 +42,7 @@ slower: `tvs start`, `tvs list` and the view say so, with the reason and the com
 - H.264, VP8 and VP9 play from a file, H.264 over HTTP with AVPlay, and H.264 and VP9 through Media Source
   Extensions. These did not work: on Tizen 3.0 VP9 through Media Source Extensions, on 7 each film with sound through them,
   on 8 and 9 VP8 files, on 10 VP8 and VP9 files.
-- On Tizen 3.0 the screen is black until you open an app, and the Home key does nothing. This is normal here.
+- On Tizen 3.0 the screen is black until you open an app or press the Home key. This is normal here.
 - On Tizen 4.0 "Not For Sale" is beside Home. It is a part of Samsung's Live TV, and apps cover it.
 - `tvs devmode` works on Tizen 3.0, 4.0, 5.0, 8, 9 and 10. On 5.5, 6.0, 6.5 and 7, 1 2 3 4 5 in Apps opens no
   Developer Mode dialog here, and `tvs devmode` stops before it sends other keys.
