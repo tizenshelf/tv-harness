@@ -82,7 +82,7 @@ EOF
   put settle.service /usr/lib/systemd/system/tvs-settle.service
   echo "symlink /usr/lib/systemd/system/basic.target.wants/tvs-settle.service /usr/lib/systemd/system/tvs-settle.service"
   for d in tizen-extensions-crosswalk tizen-extensions-crosswalk-service; do
-    debugfs -R "stat /usr/lib/$d" "$R" 2>&1 | grep -q "not found" && debugfs -R "stat /usr/lib64/$d" "$R" 2>&1 | grep -q Inode && echo "symlink /usr/lib/$d /usr/lib64/$d"
+    grep -q "not found" <<<"$(debugfs -R "stat /usr/lib/$d" "$R" 2>&1)" && grep -q Inode <<<"$(debugfs -R "stat /usr/lib64/$d" "$R" 2>&1)" && echo "symlink /usr/lib/$d /usr/lib64/$d"
   done
   echo "symlink /usr/lib/systemd/system/basic.target.wants/tsroot.service /usr/lib/systemd/system/tsroot.service"
   WM=/usr/bin/run_enlightenment.sh
@@ -92,7 +92,7 @@ EOF
   debugfs -R "cat $VIEWER" "$R" 2>/dev/null | sed '1a while [ ! -e /run/.wm_ready ]; do sleep 0.05; done; if grep -q tvs_hold /proc/cmdline; then while [ ! -e /run/tvs.awake ]; do sleep 0.05; done; fi' > "$W/viewer.sh"
   echo "rm $VIEWER"; echo "write $W/viewer.sh $VIEWER"; echo "sif $VIEWER mode 0100755"; echo "sif $VIEWER uid 0"; echo "sif $VIEWER gid 0"; echo "ea_set $VIEWER security.SMACK64 _"
   GL=/etc/profile.d/opengl-es-setup-yagl-env.sh
-  if debugfs -R "stat $GL" "$R" 2>&1 | grep -q Inode; then
+  if grep -q Inode <<<"$(debugfs -R "stat $GL" "$R" 2>&1)"; then
     debugfs -R "cat $GL" "$R" 2>/dev/null | sed 's#if \[ -e /dev/yagl \]#if [ -e /dev/yagl ] || grep -q tvs_hold /proc/cmdline#' > "$W/gl.sh"
     grep -q tvs_hold "$W/gl.sh" || { echo "the choice of OpenGL has a new form" >&2; exit 1; }
     echo "rm $GL"; echo "write $W/gl.sh $GL"; echo "sif $GL mode 0100770"; echo "sif $GL uid 0"; echo "sif $GL gid 0"; echo "ea_set $GL security.SMACK64 _"
@@ -121,7 +121,7 @@ EOF
   done
   # The player reads this when it starts: 63 is one under the rank of the other program that reads WebM.
   U=/usr/lib/systemd/system/muse-server.service
-  if debugfs -R "stat $U" "$R" 2>&1 | grep -q Inode; then
+  if grep -q Inode <<<"$(debugfs -R "stat $U" "$R" 2>&1)"; then
     printf '[Service]\nEnvironment=GST_PLUGIN_FEATURE_RANK=ffdemux_dash_webm_tiny:63\n' > "$W/webm.conf"
     echo "mkdir $U.d"; echo "write $W/webm.conf $U.d/tvs.conf"; echo "sif $U.d/tvs.conf uid 0"; echo "sif $U.d/tvs.conf gid 0"; echo "ea_set $U.d/tvs.conf security.SMACK64 _"
   fi
@@ -163,9 +163,9 @@ then
 fi
 debugfs -w -f "$W/p.cmd" "$P" 2>&1 | grep -iv '^debugfs [0-9]' | grep -v '^$' || true
 for p in "$R" "$P"; do e2fsck -fn "$p" >/dev/null 2>&1 || { echo "fsck failed on $p"; exit 1; }; done
-debugfs -R "cat $FP" "$R" 2>/dev/null | grep -q "tv-harness test root" || { echo "the certificates are not in the image"; exit 1; }
-debugfs -R "cat /usr/bin/run_enlightenment.sh" "$R" 2>/dev/null | grep -q enlightenment || { echo "the window manager is not in the image"; exit 1; }
-debugfs -R "cat /usr/bin/tv-viewer.sh" "$R" 2>/dev/null | grep -q app_launcher || { echo "the start of the viewer is not in the image"; exit 1; }
-debugfs -R "stat /usr/lib/systemd/system/basic.target.wants/tsroot.service" "$R" 2>&1 | grep -q Inode || { echo "the root shell is not in the image"; exit 1; }
-debugfs -R "stat /usr/lib/systemd/system/basic.target.wants/tvs-settle.service" "$R" 2>&1 | grep -q Inode || { echo "settle.sh is not in the image"; exit 1; }
+grep -q "tv-harness test root" <<<"$(debugfs -R "cat $FP" "$R" 2>/dev/null)" || { echo "the certificates are not in the image"; exit 1; }
+grep -q enlightenment <<<"$(debugfs -R "cat /usr/bin/run_enlightenment.sh" "$R" 2>/dev/null)" || { echo "the window manager is not in the image"; exit 1; }
+grep -q app_launcher <<<"$(debugfs -R "cat /usr/bin/tv-viewer.sh" "$R" 2>/dev/null)" || { echo "the start of the viewer is not in the image"; exit 1; }
+grep -q Inode <<<"$(debugfs -R "stat /usr/lib/systemd/system/basic.target.wants/tsroot.service" "$R" 2>&1)" || { echo "the root shell is not in the image"; exit 1; }
+grep -q Inode <<<"$(debugfs -R "stat /usr/lib/systemd/system/basic.target.wants/tvs-settle.service" "$R" 2>&1)" || { echo "settle.sh is not in the image"; exit 1; }
 python3 -I "$E/disk.py" join "$W" "$OUT/disk.raw"
