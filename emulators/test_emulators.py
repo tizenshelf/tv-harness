@@ -424,6 +424,14 @@ class Apps(unittest.TestCase):
         self.assertIn("Tizen 9 stopped", results["9"])
 
 
+class Opened(unittest.TestCase):
+    def test_an_app_that_ran_already_is_there(self):
+        answers = {"launched": True, "resumed": True, "launch failed[400]\nlaunch app failed": False}
+        for said, there in answers.items():
+            with self.subTest(said), mock.patch.object(tv.rootsh, "run", lambda path, command, seconds: ("" if "/run/" in command else "launch app A.App\napp_id[A.App] launch start\napp_id[A.App] " + said, 0)):
+                self.assertEqual(tv.open_app("9", "Abcdefghij.App"), there)
+
+
 class Starts(unittest.TestCase):
     """The quick start from a save, with the emulator replaced."""
 
