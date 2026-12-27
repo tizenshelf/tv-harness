@@ -672,7 +672,7 @@ class Ends(unittest.TestCase):
         """A program in a group of its own whose leader has gone: its process id."""
         with subprocess.Popen(["bash", "-c", "sleep 60 >/dev/null & echo $!"], stdout=subprocess.PIPE, text=True, start_new_session=True, env=dict(os.environ, **more)) as leader:
             pid = int(leader.stdout.read())
-        while "sleep" not in tv.read("/proc/%d/cmdline" % pid) or not tv.read("/proc/%d/environ" % pid):
+        while not tv.read("/proc/%d/cmdline" % pid).startswith("sleep") or not tv.read("/proc/%d/environ" % pid):
             time.sleep(0.01)  # bash has not become sleep yet
         self.addCleanup(lambda: tv.gone(pid, 0) or os.kill(pid, 9))
         return pid, leader.pid
