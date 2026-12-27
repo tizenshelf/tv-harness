@@ -9,6 +9,7 @@
 #  - round corners on Tizen 8 to 10, as on a TV;
 #  - a window manager that waits for /run/tvs.go when the kernel was started with "tvs_hold" (tv.py, keep).
 #    Such a TV has no /dev/yagl yet: Tizen 3.0 to 5.5 would choose an OpenGL library that draws nothing;
+#  - a viewer of Live TV that waits for the screen of such a TV: without one it ends, and Tizen 3.0 and 4.0 then have no Home;
 #  - no copy of the TV's error log on the serial port: each byte of it leaves the virtual machine, 9 seconds of
 #    processor in the first 40 of Tizen 9. "tvs log" reads another file;
 #  - no AV1 in the TV's table of decoders (Tizen 6.0 to 10): the table is the one of a real TV's chip, the image has
@@ -86,6 +87,9 @@ EOF
   WM=/usr/bin/run_enlightenment.sh
   { echo 'if grep -q tvs_hold /proc/cmdline; then while [ ! -e /run/tvs.go ]; do sleep 0.05; done; fi'; debugfs -R "cat $WM" "$R" 2>/dev/null; } > "$W/wm.sh"
   echo "rm $WM"; echo "write $W/wm.sh $WM"; echo "sif $WM mode 0100755"; echo "sif $WM uid 0"; echo "sif $WM gid 0"; echo "ea_set $WM security.SMACK64 _"
+  VIEWER=/usr/bin/tv-viewer.sh
+  debugfs -R "cat $VIEWER" "$R" 2>/dev/null | sed '1a if grep -q tvs_hold /proc/cmdline; then while [ ! -e /run/.wm_ready ]; do sleep 0.05; done; fi' > "$W/viewer.sh"
+  echo "rm $VIEWER"; echo "write $W/viewer.sh $VIEWER"; echo "sif $VIEWER mode 0100755"; echo "sif $VIEWER uid 0"; echo "sif $VIEWER gid 0"; echo "ea_set $VIEWER security.SMACK64 _"
   GL=/etc/profile.d/opengl-es-setup-yagl-env.sh
   if debugfs -R "stat $GL" "$R" 2>&1 | grep -q Inode; then
     debugfs -R "cat $GL" "$R" 2>/dev/null | sed 's#if \[ -e /dev/yagl \]#if [ -e /dev/yagl ] || grep -q tvs_hold /proc/cmdline#' > "$W/gl.sh"
@@ -160,6 +164,7 @@ debugfs -w -f "$W/p.cmd" "$P" 2>&1 | grep -iv '^debugfs [0-9]' | grep -v '^$' ||
 for p in "$R" "$P"; do e2fsck -fn "$p" >/dev/null 2>&1 || { echo "fsck failed on $p"; exit 1; }; done
 debugfs -R "cat $FP" "$R" 2>/dev/null | grep -q "tv-harness test root" || { echo "the certificates are not in the image"; exit 1; }
 debugfs -R "cat /usr/bin/run_enlightenment.sh" "$R" 2>/dev/null | grep -q enlightenment || { echo "the window manager is not in the image"; exit 1; }
+debugfs -R "cat /usr/bin/tv-viewer.sh" "$R" 2>/dev/null | grep -q app_launcher || { echo "the start of the viewer is not in the image"; exit 1; }
 debugfs -R "stat /usr/lib/systemd/system/basic.target.wants/tsroot.service" "$R" 2>&1 | grep -q Inode || { echo "the root shell is not in the image"; exit 1; }
 debugfs -R "stat /usr/lib/systemd/system/basic.target.wants/tvs-settle.service" "$R" 2>&1 | grep -q Inode || { echo "settle.sh is not in the image"; exit 1; }
 python3 -I "$E/disk.py" join "$W" "$OUT/disk.raw"
