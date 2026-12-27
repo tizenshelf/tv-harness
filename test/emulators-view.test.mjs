@@ -115,17 +115,22 @@ test("a reason that this page does not know is shown and stops nothing", async (
 test("keys go on while an app is sent, and an app that nobody takes ends", async (t) => {
   const { page, view } = await open(t, [on("9", 77)]);
   await page.locator(".pic").click();
+  const sent = page.waitForRequest((request) => request.url().endsWith("/install/9"));
   await page.locator("input[type=file]").setInputFiles({
     name: "a.wgt",
     mimeType: "application/zip",
     buffer: Buffer.from("PK")
   });
+  await sent;
   await page.keyboard.press("ArrowRight");
   await page.evaluate("line");
+  // the app and the keys have a connection each, so either can arrive first
+  assert.ok(view.posts.includes("/install/9"));
   assert.deepEqual(
-    view.posts.filter((url) => !url.startsWith("/open")),
-    ["/install/9", "/press/9/Right", "/release/9"]
+    view.posts.filter((url) => /^\/(press|release)/.test(url)),
+    ["/press/9/Right", "/release/9"]
   );
-  await page.evaluate("answered = Date.now() - 31000; [...sending].length");
+  // the computer still answers each second, which the page must not count here
+  await page.waitForFunction("answered = Date.now() - 31000, !sending.size");
   await page.getByText("The app did not reach Tizen 9. Send it again.").waitFor();
 });
