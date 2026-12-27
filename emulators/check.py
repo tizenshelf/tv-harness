@@ -229,7 +229,7 @@ def one(version, app, back, watch, folder):
         png(os.path.join(folder, "%02d-%05.2fs-%s.png" % (n, seen[n][0], seen[n][1])), picture)
     if failed:
         try:  # the TV's own log of this start, and what the kernel said
-            log = client.shell(version, "dlogutil -v time -d 2>/dev/null | cut -c1-300 | tail -n 8000", 120)[0] + "\n" + log
+            log = client.shell(version, "dlogutil -v time -d 2>/dev/null | cut -c1-300 | tail -n 8000 | tail -c 1900000", 120)[0] + "\n" + log
         except (Problem, OSError) as error:
             log = "the TV gave no log: %s\n%s" % (error, log)
         with open(os.path.join(folder, "tv.log"), "w") as file:

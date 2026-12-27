@@ -240,6 +240,11 @@ class Agent(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             rootsh.run(self.path, "sleep 30", 1)
 
+    def test_an_output_that_would_block_the_port_for_minutes_is_not_sent(self):
+        said, code = rootsh.run(self.path, "head -c 2000001 /dev/zero", 20)
+        self.assertEqual(code, 1)
+        self.assertRegex(said, "^the command printed 2000001 bytes, and a TV can send 2000000: print less")
+
     def test_a_program_that_never_ends_is_ended_with_its_command_and_spoils_no_later_answer(self):
         for endless in ("yes", "(while :; do echo here; sleep 0.01; done) & sleep 60"):
             with self.subTest(endless):
