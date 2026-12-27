@@ -248,6 +248,12 @@ class Agent(unittest.TestCase):
                 group = tv.read(self.path + ".pid").strip()
                 self.assertEqual([p for p in filter(str.isdigit, os.listdir("/proc")) if tv.read("/proc/%s/stat" % p).rpartition(")")[2].split()[2:3] == [group]], [])
 
+    def test_a_command_that_ends_in_time_leaves_no_process(self):
+        mark = "%d" % (3600 + os.getpid())  # the seconds of its guard, which nothing else sleeps
+        self.assertEqual([rootsh.run(self.path, "true", int(mark))[1] for _ in range(3)], [0, 0, 0])
+        time.sleep(0.3)
+        self.assertEqual([p for p in filter(str.isdigit, os.listdir("/proc")) if tv.read("/proc/%s/cmdline" % p) == "sleep\0%s\0" % mark], [])
+
     def test_a_program_that_is_left_behind_on_purpose_goes_on(self):
         rootsh.run(self.path, "(sleep 1; echo there > %s.late) & echo begun" % self.path, 10)
         self.assertEqual(rootsh.run(self.path, "sleep 1.5; cat %s.late" % self.path, 10), ("there\n", 0))

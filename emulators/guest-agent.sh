@@ -22,11 +22,11 @@ while true; do
     printf %s "$text" | base64 -d > /tmp/.tsroot
     setsid bash /tmp/.tsroot </dev/null >"$out" 2>&1 &
     job=$!
-    (sleep "$limit"; : > /tmp/.tsroot.late; kill -9 -- "-$job") >/dev/null 2>&1 &
+    setsid bash -c 'sleep "$0"; : > /tmp/.tsroot.late; kill -9 -- "-$1"' "$limit" "$job" >/dev/null 2>&1 &
     guard=$!
     wait "$job" 2>/dev/null
     code=$?
-    kill "$guard" 2>/dev/null
+    { kill -- "-$guard" || kill "$guard"; } 2>/dev/null # it leads its group as soon as setsid runs
     [ -e "$out" ] && [ ! -e /tmp/.tsroot.late ] || { rm -f /tmp/.tsroot.late; : > "$out"; } # or the command emptied /tmp
   fi
   stty raw -echo
