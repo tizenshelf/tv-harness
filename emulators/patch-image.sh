@@ -11,6 +11,8 @@
 #    Such a TV has no /dev/yagl yet: Tizen 3.0 to 5.5 would choose an OpenGL library that draws nothing;
 #  - a viewer of Live TV that waits for the window manager, and in such a TV until it is awake (tv.py, GO): before that it
 #    ends. Tizen 3.0 and 4.0 then have no Home, and settle.sh waits two minutes for the viewer;
+#  - no start picture on Tizen 10: Samsung shows it only in an emulator, and when Home was faster after a restart, the picture
+#    stayed over it for more than a minute. Tizen 8 and 9 keep it: without it their restart takes 45 seconds, not 23 or 32;
 #  - no copy of the TV's error log on the serial port: each byte of it leaves the virtual machine, 9 seconds of
 #    processor in the first 40 of Tizen 9. "tvs log" reads another file;
 #  - no AV1 in the TV's table of decoders (Tizen 6.0 to 10): the table is the one of a real TV's chip, the image has
@@ -91,6 +93,11 @@ EOF
   VIEWER=/usr/bin/tv-viewer.sh
   debugfs -R "cat $VIEWER" "$R" 2>/dev/null | sed '1a while [ ! -e /run/.wm_ready ]; do sleep 0.05; done; if grep -q tvs_hold /proc/cmdline; then while [ ! -e /run/tvs.awake ]; do sleep 0.05; done; fi' > "$W/viewer.sh"
   echo "rm $VIEWER"; echo "write $W/viewer.sh $VIEWER"; echo "sif $VIEWER mode 0100755"; echo "sif $VIEWER uid 0"; echo "sif $VIEWER gid 0"; echo "ea_set $VIEWER security.SMACK64 _"
+  SPLASH=/usr/bin/launch_splash.sh
+  if grep -q '^VERSION_ID="\?10' <<<"$(debugfs -R "cat /etc/os-release" "$R" 2>/dev/null)"; then
+    printf '#!/bin/bash\nexit 0\n' > "$W/splash.sh"
+    echo "rm $SPLASH"; echo "write $W/splash.sh $SPLASH"; echo "sif $SPLASH mode 0100755"; echo "sif $SPLASH uid 0"; echo "sif $SPLASH gid 0"; echo "ea_set $SPLASH security.SMACK64 _"
+  fi
   GL=/etc/profile.d/opengl-es-setup-yagl-env.sh
   if grep -q Inode <<<"$(debugfs -R "stat $GL" "$R" 2>&1)"; then
     debugfs -R "cat $GL" "$R" 2>/dev/null | sed 's#if \[ -e /dev/yagl \]#if [ -e /dev/yagl ] || grep -q tvs_hold /proc/cmdline#' > "$W/gl.sh"
