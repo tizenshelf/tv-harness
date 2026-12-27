@@ -77,7 +77,9 @@ if [ ! -e /run/tvs.live-tv ] && ! grep -q tvs_live_tv /proc/cmdline; then
     mount --bind /run/tvs.viewer /usr/apps/org.tizen.tv-viewer/bin/tv-viewer
     kill $(pidof tv-viewer)
   fi
-  systemctl stop tvs_deamon; systemctl stop aaa_tvs_deamon
+  # The new service plays nothing. There must be one: Home asks it something when an app covers it, and without an answer it hangs for
+  # 100 seconds, with the Home key.
+  systemctl try-restart tvs_deamon aaa_tvs_deamon
 fi 2>/dev/null
 
 # An app that is opened without a network gets a window of the TV over it that says so. The TV asks QEMU for its address.

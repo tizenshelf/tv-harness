@@ -486,8 +486,8 @@ class Settled(unittest.TestCase):
 
     def test_live_tv_goes_when_its_viewer_has_come_and_with_a_network_the_start_is_over(self):
         """The viewer goes too where Home fills the screen: there Home opens it over an app."""
-        stops, sleeps = "stop tvs_deamon\nstop aaa_tvs_deamon\n", "mount --bind %s/run/tvs.viewer /usr/apps/org.tizen.tv-viewer/bin/tv-viewer\n"
-        for version, kept, done, ends in (("9.0", False, sleeps + stops, True), ("6.0", False, stops, False), ("9.0", True, "", False)):
+        ends_it, sleeps = "try-restart tvs_deamon aaa_tvs_deamon\n", "mount --bind %s/run/tvs.viewer /usr/apps/org.tizen.tv-viewer/bin/tv-viewer\n"
+        for version, kept, done, ends in (("9.0", False, sleeps + ends_it, True), ("6.0", False, ends_it, False), ("9.0", True, "", False)):
             with self.subTest(version=version, live_tv=kept):
                 root, settle, live = self.settle(version, kept)
                 time.sleep(0.8)
