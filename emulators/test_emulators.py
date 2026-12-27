@@ -1498,6 +1498,8 @@ class View(unittest.TestCase):
         self.enterContext(mock.patch.object(tv, "TVS", folder.name))
         self.enterContext(mock.patch.object(tv, "WORK", folder.name))
         self.enterContext(mock.patch.multiple(view.Here, cookie="ours", port=0))
+        which = shutil.which  # a computer without ffmpeg runs these tests too
+        self.enterContext(mock.patch.object(view.shutil, "which", lambda name, **more: name if name == "ffmpeg" else which(name, **more)))
         self.assertIsNone(view.Here.on(0))
         self.addCleanup(view.Here.off)
         self.addCleanup(view.Phone.off)
