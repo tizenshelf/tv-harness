@@ -639,7 +639,7 @@ class Starts(unittest.TestCase):
         for part in ("date -s @", "touch /run/tvs.go"):
             self.assertIn(part, asked[0])
 
-    def test_the_viewer_of_live_tv_starts_when_the_old_loaders_are_gone(self):
+    def test_the_viewer_of_live_tv_starts_with_a_screen_and_when_the_old_loaders_are_gone(self):
         """It was started in a loader that a start ends, and ended with it: the TV then waited two minutes for its window."""
         root, loader = self.folder.name, subprocess.Popen(["sleep", "60"])
         self.addCleanup(loader.kill)
@@ -658,7 +658,8 @@ class Starts(unittest.TestCase):
             self.addCleanup(program.wait)
             self.addCleanup(program.kill)
             return program
-        viewer = runs(re.search(r"sed '1a (.*)' > \"\$W/viewer\.sh\"", tv.read(HERE + "/patch-image.sh")).group(1))
+        gate = re.search(r"sed '1a (.*)' > \"\$W/viewer\.sh\"", tv.read(HERE + "/patch-image.sh")).group(1)
+        viewer = runs(gate)
         wakes = runs(tv.GO % (0, "", ":"))
         open(root + "/run/.wm_ready", "w").close()
         os.waitid(os.P_PID, loader.pid, os.WEXITED | os.WNOWAIT)  # it was ended, and the TV has not noticed
@@ -666,6 +667,15 @@ class Starts(unittest.TestCase):
             viewer.wait(0.5)
         loader.wait()
         self.assertEqual((wakes.wait(10), viewer.wait(10)), (0, 0))
+
+        with open(root + "/proc/cmdline", "w") as file:
+            file.write("a restart inside the TV")
+        os.remove(root + "/run/.wm_ready")
+        viewer = runs(gate)
+        with self.assertRaises(subprocess.TimeoutExpired, msg="it ends when it has no screen yet"):
+            viewer.wait(0.5)
+        open(root + "/run/.wm_ready", "w").close()
+        self.assertEqual(viewer.wait(10), 0)
 
     def test_a_home_that_was_moved_keeps_its_saves(self):
         self.assertEqual(os.path.basename(tv.saved("9", "/one/images/9/disk-1.raw")), os.path.basename(tv.saved("9", "/two/images/9/disk-1.raw")))
