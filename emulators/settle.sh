@@ -80,5 +80,8 @@ if [ ! -e /run/tvs.live-tv ] && ! grep -q tvs_live_tv /proc/cmdline; then
   systemctl stop tvs_deamon; systemctl stop aaa_tvs_deamon
 fi 2>/dev/null
 
+# An app that is opened without a network gets a window of the TV over it that says so. The TV asks QEMU for its address.
+until awk '$2 == "00000000" { found = 1 } END { exit !found }' /proc/net/route; do sleep 0.2; done
+
 touch /run/tvs.settled
 wait # the log is a part of this service

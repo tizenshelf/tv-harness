@@ -65,8 +65,8 @@ and the viewer of Live TV. An app that is open by then would be covered, so `tvs
 wait until the TV says that its start is over. You do not have to wait yourself.
 
 The TV says it with the file `/run/tvs.settled`. The program that makes it is [settle.sh](settle.sh). It runs in the TV after
-each start of its system, also after a restart from inside, and has a comment for each thing that it repairs. Its last step
-ends Live TV. To see what it did: `tvs shell <version> 'systemctl status tvs-settle'`.
+each start of its system, also after a restart from inside, and has a comment for each thing that it repairs. Its last steps
+end Live TV and wait for the network. To see what it did: `tvs shell <version> 'systemctl status tvs-settle'`.
 
 ## Memory
 
