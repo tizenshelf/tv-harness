@@ -898,7 +898,8 @@ def install(app, names, replace=False, launch=True):
 
 
 def open_app(version: str, app: str) -> bool:
-    return "launched" in shell(version, "wascmd -r " + app)[0]
+    # "resumed": it ran already, and is in front again
+    return re.search(r"\b(launched|resumed)\b", shell(version, "wascmd -r " + app)[0]) is not None
 
 
 def set_clock(version: str) -> None:
