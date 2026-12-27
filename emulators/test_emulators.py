@@ -454,7 +454,7 @@ class Settled(unittest.TestCase):
         self.assertEqual([command.split()[0] for command in ran], ["[", "[", "[", "wascmd"])
         self.assertEqual(told, ["Tizen 9, which finishes its start"] * 2)
 
-    def settle(self, kept):
+    def settle(self, version, kept):
         """settle.sh itself, with stand-ins for the programs of a TV that it calls. Returns its folder, itself and the viewer."""
         root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, root)
@@ -462,8 +462,11 @@ class Settled(unittest.TestCase):
             os.makedirs(root + "/" + folder)
         for name in ("proc/cmdline", "dev/urandom", "etc/resolv.conf", "run/was_ready", "windows", "done") + ("run/tvs.live-tv",) * kept:
             open(root + "/" + name, "w").close()
+        with open(root + "/etc/os-release", "w") as file:
+            file.write("NAME=Tizen\nVERSION_ID=%s.0\n" % version)
         home, live = [subprocess.Popen(["bash", "-c", "exec -a %s sleep 60" % name]) for name in ("csfs.dll", "tv-viewer")]
-        for name, does in {"enlightenment_info": "cat %s/windows" % root, "systemctl": 'echo "$*" >> %s/done' % root, "pidof": "echo 7"}.items():
+        for name, does in {"enlightenment_info": "cat %s/windows" % root, "systemctl": 'echo "$*" >> %s/done' % root, "mount": 'echo "mount $*" >> %s/done' % root,
+                           "pidof": "[ $1 = webappservice ] && echo 7 || echo %d" % live.pid}.items():
             with open(root + "/bin/" + name, "w") as file:
                 file.write("#!/bin/bash\n" + does + "\n")
             os.chmod(root + "/bin/" + name, 0o755)
@@ -482,15 +485,18 @@ class Settled(unittest.TestCase):
             file.write("1 0x01 5 %d 1920 1080 0 0 0 R 32 -1 0 0 1 V 0 NO x\n" % program.pid)
 
     def test_live_tv_goes_when_its_viewer_has_come_and_then_the_start_is_over(self):
-        for kept in (False, True):
-            with self.subTest(live_tv=kept):
-                root, settle, live = self.settle(kept)
+        """The viewer goes too where Home fills the screen: there Home opens it over an app."""
+        stops, sleeps = "stop tvs_deamon\nstop aaa_tvs_deamon\n", "mount --bind %s/run/tvs.viewer /usr/apps/org.tizen.tv-viewer/bin/tv-viewer\n"
+        for version, kept, done, ends in (("9.0", False, sleeps + stops, True), ("6.0", False, stops, False), ("9.0", True, "", False)):
+            with self.subTest(version=version, live_tv=kept):
+                root, settle, live = self.settle(version, kept)
                 time.sleep(0.8)
                 self.assertEqual((tv.read(root + "/done"), os.path.exists(root + "/run/tvs.settled")), ("", False), "the viewer has not come")
                 self.shows(root, live)
                 self.assertEqual(settle.wait(10), 0)
                 self.assertTrue(os.path.exists(root + "/run/tvs.settled"))
-                self.assertEqual(tv.read(root + "/done"), "" if kept else "stop tvs_deamon\nstop aaa_tvs_deamon\n")
+                self.assertEqual(tv.read(root + "/done"), done.replace("%s", root))
+                self.assertTrue(live.wait(5) if ends else live.poll() is None)
 
     def test_a_start_that_never_ends_is_said(self):
         with mock.patch.object(tv, "SETTLE_S", -1), self.assertRaisesRegex(images.Problem, "the start of Tizen 9 is not over"):

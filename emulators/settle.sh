@@ -67,6 +67,16 @@ done
 # Live TV only shows a test picture here, and uses the processor and the video scaler. It goes only now: without it Tizen 3.0 and
 # 4.0 have no Home and no Apps.
 if [ ! -e /run/tvs.live-tv ] && ! grep -q tvs_live_tv /proc/cmdline; then
+  # To Tizen 6.0 Home is a bar over the viewer, and the Home key needs it. From 6.5 Home fills the screen, and opens the viewer
+  # over the app that is open. Until the next start of the system the viewer is then a program that only sleeps: the TV starts
+  # one that has ended again and again.
+  if ! grep -qE '^VERSION_ID=([345]|6\.0)' /etc/os-release; then
+    printf '#!/bin/sh\nexec sleep 1000000\n' > /run/tvs.viewer
+    chmod 755 /run/tvs.viewer
+    chsmack -a _ /run/tvs.viewer
+    mount --bind /run/tvs.viewer /usr/apps/org.tizen.tv-viewer/bin/tv-viewer
+    kill $(pidof tv-viewer)
+  fi
   systemctl stop tvs_deamon; systemctl stop aaa_tvs_deamon
 fi 2>/dev/null
 
