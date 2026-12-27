@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Tests that need no TV: python3 emulators/test_emulators.py"""
-import base64, concurrent.futures, contextlib, ctypes, glob, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, json, os, re, shutil, signal, socket, socketserver, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
+import atexit, base64, concurrent.futures, contextlib, ctypes, glob, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, json, os, re, shutil, signal, socket, socketserver, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
 from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+os.environ["TVS_HOME"] = tempfile.mkdtemp(prefix="tvs-test-")  # the TVs of the person who runs this are not looked at
+atexit.register(shutil.rmtree, os.environ["TVS_HOME"], True)
 import check, client, computer, devtools, fleet, images, keys, qr, rootsh, service, sign, standin, tv, view
 
 HERE = images.HERE
@@ -704,7 +706,8 @@ class Ports(unittest.TestCase):
         with mock.patch.multiple(tv, taken=lambda *_: False, free_display=display), self.assertRaisesRegex(images.Refused, "another program uses the display :77"), tv.free_slot():
             pass
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other:
-            other.bind(("127.0.0.1", 0))
+            with socket.create_server(("", 0)) as free:  # a number that no TCP connection of this computer has
+                other.bind(("127.0.0.1", free.getsockname()[1]))
             self.assertEqual([tv.taken(other.getsockname()[1], kind) for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM)], [False, True])
         other = socket.create_server(("127.0.0.3", 0))
         self.assertTrue(tv.taken(other.getsockname()[1]), "a listener on another address counts")
