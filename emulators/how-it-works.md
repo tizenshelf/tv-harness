@@ -58,6 +58,16 @@ busy; one that is damaged is made again. You can delete a `saved-*` folder at an
 The answer to "does the graphics card draw a correct picture?" is kept in `.card` until the computer or the driver
 changes. Delete the file to ask again.
 
+## The end of a start
+
+`tvs start` returns when the TV draws and answers commands. Some seconds later Samsung's programs open two more windows: Home,
+and the viewer of Live TV. An app that is open by then would be covered, so `tvs install`, `open`, `devmode` and `check`
+wait until the TV says that its start is over. You do not have to wait yourself.
+
+The TV says it with the file `/run/tvs.settled`. The program that makes it is [settle.sh](settle.sh). It runs in the TV after
+each start of its system, also after a restart from inside, and has a comment for each thing that it repairs. Its last step
+ends Live TV. To see what it did: `tvs shell <version> 'systemctl status tvs-settle'`.
+
 ## Memory
 
 A TV has 2 GB. Of your computer's memory, a TV that does nothing takes 0.8 to 1 GB up to Tizen 6.0 and about 1.5 GB on
@@ -79,6 +89,7 @@ no room is refused at once.
 | `windows.ps1`                                            | Sets up a Linux in Windows 11 and runs `tvs setup` in it       |
 | `images.py`                                              | Downloads from Samsung, and prepares the disk of a version     |
 | `patch-image.sh`, `disk.py`, `guest-agent.sh`            | The changes to the copy of the disk                            |
+| `settle.sh`                                              | What a TV needs after each start; it runs in the TV            |
 | `tv.py`, `rootsh.py`                                     | Start and stop a TV, run a command in it, install an app       |
 | `check.py`                                               | `tvs check`: starts an app many times and names what fails     |
 | `run.sh`, `display.sh`, `gpu-probe.py`                   | Run the emulator on a hidden display, and choose who draws     |

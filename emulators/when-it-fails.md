@@ -20,6 +20,8 @@ and the known differences between an emulator and a TV.
 | "The graphics card is not used"                        | Run the command that is below it, then stop and start the TV. An update can cause this         |
 | "an app with this id from another author is installed" | Add `--replace`. This also removes the data of that app                                        |
 | "Open it with: tvs view"                               | Run `tvs view`: it gives this browser the key of the view                                      |
+| "waiting for Tizen ..., which finishes its start"      | Nothing: an app that is opened now would be covered by Home. It goes on when Home is there     |
+| "the start of Tizen ... is not over"                   | Look at the TV with `tvs view`, then stop and start it                                         |
 | "waiting: the service runs the code of ..."            | Nothing: another folder of `tvs` is at work. Your command goes on when that is done            |
 | "/dev/kvm" or "virtualisation"                         | Run `tvs setup`: it says which of the possible causes it is, and repairs it where it can       |
 
@@ -35,17 +37,15 @@ slower: `tvs start`, `tvs list` and the view say so, with the reason and the com
 ## An emulator is not a TV
 
 - It shows about 30 pictures a second. A TV shows 60. Measure speed with the harness or on a TV.
-- Live TV goes off when the TV has started: here it only shows a test picture, and it disturbs apps that
-  play video ("Resource Allocation Failure"). If your app uses `tizen.tvwindow`, start the TV with `--live-tv`.
+- Live TV goes off when the TV has started: here it only shows a test picture, and it uses the processor and the video
+  scaler. If your app uses `tizen.tvwindow`, start the TV with `--live-tv`.
 - H.264, VP8 and VP9 play from a file, H.264 over HTTP with AVPlay, and H.264 and VP9 through Media Source
   Extensions. These did not work: on Tizen 3.0 VP9 through Media Source Extensions, on 7 each film with sound through them,
   on 8 and 9 VP8 files, on 10 VP8 and VP9 files.
-- On Tizen 3.0 and 4.0 the screen is black until you open an app, and the Home key does nothing. This is
-  normal here. With `--live-tv`, Tizen 4.0 shows its Home after about a minute.
+- On Tizen 3.0 the screen is black until you open an app, and the Home key does nothing. This is normal here.
+- On Tizen 4.0 "Not For Sale" is beside Home. It is a part of Samsung's Live TV, and apps cover it.
 - `tvs devmode` works on Tizen 3.0, 4.0, 5.0, 8, 9 and 10. On 5.5, 6.0, 6.5 and 7, 1 2 3 4 5 in Apps opens no
-  Developer Mode dialog here, and `tvs devmode` stops before it sends other keys. On 3.0, start the TV with `--live-tv`:
-  without it, Apps goes to the background at once.
+  Developer Mode dialog here, and `tvs devmode` stops before it sends other keys.
 - `tvs standin` does not serve port 8002: only Samsung has a certificate for it. An installer then uses port 8001, as with
   a TV from before 2018. The REST answer has the fields that the installer reads; other fields of a real TV are missing.
-- On Tizen 10, Home comes over an app that you open before Home is complete. The app still runs: open it again.
 - Samsung's Home can show white text on a white button. An arrow key repairs it.

@@ -25,7 +25,7 @@ def press(version, names):
 CALLS = {"install": (fleet.install, "an install"), "shell": (tv.shell, "a command of tvs"), "press": (press, "keys"), "open_app": (tv.open_app, "an app that opens"),
          "close": (tv.close, "an app that closes"), "open_with_devtools": (tv.open_with_devtools, "an app that opens"), "evaluate": (tv.evaluate, "an app"),
          "developer_mode": (tv.developer_mode, "Developer Mode"), "open_apps": (tv.open_apps, "Apps"), "apps_focused": (tv.apps_focused, "Apps"),
-         "wait_for_video": (tv.wait_for_video, "Live TV, which stops"), "forward": (tv.forward, "a port")}
+         "settled": (tv.settled, "the end of a start"), "forward": (tv.forward, "a port")}
 doing: list[str] = []  # the calls that run now
 
 

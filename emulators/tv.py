@@ -73,27 +73,15 @@ jobs=$(systemctl list-jobs --no-legend --no-pager | grep running | sort); a=$(he
 set -- $a; idle=$5; all=$(($2+$3+$4+$5+$6+$7+$8)); set -- $b; idle=$(($5-idle)); all=$(($2+$3+$4+$5+$6+$7+$8-all))
 if [ "$jobs" = "$last" ] && [ $((idle*100)) -ge $((all*88)) ]; then same=$((same+1)); else same=0; fi; last=$jobs
 [ $same -lt 4 ] || exit 0; done; exit 1"""
-# Samsung's Home reads the emulator's model from this file. In the images of Tizen 9 and 10 only system programs may read
-# it, and the side bar of Home ended at each of its starts. The image of Tizen 6.0 lets every program read it, as here.
-MODEL = "[ ! -e /etc/prd_info.ini ] || chsmack -a _ /etc/prd_info.ini"
 # Run in a TV that came back from disk: its clock, other random numbers than the last time, Samsung's devices, which it
 # now sees for the first time, and the window manager. Tizen 3.0 draws only on the card that the firmware switched on
 # (boot_vga), and no firmware has seen this one. The loaders, from which each app starts, and the media server looked for
-# the screen when there was none: when the window manager is up they are ended, and the TV starts new ones. What a TV
-# needs after each start (settle) runs beside the window manager, which takes a second.
-GO = """date -s @%d >/dev/null; echo %s > /dev/urandom; echo 1 > /sys/bus/pci/rescan
+# the screen when there was none: when the window manager is up they are ended, and the TV starts new ones. settle.sh, in
+# the TV, does the rest: it waits for /run/tvs.go too.
+GO = """date -s @%d >/dev/null; echo %s > /dev/urandom; %s; echo 1 > /sys/bus/pci/rescan
 echo 1 > /run/tvs.vga; mount --bind /run/tvs.vga /sys/bus/pci/devices/0000:00:06.0/boot_vga
-""" + MODEL + """
-(%s) & settled=$!
 touch /run/tvs.go; for n in $(seq 600); do [ ! -e /run/.wm_ready ] || break; sleep 0.05; done; [ -e /run/.wm_ready ] || exit 1
-kill -9 $(pidof wrt-loader launchpad-loader volt-loader dotnet-loader dotnet-launcher muse-server) 2>/dev/null; wait $settled; exit 0"""
-
-
-# The images list DRM systems (Widevine, PlayReady, on some versions ClearKey) whose library is missing or an empty one:
-# the TV's loader finds no EntryFn_getFactory in it. The browser then crashes when a page asks for such a system (Tizen
-# 4.0) or makes a session in it (5.0 to 10), which YouTube does in some of its starts. Without them in the list the TV
-# refuses the page, as a TV without that DRM system does.
-NO_DRM = "for f in /opt/usr/apps/ieme/plugin/*.so; do grep -q EntryFn_getFactory $f 2>/dev/null || rm -f $f; done"
+kill -9 $(pidof wrt-loader launchpad-loader volt-loader dotnet-loader dotnet-launcher muse-server) 2>/dev/null; exit 0"""
 
 
 def read(path):
@@ -439,7 +427,7 @@ def all_give_back(need: int) -> None:
         time.sleep(0.1)
 
 
-def launch(version, files, graphics, held=False, save=None):
+def launch(version, files, graphics, held=False, save=None, live_tv=False):
     """Runs the emulator, and returns when its ports are open or when it has ended."""
     disk, kernel, skin = files
     here = folder(version)
@@ -472,7 +460,7 @@ def launch(version, files, graphics, held=False, save=None):
                 with open(here + "/group", "w") as file:
                     file.write(group[-1])
             run = subprocess.Popen(group + [os.path.join(HERE, "run.sh"), here, str(slot)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
-                                   env=dict(os.environ, TVS_HOME=HOME, TVS_PROGRAM=images.PROGRAM, TVS_GRAPHICS=graphics, TVS_HOLD="tvs_hold" if held else "", TVS_SAVE=save or ""))
+                                   env=dict(os.environ, TVS_HOME=HOME, TVS_PROGRAM=images.PROGRAM, TVS_GRAPHICS=graphics, TVS_KERNEL="tvs_hold" if held else "tvs_live_tv" if live_tv else "", TVS_SAVE=save or ""))
             threading.Thread(target=run.wait, daemon=True).start()  # a program that ended stays in the list of processes until then
         late = time.monotonic() + 60
         while run.poll() is None and not (version in running() and taken(26101 + 10 * slot)):
@@ -519,13 +507,13 @@ def boot(version, files, say, graphics, live_tv, save=None):
     with boot_turn(say):
         going = functools.partial(say, "starting", step="save" if save else "boot")
         going()
-        run = launch(version, files, graphics, save=save)
+        run = launch(version, files, graphics, save=save, live_tv=live_tv)
         try:
             if save:
                 wake(root, run, live_tv)
             elif run.poll() is None:
                 wait_ready(root, run, 240)
-                rootsh.run(root, settle(live_tv), 60)
+                rootsh.run(root, "date -s @%d >/dev/null" % time.time(), 60)  # some images start in the past, and then no certificate is valid
         except BaseException:
             end(run)
             going()  # a TV that somebody stopped fails too, and its save is good
@@ -545,7 +533,7 @@ def wake(path, run, live_tv):
         try:
             # what is sent before the save is loaded is lost: QEMU says when the TV runs
             if "running" in monitor(os.path.dirname(path) + "/monitor.sock", "info status"):
-                if rootsh.run(path, GO % (time.time(), secrets.token_hex(64), settle(live_tv)), 40)[1]:
+                if rootsh.run(path, GO % (time.time(), secrets.token_hex(64), "touch /run/tvs.live-tv" if live_tv else ":"), 40)[1]:
                     raise TimeoutError("the window manager did not start")
                 return
         except OSError:
@@ -577,42 +565,6 @@ def wait_ready(path, run, seconds):
         time.sleep(0.3)
     if run.poll() is None:
         raise Problem("the TV did not finish its start in %d seconds" % seconds)
-
-
-# Until Live TV is stopped it holds the video scaler, and the first video of an app can wait for it longer than a test waits.
-LIVE_TV_GONE = "/run/tvs.live-tv-gone"
-
-
-def settle(live_tv):
-    """What a TV needs after each start, as one script."""
-    # The clock (some images start in the past, and then no certificate is valid), the log and the name server.
-    steps = ["date -s @%d >/dev/null; L=/opt/usr/home/owner/share/boot.log; nohup dlogutil -v time -f $L -r 16384 -n 2 >/dev/null 2>&1 & "
-             'grep -q "^nameserver [0-9]" /etc/resolv.conf || echo nameserver 10.0.2.3 > /etc/resolv.conf' % time.time()]
-    # The program that sets the picture and the sound (avocd) waits for sound card 0, and the emulator's is card 2. On Tizen
-    # 3.0 and 4.0 the video player waits for that program, and no video plays.
-    steps.append("[ -e /dev/snd/controlC0 ] || ln -s controlC2 /dev/snd/controlC0")
-    # The emulator gives these old kernels nothing to make random numbers from, and they let a reader of /dev/random wait
-    # for it: an app then hung in its start.
-    steps.append("ln -f /dev/urandom /dev/random")
-    steps.append(MODEL + "; " + NO_DRM)
-    # Samsung's own server for the REST port and the remote (3.0 to 5.0; later images have none) waits in a part of the
-    # start that a fast start leaves out.
-    steps.append("[ ! -x /usr/bin/msf-server ] || systemctl start --no-block remote-server msf-server")
-    # sdbd tells the emulator every second that it is there, and each of these packets leaves a thread in the emulator. After
-    # some hours with ten TVs this computer had no threads left, and TVs crashed.
-    rule = "OUTPUT -d 10.0.2.2 -p udp --dport 26100:26299 -j DROP"
-    # (Tizen 3.0 loads the rules of its own firewall later, and only these stay)
-    steps.append("iptables -C %s 2>/dev/null || iptables -I %s; F=/etc/nether/nether.rules; "
-                 "[ ! -e $F ] || grep -q 26100:26299 $F || sed -i '/^\\*filter/,/^COMMIT/s/^COMMIT/-I %s\\n&/' $F" % (rule, rule, rule))
-    if not live_tv:
-        # Live TV only shows a test picture here, uses the processor, and does not give up the video scaler in
-        # time when an app plays a video: the TV then shows "Resource Allocation Failure". Home needs it while the
-        # TV boots, so it goes when that is over.
-        steps.append("(while [ \"$(systemctl is-system-running)\" = starting ]; do sleep 1; done; sleep 10; "
-                     "systemctl stop tvs_deamon; systemctl stop aaa_tvs_deamon; touch %s) >/dev/null 2>&1 &" % LIVE_TV_GONE)
-    else:
-        steps.append("touch " + LIVE_TV_GONE)
-    return "\n".join(steps)
 
 
 def gone(pid: int, seconds: float) -> bool:
@@ -694,8 +646,8 @@ def developer_mode_steps(what, address):
 
 
 def open_apps(version):
-    """Opens Apps anew, without a dialog of an earlier run, and returns when it has had the focus for 3 seconds. A TV
-    that has just started takes the screen for Live TV after some seconds (Tizen 3.0): Apps is opened again then."""
+    """Opens Apps anew, without a dialog of an earlier run, and returns when it has had the focus for 3 seconds."""
+    settled(version)
     _, code = shell(version, FIND_APPS + """app_launcher -k $A >/dev/null 2>&1; for i in $(seq 150); do
   if %s; then n=$((n+1)); [ $n -lt 15 ] || exit 0; else n=0; [ $((i % 25)) -ne 1 ] || app_launcher -s $A >/dev/null 2>&1; fi; sleep 0.2
 done; exit 1""".replace("%s", APPS_FOCUSED), 40)
@@ -723,9 +675,17 @@ def forward(version: str, address: str, port: int, on: bool = True) -> str:
     return said if not on else monitor(link, "hostfwd_add tcp:%s:%d-10.0.2.15:%d" % (address, port, port))
 
 
-def wait_for_video(version):
-    """Returns when a video can have the scaler: a start returns before Live TV is stopped, so that it is fast."""
-    shell(version, "i=0; while [ ! -e %s ] && [ $i -lt 300 ]; do sleep 0.2; i=$((i+1)); done" % LIVE_TV_GONE, 90)
+SETTLE_S = 180
+
+
+def settled(version):
+    """Returns when the start of the TV is over (settle.sh). A start does not wait for that, and who does something in the TV does."""
+    late = time.monotonic() + SETTLE_S
+    while shell(version, "[ -e /run/tvs.settled ]")[1]:
+        if time.monotonic() > late:
+            raise Problem("the start of Tizen %s is not over after %d seconds\n       See it: tvs view. What it does: tvs shell %s systemctl list-jobs" % (version, SETTLE_S, version))
+        asked.get()[1]("Tizen %s, which finishes its start" % version)
+        time.sleep(0.2)
 
 
 class Line:
@@ -874,6 +834,7 @@ def install(app, names, replace=False, launch=True):
                 # some images come without this folder, and Samsung's own sdb writes into it as another user
                 put = "mkdir -p ${F%%/*}; chmod 777 ${F%%/*} ${F%%/*/*} ${F%%/*/*/*}; curl -sSfo $F %s 2>&1 && wascmd -i %s -p $F 2>&1; rm -f $F" % (url, package)
                 try:
+                    settled(version)
                     text, _ = shell(version, "F=%s; %s" % (file, put), 180)
                     if replace and re.search(r"author certificate not match|118\s*,\s*-11", text, re.I):
                         text, _ = shell(version, "F=%s; wascmd -u %s >/dev/null 2>&1; %s" % (file, package, put), 180)
@@ -898,6 +859,7 @@ def install(app, names, replace=False, launch=True):
 
 
 def open_app(version: str, app: str) -> bool:
+    settled(version)
     # "resumed": it ran already, and is in front again
     return re.search(r"\b(launched|resumed)\b", shell(version, "wascmd -r " + app)[0]) is not None
 
@@ -921,6 +883,7 @@ for i in $(seq 50); do P=$({1}) || exit 0; [ $i -lt 15 ] || for p in $P; do p=${
 
 def open_with_devtools(version, app):
     """Opens an app, new, with DevTools, and keeps for evaluate() where they are. Returns their port inside the TV."""
+    settled(version)
     close(version, app)
     inside = devtools.start(running()[version]["port"], version, app)
     with open(folder(version) + "/devtools", "w") as file:

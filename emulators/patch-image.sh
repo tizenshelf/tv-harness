@@ -5,6 +5,7 @@
 #  - /usr/lib/tizen-extensions-crosswalk{,-service} linked to /usr/lib64 (Tizen 10): the image names the
 #    first and has the second, and without it every web service gets empty tizen.* objects;
 #  - root commands over the second serial port (guest-agent.sh);
+#  - what a TV needs after each start of its system (settle.sh);
 #  - round corners on Tizen 8 to 10, as on a TV;
 #  - a window manager that waits for /run/tvs.go when the kernel was started with "tvs_hold" (tv.py, keep).
 #    Such a TV has no /dev/yagl yet: Tizen 3.0 to 5.5 would choose an OpenGL library that draws nothing;
@@ -37,6 +38,16 @@ if a not in x:
         x=x.replace(k,k+"\n\t\t<FingerprintSHA1>%s</FingerprintSHA1><!-- tv-harness test root -->"%v,1)
 open(f,"w").write(x)
 PY
+cp "$E/settle.sh" "$W/settle.sh"
+cat > "$W/settle.service" <<'EOF'
+[Unit]
+Description=What this TV needs after a start (tv-harness)
+[Service]
+SmackProcessLabel=System
+ExecStart=/bin/bash /usr/lib/tvs-settle.sh
+[Install]
+WantedBy=basic.target
+EOF
 cp "$E/guest-agent.sh" "$W/tsroot-agent.sh"
 cat > "$W/tsroot.service" <<'EOF'
 [Unit]
@@ -64,6 +75,10 @@ EOF
   done
   echo "write $W/tsroot-agent.sh /usr/lib/tsroot-agent.sh"; echo "sif /usr/lib/tsroot-agent.sh uid 0"; echo "sif /usr/lib/tsroot-agent.sh gid 0"
   echo "write $W/tsroot.service /usr/lib/systemd/system/tsroot.service"; echo "sif /usr/lib/systemd/system/tsroot.service uid 0"; echo "sif /usr/lib/systemd/system/tsroot.service gid 0"
+  put() { echo "write $W/$1 $2"; echo "sif $2 uid 0"; echo "sif $2 gid 0"; echo "ea_set $2 security.SMACK64 _"; }
+  put settle.sh /usr/lib/tvs-settle.sh
+  put settle.service /usr/lib/systemd/system/tvs-settle.service
+  echo "symlink /usr/lib/systemd/system/basic.target.wants/tvs-settle.service /usr/lib/systemd/system/tvs-settle.service"
   for d in tizen-extensions-crosswalk tizen-extensions-crosswalk-service; do
     debugfs -R "stat /usr/lib/$d" "$R" 2>&1 | grep -q "not found" && debugfs -R "stat /usr/lib64/$d" "$R" 2>&1 | grep -q Inode && echo "symlink /usr/lib/$d /usr/lib64/$d"
   done
@@ -146,4 +161,5 @@ for p in "$R" "$P"; do e2fsck -fn "$p" >/dev/null 2>&1 || { echo "fsck failed on
 debugfs -R "cat $FP" "$R" 2>/dev/null | grep -q "tv-harness test root" || { echo "the certificates are not in the image"; exit 1; }
 debugfs -R "cat /usr/bin/run_enlightenment.sh" "$R" 2>/dev/null | grep -q enlightenment || { echo "the window manager is not in the image"; exit 1; }
 debugfs -R "stat /usr/lib/systemd/system/basic.target.wants/tsroot.service" "$R" 2>&1 | grep -q Inode || { echo "the root shell is not in the image"; exit 1; }
+debugfs -R "stat /usr/lib/systemd/system/basic.target.wants/tvs-settle.service" "$R" 2>&1 | grep -q Inode || { echo "settle.sh is not in the image"; exit 1; }
 python3 -I "$E/disk.py" join "$W" "$OUT/disk.raw"

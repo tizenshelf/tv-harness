@@ -61,8 +61,7 @@ Tizen 5.5 is different: there `tvs` makes the page answer "no" to AV1, as a TV w
 sends a kind of film that the emulator can play. The answer is changed only in this command: every other command,
 and `tvs check` without `--video`, leaves the page as the TV made it.
 
-The first video after a start waits until `tvs` has stopped Live TV, which holds the TV's video scaler for some
-seconds after the start.
+The first video after a start waits until the start of the TV is over: until then Live TV can hold the TV's video scaler.
 
 While `tvs check --video` waits, do not use `tvs eval` or `tvs devtools` on that TV: its developer port has room for one
 program.

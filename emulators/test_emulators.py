@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests that need no TV: python3 emulators/test_emulators.py"""
-import atexit, base64, concurrent.futures, contextlib, ctypes, glob, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, json, os, re, shutil, signal, socket, socketserver, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
+import atexit, base64, concurrent.futures, contextlib, contextvars, ctypes, glob, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, itertools, json, os, re, shutil, signal, socket, socketserver, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -432,6 +432,71 @@ class Opened(unittest.TestCase):
                 self.assertEqual(tv.open_app("9", "Abcdefghij.App"), there)
 
 
+class Settled(unittest.TestCase):
+    """An app waits for the end of a TV's start: windows of the start would come over it."""
+
+    def opened(self, states):
+        ran, told = [], []
+
+        def run(path, command, seconds):
+            ran.append(command)
+            return ("", next(states)) if "tvs.settled" in command else ("launched", 0)
+
+        def opens():
+            tv.asked.set(("an app that opens", told.append))
+            return tv.open_app("9", "Abcdefghij.App")
+        with mock.patch.object(tv.rootsh, "run", run), mock.patch.object(tv.time, "sleep"):
+            return contextvars.copy_context().run(opens), ran, told
+
+    def test_an_app_opens_when_the_start_is_over_and_the_person_hears_of_the_wait(self):
+        opens, ran, told = self.opened(iter([1, 1, 0]))
+        self.assertTrue(opens)
+        self.assertEqual([command.split()[0] for command in ran], ["[", "[", "[", "wascmd"])
+        self.assertEqual(told, ["Tizen 9, which finishes its start"] * 2)
+
+    def settle(self, kept):
+        """settle.sh itself, with stand-ins for the programs of a TV that it calls. Returns its folder, itself and the viewer."""
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        for folder in ("bin", "run", "etc", "dev/snd", "proc"):
+            os.makedirs(root + "/" + folder)
+        for name in ("proc/cmdline", "dev/urandom", "etc/resolv.conf", "run/was_ready", "windows", "done") + ("run/tvs.live-tv",) * kept:
+            open(root + "/" + name, "w").close()
+        home, live = [subprocess.Popen(["bash", "-c", "exec -a %s sleep 60" % name]) for name in ("csfs.dll", "tv-viewer")]
+        for name, does in {"enlightenment_info": "cat %s/windows" % root, "systemctl": 'echo "$*" >> %s/done' % root, "pidof": "echo 7"}.items():
+            with open(root + "/bin/" + name, "w") as file:
+                file.write("#!/bin/bash\n" + does + "\n")
+            os.chmod(root + "/bin/" + name, 0o755)
+        for name in ("vconftool", "dlogutil", "iptables", "chsmack"):
+            os.symlink("/bin/true", root + "/bin/" + name)
+        script = re.sub(r"/(run|etc|opt|dev/u?random|dev/snd|proc/cmdline)\b", lambda found: root + found.group(), tv.read(HERE + "/settle.sh")).replace("sleep 2", "sleep 0.1")
+        settle = subprocess.Popen(["bash", "-c", script], env=dict(os.environ, PATH=root + "/bin:" + os.environ["PATH"]))
+        for one in (settle, home, live):
+            self.addCleanup(one.wait)
+            self.addCleanup(one.kill)
+        self.shows(root, home)
+        return root, settle, live
+
+    def shows(self, root, program):
+        with open(root + "/windows", "a") as file:
+            file.write("1 0x01 5 %d 1920 1080 0 0 0 R 32 -1 0 0 1 V 0 NO x\n" % program.pid)
+
+    def test_live_tv_goes_when_its_viewer_has_come_and_then_the_start_is_over(self):
+        for kept in (False, True):
+            with self.subTest(live_tv=kept):
+                root, settle, live = self.settle(kept)
+                time.sleep(0.8)
+                self.assertEqual((tv.read(root + "/done"), os.path.exists(root + "/run/tvs.settled")), ("", False), "the viewer has not come")
+                self.shows(root, live)
+                self.assertEqual(settle.wait(10), 0)
+                self.assertTrue(os.path.exists(root + "/run/tvs.settled"))
+                self.assertEqual(tv.read(root + "/done"), "" if kept else "stop tvs_deamon\nstop aaa_tvs_deamon\n")
+
+    def test_a_start_that_never_ends_is_said(self):
+        with mock.patch.object(tv, "SETTLE_S", -1), self.assertRaisesRegex(images.Problem, "the start of Tizen 9 is not over"):
+            self.opened(itertools.repeat(1))
+
+
 class Starts(unittest.TestCase):
     """The quick start from a save, with the emulator replaced."""
 
@@ -560,7 +625,8 @@ class Starts(unittest.TestCase):
                 mock.patch.object(tv.rootsh, "run", lambda path, command, seconds: asked.append(command) or ("", 0)):
             tv.wake("root.sock", mock.Mock(poll=lambda: None), False)
         self.assertEqual(len(asked), 1)
-        for part in ("touch /run/tvs.go", "26100:26299", "wait $settled"):
+        self.assertNotIn("tvs.live-tv", asked[0])
+        for part in ("date -s @", "touch /run/tvs.go"):
             self.assertIn(part, asked[0])
 
     def test_a_home_that_was_moved_keeps_its_saves(self):
@@ -1209,9 +1275,6 @@ class Standin(unittest.TestCase):
         with urllib.request.urlopen("http://127.0.0.1:%d/api/v2/" % self.port) as answer:
             device = json.load(answer)["device"]
         self.assertEqual((device["developerMode"], device["developerIP"], device["ip"]), ("1", "192.0.2.18", "127.0.0.1"))
-
-    def test_a_start_runs_samsungs_own_server_where_the_image_has_it(self):
-        self.assertIn("[ ! -x /usr/bin/msf-server ] || systemctl start --no-block remote-server msf-server", tv.settle(False))
 
     def test_the_rest_port_gives_developer_mode_as_the_tv_started(self):
         boots = iter(["a", "a", "b"])
@@ -2073,7 +2136,7 @@ class Commands(unittest.TestCase):
             self.assertIn("the disk is nearly full: 200 MB are free", images.in_words(failed))
 
     def test_the_scripts_have_no_syntax_error(self):
-        for name in ("run.sh", "display.sh", "patch-image.sh", "guest-agent.sh"):
+        for name in ("run.sh", "display.sh", "patch-image.sh", "guest-agent.sh", "settle.sh"):
             self.assertEqual(subprocess.run(["bash", "-n", os.path.join(HERE, name)]).returncode, 0, name)
 
 

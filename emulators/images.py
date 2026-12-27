@@ -380,7 +380,7 @@ def one(pattern: str, folder: str) -> Optional[str]:
 def patched(version: str) -> str:
     """Where the prepared disk of a version is. The name changes when the preparation does."""
     mark = hashlib.sha1()
-    for name in ("patch-image.sh", "guest-agent.sh", "disk.py"):
+    for name in ("patch-image.sh", "guest-agent.sh", "settle.sh", "disk.py"):
         with open(os.path.join(HERE, name), "rb") as file:
             mark.update(file.read())
     import sign
