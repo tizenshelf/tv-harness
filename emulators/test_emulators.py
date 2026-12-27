@@ -458,9 +458,9 @@ class Settled(unittest.TestCase):
         """settle.sh itself, with stand-ins for the programs of a TV that it calls. Returns its folder, itself and the viewer."""
         root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, root)
-        for folder in ("bin", "run", "etc", "dev/snd", "proc"):
+        for folder in ("bin", "run", "etc", "dev/snd", "proc/net"):
             os.makedirs(root + "/" + folder)
-        for name in ("proc/cmdline", "dev/urandom", "etc/resolv.conf", "run/was_ready", "windows", "done") + ("run/tvs.live-tv",) * kept:
+        for name in ("proc/cmdline", "proc/net/route", "dev/urandom", "etc/resolv.conf", "run/was_ready", "windows", "done") + ("run/tvs.live-tv",) * kept:
             open(root + "/" + name, "w").close()
         with open(root + "/etc/os-release", "w") as file:
             file.write("NAME=Tizen\nVERSION_ID=%s.0\n" % version)
@@ -472,7 +472,7 @@ class Settled(unittest.TestCase):
             os.chmod(root + "/bin/" + name, 0o755)
         for name in ("vconftool", "dlogutil", "iptables", "chsmack"):
             os.symlink("/bin/true", root + "/bin/" + name)
-        script = re.sub(r"/(run|etc|opt|dev/u?random|dev/snd|proc/cmdline)\b", lambda found: root + found.group(), tv.read(HERE + "/settle.sh")).replace("sleep 2", "sleep 0.1")
+        script = re.sub(r"/(run|etc|opt|dev/u?random|dev/snd|proc/cmdline|proc/net/route)\b", lambda found: root + found.group(), tv.read(HERE + "/settle.sh")).replace("sleep 2", "sleep 0.1")
         settle = subprocess.Popen(["bash", "-c", script], env=dict(os.environ, PATH=root + "/bin:" + os.environ["PATH"]))
         for one in (settle, home, live):
             self.addCleanup(one.wait)
@@ -484,7 +484,7 @@ class Settled(unittest.TestCase):
         with open(root + "/windows", "a") as file:
             file.write("1 0x01 5 %d 1920 1080 0 0 0 R 32 -1 0 0 1 V 0 NO x\n" % program.pid)
 
-    def test_live_tv_goes_when_its_viewer_has_come_and_then_the_start_is_over(self):
+    def test_live_tv_goes_when_its_viewer_has_come_and_with_a_network_the_start_is_over(self):
         """The viewer goes too where Home fills the screen: there Home opens it over an app."""
         stops, sleeps = "stop tvs_deamon\nstop aaa_tvs_deamon\n", "mount --bind %s/run/tvs.viewer /usr/apps/org.tizen.tv-viewer/bin/tv-viewer\n"
         for version, kept, done, ends in (("9.0", False, sleeps + stops, True), ("6.0", False, stops, False), ("9.0", True, "", False)):
@@ -493,6 +493,10 @@ class Settled(unittest.TestCase):
                 time.sleep(0.8)
                 self.assertEqual((tv.read(root + "/done"), os.path.exists(root + "/run/tvs.settled")), ("", False), "the viewer has not come")
                 self.shows(root, live)
+                with self.assertRaises(subprocess.TimeoutExpired, msg="the TV has no network"):
+                    settle.wait(1.5)
+                with open(root + "/proc/net/route", "w") as file:
+                    file.write("Iface Destination Gateway\neth0 00000000 0202000A 0003\n")
                 self.assertEqual(settle.wait(10), 0)
                 self.assertTrue(os.path.exists(root + "/run/tvs.settled"))
                 self.assertEqual(tv.read(root + "/done"), done.replace("%s", root))
