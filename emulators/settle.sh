@@ -1,0 +1,71 @@
+#!/bin/bash
+# What a TV needs after each start of its system, also after a restart from inside. It runs in the TV, as the service
+# tvs-settle (patch-image.sh). When it has made /run/tvs.settled, no window of the start comes any more, and an app can be
+# installed, opened and play a film. tv.py waits for that file before it does something in the TV for a person.
+#   /run/tvs.live-tv, or tvs_live_tv for the kernel: Live TV stays on (tvs start --live-tv)
+
+# The program that sets the picture and the sound (avocd) waits for sound card 0, and the emulator's is card 2. Without this
+# name each film kept the video scaler for 25 seconds, and the next app that wanted it got the window "Resource Allocation
+# Failure". On Tizen 3.0 and 4.0 no film played.
+[ -e /dev/snd/controlC0 ] || ln -s controlC2 /dev/snd/controlC0
+
+# A TV that waits to be saved has no screen yet (tv.py, keep).
+if grep -q tvs_hold /proc/cmdline; then while [ ! -e /run/tvs.go ]; do sleep 0.1; done; fi
+
+# The TV's log in a file, for "tvs log".
+dlogutil -v time -f /opt/usr/home/owner/share/boot.log -r 16384 -n 2 >/dev/null 2>&1 &
+
+# A name server that answers, when the image names none.
+grep -q "^nameserver [0-9]" /etc/resolv.conf || echo nameserver 10.0.2.3 > /etc/resolv.conf
+
+# The emulator gives these old kernels nothing to make random numbers from, and they let a reader of /dev/random wait for
+# it: an app then hung in its start.
+ln -f /dev/urandom /dev/random
+
+# Samsung's Home reads the emulator's model from this file. In the images of Tizen 9 and 10 only system programs may read
+# it, and the side bar of Home ended at each of its starts. The image of Tizen 6.0 lets every program read it, as here.
+[ ! -e /etc/prd_info.ini ] || chsmack -a _ /etc/prd_info.ini
+
+# The images list DRM systems (Widevine, PlayReady, on some versions ClearKey) whose library is missing or an empty one:
+# the TV's loader finds no EntryFn_getFactory in it. The browser then crashes when a page asks for such a system (Tizen
+# 4.0) or makes a session in it (5.0 to 10), which YouTube does in some of its starts. Without them in the list the TV
+# refuses the page, as a TV without that DRM system does.
+for f in /opt/usr/apps/ieme/plugin/*.so; do grep -q EntryFn_getFactory "$f" 2>/dev/null || rm -f "$f"; done
+
+# Samsung's own server for the REST port and the remote (3.0 to 5.0; later images have none) waits in a part of the start
+# that a fast start leaves out.
+[ ! -x /usr/bin/msf-server ] || systemctl start --no-block remote-server msf-server
+
+# sdbd tells the emulator every second that it is there, and each of these packets leaves a thread in the emulator. After
+# some hours with ten TVs this computer had no threads left, and TVs crashed. (Tizen 3.0 loads the rules of its own
+# firewall later, and only these stay.)
+rule="OUTPUT -d 10.0.2.2 -p udp --dport 26100:26299 -j DROP" rules=/etc/nether/nether.rules
+iptables -C $rule 2>/dev/null || iptables -I $rule
+[ ! -e $rules ] || grep -q 26100:26299 $rules || sed -i "/^\*filter/,/^COMMIT/s/^COMMIT/-I $rule\n&/" $rules
+
+# The TV starts its installer up to a minute after Home, and sometimes starts it again.
+installer() { [ -e /run/was_ready ] && pidof webappservice; }
+until first=$(installer) && sleep 2 && [ "$(installer)" = "$first" ]; do
+  systemctl start --no-block org.tizen.webappservice
+  sleep 0.5
+done
+
+# The start of a TV ends with two windows: Home (csfs, on Tizen 3.0 firstscreen) and the viewer of Live TV, behind it or over it.
+# An app that was opened before them was covered.
+shown() { # the command lines of all programs with a window on the screen
+  cat /dev/null $(enlightenment_info -topvwins 2>/dev/null | awk '/EC list/ { exit } { for (i = 9; i <= NF; i++) if ($i == "V") print "/proc/" $4 "/cmdline" }') 2>/dev/null | tr '\0' ' '
+}
+for _ in $(seq 600); do
+  windows=$(shown)
+  [[ $windows == *tv-viewer* && $windows =~ csfs|firstscreen ]] && break
+  sleep 0.2
+done
+
+# Live TV only shows a test picture here, and uses the processor and the video scaler. It goes only now: without it Tizen 3.0 and
+# 4.0 have no Home and no Apps.
+if [ ! -e /run/tvs.live-tv ] && ! grep -q tvs_live_tv /proc/cmdline; then
+  systemctl stop tvs_deamon; systemctl stop aaa_tvs_deamon
+fi 2>/dev/null
+
+touch /run/tvs.settled
+wait # the log is a part of this service

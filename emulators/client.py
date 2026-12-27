@@ -122,6 +122,6 @@ def call(name: str, *arguments: Any) -> Any:
 
 
 # tv.py says what each does
-install, shell, press, open_app, close, open_with_devtools, evaluate, developer_mode, open_apps, apps_focused, wait_for_video, forward = (
+install, shell, press, open_app, close, open_with_devtools, evaluate, developer_mode, open_apps, apps_focused, settled, forward = (
     functools.partial(call, name) for name in ("install", "shell", "press", "open_app", "close", "open_with_devtools", "evaluate", "developer_mode",
-                                               "open_apps", "apps_focused", "wait_for_video", "forward"))
+                                               "open_apps", "apps_focused", "settled", "forward"))

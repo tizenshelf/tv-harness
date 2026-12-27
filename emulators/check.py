@@ -247,6 +247,7 @@ def check(version, app, count, watch, folder):
             break
         for n in range(count):
             try:
+                client.settled(version)
                 client.shell(version, WATCH)
                 if back and not (result[name] or result["starts"])[-1].get("alive"):
                     client.shell(version, "su owner -c 'app_launcher -s %s' >/dev/null 2>&1; sleep 5" % app)  # a return needs an app that runs
@@ -321,7 +322,7 @@ def video_app(path):
 def video(version):
     """What the video app says on a TV where it is installed: per film, what the TV says it plays and what played."""
     try:
-        client.wait_for_video(version)
+        client.settled(version)
         client.open_with_devtools(version, VIDEO_APP)
         end = time.monotonic() + 90
         while time.monotonic() < end:
@@ -358,7 +359,7 @@ said='a video element with '+(v.error?'error '+v.error.code:v.currentSrc?'a sour
 def video_site(version, app, seconds):
     """Opens a website's app and waits until one of its videos plays: a person, or tvs key, chooses it."""
     try:
-        client.wait_for_video(version)
+        client.settled(version)
         client.open_with_devtools(version, app)
         begun, said = time.monotonic(), {}
         while time.monotonic() - begun < seconds:
