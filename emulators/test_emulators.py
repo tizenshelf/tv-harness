@@ -1258,6 +1258,17 @@ class Remote(unittest.TestCase):
         for bad in ("1.2.3", "256.0.0.1", "a.b.c.d"):
             self.assertRaises(images.Problem, tv.developer_mode_steps, "on", bad)
 
+    def test_keys_wait_until_apps_has_drawn_its_page(self):
+        command = importlib.machinery.SourceFileLoader("tvs", HERE + "/tvs").load_module()
+        empty = b"".join(bytes([40 - row // 2]) * 96 for row in range(54))
+        half, page = bytes([20, 20, 20, 90]) * 1296, bytes([20, 200]) * 2592
+        with mock.patch.object(time, "sleep"):
+            screens = iter([empty, empty, empty, half, page, page, page])
+            command.wait_for_page("9", lambda: next(screens))
+            self.assertEqual(len(list(screens)), 1)
+        with mock.patch.object(time, "sleep"), mock.patch.object(time, "monotonic", itertools.count(step=10).__next__):
+            self.assertRaisesRegex(images.Problem, "Apps is still empty", command.wait_for_page, "9", lambda: empty)
+
 
 class Standin(unittest.TestCase):
     """The REST port and the remote socket of a TV, answered from the emulator."""

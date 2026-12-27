@@ -350,6 +350,18 @@ def same(screen, other):
     return sum(abs(a - b) for a, b in zip(screen, other)) < len(screen) * 2  # under 1 % of the light changed
 
 
+def wait_for_page(v, look):
+    """Returns when Apps has drawn itself and stands still. It takes the focus with an empty page, dark and smooth, which loses
+    the keys. Edges in the small screen: 0 to 16 in an empty Apps, 89 or more later."""
+    screen, late = look(), time.monotonic() + 40
+    while time.monotonic() < late:
+        time.sleep(0.5)
+        before, screen = screen, look()
+        if same(screen, before) and sum(abs(a - b) > 10 for a, b in zip(screen, screen[1:])) > 50:
+            return
+    raise Problem("Apps is still empty on Tizen %s after 40 seconds: no keys sent" % v)
+
+
 def devmode(args):
     """Sets Developer Mode with the remote's keys, as a person does, with a picture after each group of keys.
 
@@ -361,6 +373,7 @@ def devmode(args):
     for step, keys in tv.developer_mode_steps(args.what, args.address):
         if step == "apps":
             client.open_apps(v)
+            wait_for_page(v, lambda: screen_now(t))
         elif not client.apps_focused(v):
             raise Problem("Apps lost the focus before the step %s: no more keys sent" % step)
         else:
