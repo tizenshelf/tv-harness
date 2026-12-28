@@ -6,7 +6,7 @@ description: Use when an app must be tried on a real Tizen system (Tizen 3.0 to 
 # Test an app on real Tizen systems
 
 `emulators/tvs` runs Samsung's own TV systems. [The guide](../../../emulators/README.md) has every command.
-With the MCP server, `start_app` with `tizen` does steps 3 and 4 and `stop_app` step 10, for one version at a
+With the MCP server, `start_app` with `tizen` does steps 3 and 4 and `stop_app` step 11, for one version at a
 time; the other tools stay the same.
 
 1. `emulators/tvs list` shows what is downloaded and what runs. Someone may use a TV that runs: do not stop
@@ -30,7 +30,9 @@ time; the other tools stay the same.
 9. A video that stays black: `emulators/tvs check --video <versions>` says for each TV which kinds of film play. A film
    that the TV "says yes, does not play" (AV1 from Tizen 5.5, adaptive sound on 7) is a fault of Samsung's emulator, not of the app. For a website's
    own video: `emulators/tvs check --video <app id> <version>` answers "no" to AV1 in the page, then choose a video.
-10. Stop the TVs that you started: `emulators/tvs stop <versions>`.
+10. What does a power cut do to the app's data? `emulators/tvs restart <version>`, then `emulators/tvs open <app id> <version>`
+    and a picture.
+11. Stop the TVs that you started: `emulators/tvs stop <versions>`.
 
 An emulator shows about 30 pictures a second, so it says nothing about smoothness. Use the skill
 find-a-slow-screen for that.

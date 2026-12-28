@@ -1,5 +1,6 @@
 """Runs one command as root inside a TV (guest-agent.sh is the other end and explains the lines)."""
 import base64, re, socket, time, uuid
+from typing import Callable
 
 
 TABLE = []
@@ -21,8 +22,10 @@ def cksum(data):
     return crc ^ 0xFFFFFFFF
 
 
-def run(path: str, command: str, seconds: float = 60) -> tuple[str, int]:
-    """Returns what the command printed and its exit code. TimeoutError: the TV ends the command by itself."""
+def run(path: str, command: str, seconds: float = 60, same: Callable[[], bool] = lambda: True) -> tuple[str, int]:
+    """Returns what the command printed and its exit code. TimeoutError: the TV ends the command by itself.
+
+    same: is it still the start of the TV that the command was for? A line that is sent again would run in the next one too."""
     end, ident = time.monotonic() + seconds, uuid.uuid4().hex[:8]
     limit, code = max(1, int(seconds)), base64.b64encode(command.encode()).decode()
     line = "\nQ %s %d %d %s\n" % (ident, limit, cksum(("%s %d %s" % (ident, limit, code)).encode()), code)
@@ -32,10 +35,12 @@ def run(path: str, command: str, seconds: float = 60) -> tuple[str, int]:
         link.settimeout(seconds)  # nobody listens in a TV that hangs, and then even this waits
         link.connect(path)
         while time.monotonic() < end:
+            if not same():
+                raise ConnectionResetError("the TV was started again")
             if time.monotonic() >= again:  # nobody listened yet, or the line or the answer was lost
                 link.sendall(line.encode())
                 again, pause = time.monotonic() + pause, pause * 2
-            link.settimeout(max(0.05, min(again, end) - time.monotonic()))
+            link.settimeout(max(0.05, min(again, end, time.monotonic() + 1) - time.monotonic()))
             try:
                 part = link.recv(65536)
             except socket.timeout:

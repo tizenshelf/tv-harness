@@ -93,6 +93,7 @@ To use `tvs` from every folder: `ln -s "$PWD/tvs" ~/.local/bin/tvs`.
 | `tvs setup`                                                                      | Looks at this computer, and installs what is missing        |
 | `tvs start [version ...]`                                                        | Starts TVs, and downloads them if necessary                 |
 | `tvs stop [version ...]`                                                         | Stops TVs. A stopped TV forgets everything                  |
+| `tvs restart [version ...]`                                                      | Cuts the power and starts again. Apps and data stay         |
 | `tvs list`                                                                       | Shows each version and its state. `--json` is for programs  |
 | `tvs view`                                                                       | Opens the live view                                         |
 | `tvs share [on\|off]`                                                            | Opens the view to your phone or another computer            |
@@ -105,7 +106,7 @@ To use `tvs` from every folder: `ln -s "$PWD/tvs" ~/.local/bin/tvs`.
 | `tvs devmode <version> on <address>`, `tvs devmode <version> address 127.0.0.1`  | Sets Developer Mode in Apps with the keys, as a person does |
 | `tvs standin <version>`                                                          | Answers on port 8001 as a real TV: REST and remote control  |
 | `tvs shot [version ...]`                                                         | Saves a picture of the screen, 1920x1080                    |
-| `tvs shell <version> '<command>'`                                                | Runs a command as root in the TV                            |
+| `tvs shell <version> '<command>'`                                                | A root command in the TV: `date -s 23:29` sets its clock    |
 | `tvs log [version] --only <text>`                                                | Shows the system log of the TV                              |
 | `tvs check <app.wgt or app id> [version ...]`                                    | Starts an app again and again, and names what fails         |
 | `tvs get [version ...]`                                                          | Downloads versions now, so that a later start does not wait |
