@@ -991,6 +991,12 @@ class States(unittest.TestCase):
         self.enterContext(mock.patch.object(fleet, "times", {}))
         self.enterContext(mock.patch.object(fleet, "tvs", {"9": fleet.Tv("9")}))
         os.mkdir(folder.name + "/9")
+        self.addCleanup(self.wait_for_jobs, threading.enumerate())
+
+    def wait_for_jobs(self, before):
+        """A job writes the state of its TV after a test has seen it, into the folder that goes now."""
+        for one in set(threading.enumerate()) - set(before):
+            one.join(5)
 
     def on(self, **more):
         self.up["9"] = dict(pid=1 << 22, display=77, port=26101, graphics="gpu: a card", ready=True, **more)
