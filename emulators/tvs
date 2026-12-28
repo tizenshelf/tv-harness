@@ -117,7 +117,7 @@ def setup(args):
     if not up:
         computer.end_service()
         print("\nStarting a TV. The first time it downloads Tizen 9 from Samsung (about 1 GB).")
-        start(argparse.Namespace(version=["9"], accept_licence=args.accept_licence, live_tv=False))
+        start(argparse.Namespace(version=["9"], accept_licence=args.accept_licence, live_tv=False, source=""))
     # under 1 % of Home is not dark while it loads, and 93 % when it is there
     v, least = (up[0], 1) if up else ("9", 50)
     t, late = client.running()[v], time.monotonic() + 90
@@ -159,6 +159,12 @@ def say_lost_cards(up):
 def start(args):
     wanted = versions(args.version or ["9"])
     known = {t["version"]: t for t in client.get("list")["tvs"]}
+    for v in wanted if args.source else ():
+        if args.source not in known[v]["kept"]:
+            raise Problem("Tizen %s has no kept TV %s\n       %s" % (v, args.source, "Kept: " + ", ".join(known[v]["kept"]) if known[v]["kept"] else
+                          "Keep one that runs: tvs keep %s %s" % (v, args.source)))
+        if known[v]["state"] in (*client.UNDER_WAY, "on", "halted") and known[v]["source"] != args.source:
+            raise Problem("Tizen %s runs already, and not from %s\n       Stop it first: tvs stop %s" % (v, args.source, v))
     for v in [v for v in wanted if known[v]["state"] in ("on", "halted")]:
         print("Tizen %s runs already" % v)
         wanted.remove(v)
@@ -166,7 +172,7 @@ def start(args):
         return
     if not all(known[v]["downloaded"] for v in wanted):
         images.accept_licence(args.accept_licence)
-    how = "%s/%s" % (os.environ.get("TVS_GRAPHICS") or "auto", "live-tv" if args.live_tv else "")
+    how = "%s/%s/%s" % (os.environ.get("TVS_GRAPHICS") or "auto", "live-tv" if args.live_tv else "", args.source)
     ours = []
     try:
         for v in wanted:
@@ -218,6 +224,14 @@ def restart(args):
         sys.exit(1)
 
 
+def keep(args):
+    version = next(iter(targets([args.version])))
+    if not re.fullmatch("[a-z0-9][a-z0-9-]{0,30}", args.name):
+        raise Problem("%s is no name for a TV\n       Use small letters, digits and -" % args.name)
+    client.keep_disk(version, args.name, args.replace)
+    print("Kept as %s. Start it: tvs start %s --from %s" % (args.name, version, args.name))
+
+
 def status(args=None):
     told = client.get("list")
     if args is not None and args.json:
@@ -229,8 +243,10 @@ def status(args=None):
         if t["reason"] and not state:
             state = paint("33", images.words(t["reason"]).splitlines()[0])
         # who draws: the card, or why it does not, is said once below
-        print("  Tizen %-4s %s  %s%s" % (t["version"], paint("2", str(t["year"])), state or paint("33", doing(t["state"], **t["step"] or {}) + ", " + age),
-                                         paint("2", "  " + t["graphics"].partition(":")[0]) if t["graphics"] else ""))
+        print("  Tizen %-4s %s  %s%s%s%s" % (t["version"], paint("2", str(t["year"])), state or paint("33", doing(t["state"], **t["step"] or {}) + ", " + age),
+                                         paint("2", "  " + t["graphics"].partition(":")[0]) if t["graphics"] else "",
+                                         paint("2", "  from " + t["source"]) if t["graphics"] and t["source"] else "",
+                                         paint("2", "  kept: " + ", ".join(t["kept"])) if t["kept"] else ""))
     up = {t["version"]: t for t in told["tvs"] if t["graphics"]}
     cards = sorted({t["graphics"][5:] for t in up.values() if t["graphics"].startswith("gpu: ")})
     if cards:
@@ -521,9 +537,12 @@ def main():
     command("setup", setup, "look at this computer, install what is missing after one yes, and start a TV", licence,
             (("--yes",), dict(action="store_true", help="install without asking (sudo still asks for your password)")))
     command("start", start, "boot TVs and leave them running (default: Tizen 9)", some, licence,
-            (("--live-tv",), dict(action="store_true", help="keep the TV's own live TV on, for an app that uses tizen.tvwindow")))
+            (("--live-tv",), dict(action="store_true", help="keep the TV's own live TV on, for an app that uses tizen.tvwindow")),
+            (("--from",), dict(dest="source", metavar="NAME", default="", help="start from a TV that you kept with tvs keep")))
     command("stop", stop, "stop TVs: a version, or all", some)
     command("restart", restart, "cut the power of TVs and start them again: apps and their data stay", some)
+    command("keep", keep, "keep a TV as it is now, to start from it later: tvs keep 9 signed-in, then tvs start 9 --from signed-in",
+            (("version",), {}), (("name",), dict(help="small letters, digits and -")), (("--replace",), dict(action="store_true", help="in place of the one with this name")))
     command("list", status, "every version and its state", (("--json",), dict(action="store_true", help="for a program")))
     command("view", view, "see and control the running TVs in the browser, or close the view: tvs view off", (("what",), dict(nargs="?", choices=("off",))), (("--port",), dict(type=int, default=8790)), (("--no-browser",), dict(action="store_true", help="only print the address")))
     command("share", share, "open the view to a phone or another computer in the same network, or close it: tvs share off",

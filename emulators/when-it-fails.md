@@ -23,6 +23,7 @@ and the known differences between an emulator and a TV.
 | "waiting for Tizen ..., which finishes its start"      | Nothing: an app that is opened now would be covered by Home. It goes on when Home is there     |
 | "the start of Tizen ... is not over"                   | Look at the TV with `tvs view`, then stop and start it                                         |
 | "waiting: the service runs the code of ..."            | Nothing: another folder of `tvs` is at work. Your command goes on when that is done            |
+| Something fails only on a kept TV (`--from`)           | A kept TV has the repairs of the day on which it was kept. Keep it again                       |
 | "/dev/kvm" or "virtualisation"                         | Run `tvs setup`: it says which of the possible causes it is, and repairs it where it can       |
 
 ## A program is missing
