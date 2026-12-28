@@ -722,6 +722,27 @@ class Starts(unittest.TestCase):
             self.assertEqual(asked, [("system_reset", True), ("wait", False), ("date", False)][:3 if alive else 2])
             self.assertEqual(tv.read(ready), "77" if alive else "")
 
+    def test_a_kept_tv_has_its_disk_and_its_save_beside_it_and_leaves_the_plain_one_alone(self):
+        images_of_9, used = self.folder.name + "/images/9", []
+        plain, kept = images_of_9 + "/disk-1.raw", images_of_9 + "/kept/signed-in/disk-2.raw"
+        os.makedirs(os.path.dirname(kept))
+        for path in (plain, kept):
+            open(path, "w").close()
+
+        def keep(version, files, save, say, graphics):
+            os.mkdir(save + "-gpu")
+
+        def boot(version, files, say, graphics, live_tv, save=None):
+            used.append((files[0], os.path.dirname(save)))
+            return True
+        with mock.patch.multiple(tv, HOME=self.folder.name, keep=keep, boot=boot, drawn_by=lambda version: "gpu"), mock.patch.object(images, "prepare", lambda *_: (plain, "kernel", "skin")):
+            tv.start("9", lambda *_, **__: None)
+            before = sorted(os.listdir(images_of_9))
+            self.assertEqual(tv.kept_tvs("9"), {"signed-in": kept})
+            tv.start("9", lambda *_, **__: None, source="signed-in")
+        self.assertEqual(used, [(plain, images_of_9), (kept, os.path.dirname(kept))])
+        self.assertEqual(sorted(os.listdir(images_of_9)), before)
+
     def test_a_home_that_was_moved_keeps_its_saves(self):
         self.assertEqual(os.path.basename(tv.saved("9", "/one/images/9/disk-1.raw")), os.path.basename(tv.saved("9", "/two/images/9/disk-1.raw")))
         self.assertNotEqual(tv.saved("9", "/one/images/9/disk-1.raw"), tv.saved("9", "/one/images/9/disk-2.raw"))
@@ -742,6 +763,59 @@ class Starts(unittest.TestCase):
             raise images.Problem("the TV could not be saved")
         self.start(keep, lambda save: True)
         self.assertEqual(self.boots, ["cold"])
+
+
+class Kept(unittest.TestCase):
+    """tvs keep, with a monitor that does what QEMU does: it writes what the TV changed, and removes the name that it was given."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.kept, self.said, self.content, self.free = folder.name + "/images/9/kept", "", b"changed", 50000
+        disk = folder.name + "/disk-0.raw"
+        with open(disk, "wb") as file:
+            file.write(b"plain and what follows")
+        self.enterContext(mock.patch.multiple(tv, HOME=folder.name, TVS=folder.name, running=lambda: {"9": {"pid": 1}}, started_from=lambda pid: disk, free_disk=lambda: self.free,
+                                              shell=lambda *_: ("", 0), monitor=self.monitor))
+        self.enterContext(mock.patch.multiple(images, HOME=folder.name, free_disk=lambda: 50000))
+
+    def monitor(self, link, command):
+        if command.startswith("drive_backup"):
+            path = re.search('"(.*)"', command).group(1)
+            if not self.said:
+                with open(path, "r+b") as file:
+                    file.write(self.content)
+                os.remove(path)
+            return command + "\r\n" + self.said + "(qemu) "
+        return command + "\r\nNo active jobs\r\n(qemu) "
+
+    def disk(self, name):
+        with open(tv.kept_tvs("9")[name], "rb") as file:
+            return file.read()
+
+    def test_the_disk_is_there_whole_after_qemu_removed_its_name(self):
+        tv.keep_disk("9", "one")
+        self.assertEqual(self.disk("one"), b"changed" + b"plain and what follows"[7:])
+        self.assertEqual((os.listdir(self.kept), len(os.listdir(self.kept + "/one"))), (["one"], 1))
+
+    def test_a_name_that_exists_is_replaced_only_when_asked_and_then_with_its_quick_start(self):
+        tv.keep_disk("9", "one")
+        os.mkdir(self.kept + "/one/saved-1-gpu")
+        before, self.content = self.disk("one"), b"another"
+        with self.assertRaisesRegex(images.Problem, "kept TV one already\n.*tvs keep 9 one --replace"):
+            tv.keep_disk("9", "one")
+        self.assertEqual(self.disk("one"), before)
+        tv.keep_disk("9", "one", True)
+        self.assertTrue(self.disk("one").startswith(b"another"))
+        self.assertEqual(len(os.listdir(self.kept + "/one")), 1)
+
+    def test_a_copy_that_fails_leaves_nothing_and_the_old_one_stays(self):
+        tv.keep_disk("9", "one")
+        before = self.disk("one")
+        for self.said, self.free, words in (("Could not open '/x/disk.raw': No space\r\n", 50000, "could not be copied: Could not open ..."), ("", 100, "the disk is nearly full")):
+            with self.subTest(words), self.assertRaisesRegex(images.Problem, words):
+                tv.keep_disk("9", "one", True)
+            self.assertEqual((os.listdir(self.kept), self.disk("one")), (["one"], before))
 
 
 class Ends(unittest.TestCase):
@@ -974,7 +1048,7 @@ class States(unittest.TestCase):
     def test_a_start_that_is_stopped_ends_off_and_one_that_fails_has_its_code_and_numbers(self):
         going = threading.Event()
 
-        def start(version, say, graphics, live_tv):
+        def start(version, say, graphics, live_tv, source):
             say("downloading", percent=10, mb=900)
             going.wait(5)
             say("starting", step="save")
@@ -1012,6 +1086,27 @@ class States(unittest.TestCase):
                 nine.stop()
                 going.set()
                 self.assertEqual(self.until("off"), ("off", None))
+
+    def test_the_kept_tv_that_a_start_came_from_is_known_to_the_next_service_and_used_again(self):
+        nine, sources = fleet.tvs["9"], []
+
+        def start(version, say, graphics, live_tv, source):
+            sources.append(source)
+            self.on()
+        with mock.patch.multiple(tv, start=start, stop=lambda version: self.up.clear()):
+            nine.start(source="signed-in")
+            self.assertEqual(self.until("on"), ("on", None))
+            self.again()
+            nine = fleet.tvs["9"]
+            self.assertEqual(nine.shown()["source"], "signed-in")
+            nine.start(instead=nine)
+            while nine.job:
+                time.sleep(0.01)
+            nine.stop()
+            self.until("off")
+            nine.start()
+            self.until("on")
+        self.assertEqual((sources, nine.shown()["source"]), (["signed-in", "signed-in", ""], None))
 
     def test_a_download_makes_the_save_too_one_at_a_time_and_only_where_a_tv_can_run(self):
         saves, together, most = [], [], []
@@ -2260,6 +2355,15 @@ class Commands(unittest.TestCase):
             told = {"tvs": [{"version": v, "state": "on" if v in on else "off"} for v in images.YEARS]}
             with self.subTest(on=on), mock.patch.object(client, "get", lambda path: told), self.assertRaisesRegex(images.Problem, words):
                 command.restart(argparse.Namespace(version=[]))
+
+    def test_a_kept_tv_that_is_not_there_or_not_the_one_that_runs_is_said_before_anything_starts(self):
+        command = importlib.machinery.SourceFileLoader("tvs", HERE + "/tvs").load_module()
+        for kept, state, words in ((["a", "b"], "off", "has no kept TV one\n.*Kept: a, b"), ([], "off", "has no kept TV one\n.*tvs keep 9 one"), (["one"], "on", "runs already, and not from one\n.*tvs stop 9")):
+            told = {"tvs": [{"version": "9", "state": state, "kept": kept, "source": None}]}
+            with self.subTest(words), mock.patch.multiple(client, get=lambda path: told, post=lambda path: self.fail(path)), self.assertRaisesRegex(images.Problem, words):
+                command.start(argparse.Namespace(version=["9"], source="one", live_tv=False, accept_licence=False))
+        with mock.patch.object(client, "get", lambda path: {"tvs": [{"version": "9", "state": "on"}]}), self.assertRaisesRegex(images.Problem, "A b is no name for a TV"):
+            command.keep(argparse.Namespace(version="9", name="A b", replace=False))
 
     def test_two_pictures_of_one_second_are_two_files(self):
         command = importlib.machinery.SourceFileLoader("tvs", HERE + "/tvs").load_module()

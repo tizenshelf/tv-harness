@@ -92,8 +92,10 @@ To use `tvs` from every folder: `ln -s "$PWD/tvs" ~/.local/bin/tvs`.
 | -------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | `tvs setup`                                                                      | Looks at this computer, and installs what is missing        |
 | `tvs start [version ...]`                                                        | Starts TVs, and downloads them if necessary                 |
-| `tvs stop [version ...]`                                                         | Stops TVs. A stopped TV forgets everything                  |
+| `tvs stop [version ...]`                                                         | Stops TVs. A stopped TV forgets all: `tvs keep` it first    |
 | `tvs restart [version ...]`                                                      | Cuts the power and starts again. Apps and data stay         |
+| `tvs keep <version> <name>`                                                      | Keeps a TV as it is now, to start from it later             |
+| `tvs start [version ...] --from <name>`                                          | Starts a TV that was kept                                   |
 | `tvs list`                                                                       | Shows each version and its state. `--json` is for programs  |
 | `tvs view`                                                                       | Opens the live view                                         |
 | `tvs share [on\|off]`                                                            | Opens the view to your phone or another computer            |
@@ -113,6 +115,20 @@ To use `tvs` from every folder: `ln -s "$PWD/tvs" ~/.local/bin/tvs`.
 
 `all` means every version. When one TV runs, you can leave out the version (not in `key` and `shell`).
 `tvs <command> --help` explains each command.
+
+## Keep a TV as it is
+
+A TV with your app installed, signed in and set up can be kept, and each later start begins there:
+
+```bash
+./tvs keep 9 signed-in          # the TV goes on
+./tvs start 9 --from signed-in  # later, after tvs stop 9
+```
+
+Close the app before you keep the TV: a TV writes what a page saved to its disk some seconds later. The first start from a
+kept TV prepares its quick start and takes some seconds more. Each kept TV then takes about half a GB. `tvs keep 9 signed-in
+--replace` puts the TV of now in its place. To remove one, delete the folder `images/<version>/kept/<name>` in the folder of
+the TVs.
 
 ## The view
 

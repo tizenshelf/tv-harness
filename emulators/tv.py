@@ -257,15 +257,18 @@ def boot_turn(say):
         time.sleep(0.3)
 
 
-def start(version, say, graphics="auto", live_tv=False):
+def start(version, say, graphics="auto", live_tv=False, source=""):
     """Returns when an app can be installed on the TV. say() is told each step, and raises Refused when somebody stops the TV.
 
     Once per version, the TV is booted without Samsung's devices, held before its window manager, and saved to disk.
     A start loads that save into a whole TV. When that does not work, the TV boots as a real one does.
     The card and the processor have a save each. Who draws is known when the display is up (run.sh): a start that finds no
-    save for it ends, and the save is made."""
+    save for it ends, and the save is made.
+    source: the name of a kept TV, whose disk takes the place of the plain one."""
     stop(version)  # what a start left that did not finish
     files = images.prepare(version, say)
+    if source:
+        files = (kept_tvs(version)[source], *files[1:])
     save = saved(version, files[0])
     try:
         if not glob.glob(save + "-*"):
@@ -319,13 +322,59 @@ def drawn_by(version: str) -> str:
     return read(folder(version) + "/graphics").partition(":")[0]
 
 
+def kept_tvs(version: str) -> dict[str, str]:
+    """The TVs of this version that were kept (tvs keep): the disk of each, by its name."""
+    disks = glob.glob(os.path.join(HOME, "images", version, "kept", "*", "disk-*.raw"))
+    return {os.path.basename(os.path.dirname(disk)): disk for disk in sorted(disks)}
+
+
+def started_from(pid: int) -> str:
+    """The disk that a TV was started from, as its emulator has it open: it may have no name any more (tvs keep --replace)."""
+    for path in glob.glob("/proc/%d/fd/*" % pid):
+        with contextlib.suppress(FileNotFoundError):  # it was closed while we looked
+            if re.search(r"/disk(-\w+)?\.raw( \(deleted\))?$", os.readlink(path)):
+                return path
+    raise Problem("the emulator has no disk open")
+
+
+def keep_disk(version: str, name: str, replace: bool = False) -> None:
+    """Keeps the disk of a TV that runs, as it is at this moment, for tvs start --from. The TV goes on."""
+    if name in kept_tvs(version) and not replace:
+        raise Problem("Tizen %s has a kept TV %s already\n       Replace it: tvs keep %s %s --replace" % (version, name, version, name))
+    shell(version, "sync")
+    folder_of_all, link = os.path.join(HOME, "images", version, "kept"), folder(version) + "/monitor.sock"
+    place, new = os.path.join(folder_of_all, name), os.path.join(folder_of_all, "." + name + ".new")  # kept_tvs does not see the dot
+    with images.Lock("image-" + version):
+        shutil.rmtree(new, ignore_errors=True)
+        os.makedirs(new)
+        try:
+            with images.space(4 << 10, new):
+                disk = new + "/disk-%s.raw" % secrets.token_hex(5)
+                subprocess.run(["cp", "--reflink=auto", "--sparse=always", started_from(running()[version]["pid"]), disk], check=True)
+                os.link(disk, disk + ".qemu")  # QEMU removes the name that it is given, as the TV's own file is a temporary one
+                # only what the TV changed since its start: the rest is in the copy
+                said = monitor(link, 'drive_backup -n drive "%s.qemu" raw' % disk).partition("\n")[2].replace("(qemu) ", "").strip()
+                if said:
+                    raise Problem("the disk of Tizen %s could not be copied: %s" % (version, re.sub(r"\S*/\S*", "...", said)[:200]))
+                while "Type backup" in monitor(link, "info block-jobs"):
+                    time.sleep(0.1)
+                if free_disk() < LOW_DISK_MB:  # QEMU does not say that a copy met a full disk
+                    raise Problem("no-disk", free=free_disk(), needs=LOW_DISK_MB)
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(disk + ".qemu")
+            shutil.rmtree(place, ignore_errors=True)
+            os.rename(new, place)
+        finally:
+            shutil.rmtree(new, ignore_errors=True)
+
+
 def saved(version, disk):
     """Where the saves of a version are, without "-gpu" or "-software". The name changes with all that a save depends on: the disk, the machine, the processor."""
     # the name of the disk holds the mark of its contents; its folder is not in it, so a home that was moved keeps its saves
     mark = hashlib.sha1((os.path.basename(disk) + CONFIG + QUIET + read(os.path.join(HERE, "run.sh"))).encode())
     mark.update("".join(sorted(set(re.findall(r"^(?:model name|flags)\s*:.*$", read("/proc/cpuinfo"), re.M)))).encode())
     mark.update(read("/sys/devices/system/clocksource/clocksource0/current_clocksource").encode())
-    return os.path.join(HOME, "images", version, "saved-" + mark.hexdigest()[:10])
+    return os.path.join(os.path.dirname(disk), "saved-" + mark.hexdigest()[:10])
 
 
 def keep(version, files, save, say, graphics):

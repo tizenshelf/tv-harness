@@ -53,7 +53,7 @@ class Tv:
         self.job: Optional[threading.Thread] = None  # what changes the state now
         self.clock = 0.0  # how long this computer had slept when the TV's clock was last set
         self.used, self.began = time.time(), 0.0  # the last key, app or command, and when the start began (0: another service began it)
-        self.facts: dict[str, Any] = dict({"state": "off", "reason": None, "step": None, "since": time.time()}, **was, app=None, picture=False, downloaded=False, **dict.fromkeys(SEEN))
+        self.facts: dict[str, Any] = dict({"state": "off", "reason": None, "step": None, "since": time.time(), "source": None}, **was, app=None, picture=False, downloaded=False, **dict.fromkeys(SEEN))
 
     def set(self, **facts: Any) -> None:
         with changed:
@@ -66,13 +66,13 @@ class Tv:
                     self.began = self.used = now["since"]
             told, self.facts, self.number = self.facts, now, tell()
             if (now["state"], now["reason"]) != (told["state"], told["reason"]):
-                keep(self.version, {name: now[name] for name in ("state", "reason", "since")})
+                keep(self.version, {name: now[name] for name in ("state", "reason", "since", "source")})
 
     def shown(self) -> dict[str, Any]:
         """As a client gets it: seconds in this state and since its start began, and not a time of this computer's clock."""
         seconds = lambda since: max(0, round(time.time() - since, 1))
         shown = dict(self.facts, version=self.version, year=images.YEARS[self.version], age=seconds(self.facts["since"]),
-                     taking=seconds(self.began) if self.began else None, usual=usual(self.version))
+                     taking=seconds(self.began) if self.began else None, usual=usual(self.version), kept=list(tv.kept_tvs(self.version)))
         del shown["since"]
         return shown
 
@@ -143,16 +143,20 @@ class Tv:
                 self.set(state=state, reason=why, step=None)
         look()
 
-    def start(self, graphics: str = "auto", live_tv: bool = False, instead: "Optional[Tv]" = None) -> bool:
-        """instead: a TV that is stopped first, for its memory, or this one, to start again. False: it is on, or somebody starts it already."""
+    def start(self, graphics: str = "auto", live_tv: bool = False, instead: "Optional[Tv]" = None, source: str = "") -> bool:
+        """instead: a TV that is stopped first, for its memory, or this one, to start again from where it was started.
+        source: the name of a kept TV. False: it is on, or somebody starts it already."""
         with changed:
             if self.facts["state"] in (*UNDER_WAY, "on", "halted") and instead is not self:
                 return False
+            if instead is self:
+                source = self.facts["source"] or ""
             if instead:
                 instead.stop()
             starts.append(self.version)
             self.clock = slept()
-            self.begin("starting", self.starting, graphics, live_tv, instead.job if instead and instead is not self else None)
+            self.set(source=source or None)
+            self.begin("starting", self.starting, graphics, live_tv, source, instead.job if instead and instead is not self else None)
             return True
 
     def say(self, state: str, **step: Any) -> None:
@@ -162,14 +166,14 @@ class Tv:
                 raise images.Refused("stopped")
             self.set(state=state, step=step)
 
-    def starting(self, before: Optional[threading.Thread], graphics: str, live_tv: bool, other: Optional[threading.Thread]) -> None:
+    def starting(self, before: Optional[threading.Thread], graphics: str, live_tv: bool, source: str, other: Optional[threading.Thread]) -> None:
         try:
             for job in filter(None, (before, other)):
                 job.join()
             with changed:  # who came first has the memory that it will take
                 before_me = starts[:starts.index(self.version)]
             tv.check_computer(len(before_me) + 1, sum(map(tv.memory_of, before_me)))
-            tv.start(self.version, self.say, graphics, live_tv)
+            tv.start(self.version, self.say, graphics, live_tv, source)
         except Exception as error:  # a person must read about each of them
             why = images.reason(error)
             return self.end("failed", dict(why, **unused()) if why["code"] == "no-memory" else why)

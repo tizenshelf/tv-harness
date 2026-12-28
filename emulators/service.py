@@ -25,7 +25,8 @@ def press(version, names):
 CALLS = {"install": (fleet.install, "an install"), "shell": (tv.shell, "a command of tvs"), "press": (press, "keys"), "open_app": (tv.open_app, "an app that opens"),
          "close": (tv.close, "an app that closes"), "open_with_devtools": (tv.open_with_devtools, "an app that opens"), "evaluate": (tv.evaluate, "an app"),
          "developer_mode": (tv.developer_mode, "Developer Mode"), "open_apps": (tv.open_apps, "Apps"), "apps_focused": (tv.apps_focused, "Apps"),
-         "settled": (tv.settled, "the end of a start"), "forward": (tv.forward, "a port")}
+         "settled": (tv.settled, "the end of a start"), "forward": (tv.forward, "a port"),
+         "keep_disk": (tv.keep_disk, "a copy of its disk")}
 doing: list[str] = []  # the calls that run now
 
 
@@ -69,8 +70,8 @@ class Handler(view.Handler):
         if what == "get" and rest and rest[0] in fleet.tvs:
             fleet.tvs[rest[0]].get()
             return self.answer(204)
-        if what == "start" and len(rest) == 3 and rest[0] in fleet.tvs:
-            began = fleet.tvs[rest[0]].start(rest[1], rest[2] == "live-tv")
+        if what == "start" and len(rest) == 4 and rest[0] in fleet.tvs:
+            began = fleet.tvs[rest[0]].start(rest[1], rest[2] == "live-tv", source=rest[3])
             return self.answer(200, "application/json", json.dumps({"began": began}).encode())
         if what == "restart" and len(rest) == 1 and rest[0] in fleet.tvs:
             return self.answer(200, "application/json", json.dumps({"began": fleet.tvs[rest[0]].restart()}).encode())

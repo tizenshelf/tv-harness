@@ -55,6 +55,10 @@ the two has a save of its own (`-gpu`, `-software`; about 3 GB each). With less 
 use is kept. A save that does not load in time is tried once more at the next start, because the computer can have been
 busy; one that is damaged is made again. You can delete a `saved-*` folder at any time.
 
+`tvs keep` copies the disk that the TV was started from, and QEMU writes into the copy what the TV changed since then. QEMU
+removes the name of the file that it wrote, so `tvs` gives it a second name and keeps the first. The copy has a quick
+start of its own beside it, in `images/<version>/kept/<name>`.
+
 The answer to "does the graphics card draw a correct picture?" is kept in `.card` until the computer or the driver
 changes. Delete the file to ask again.
 
