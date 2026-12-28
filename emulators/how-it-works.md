@@ -68,6 +68,13 @@ The TV says it with the file `/run/tvs.settled`. The program that makes it is [s
 each start of its system, also after a restart from inside, and has a comment for each thing that it repairs. Its last steps
 end Live TV and wait for the network. To see what it did: `tvs shell <version> 'systemctl status tvs-settle'`.
 
+## A power cut
+
+`tvs restart` cuts the power of a TV, as when somebody pulls the plug. The TV starts again from its own disk: apps and what
+they saved are there, and what a program had not written to the disk yet is lost. The emulator itself goes on, because it
+holds all that the TV changed since `tvs start`, so the TV keeps its display and its port. It takes 17 to 29 seconds until
+Home is there and everything is quiet; commands work after 8 to 12.
+
 ## Memory
 
 A TV has 2 GB. Of your computer's memory, a TV that does nothing takes 0.8 to 1 GB up to Tizen 6.0 and about 1.5 GB on

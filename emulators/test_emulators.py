@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests that need no TV: python3 emulators/test_emulators.py"""
-import atexit, base64, concurrent.futures, contextlib, contextvars, ctypes, glob, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, itertools, json, os, re, shutil, signal, socket, socketserver, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
+import argparse, atexit, base64, concurrent.futures, contextlib, contextvars, ctypes, glob, hashlib, http.client, importlib.machinery, importlib.util, http.server, io, itertools, json, os, re, shutil, signal, socket, socketserver, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.request, zipfile
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -193,19 +193,9 @@ class Agent(unittest.TestCase):
         self.addCleanup(listener.close)
         self.damage = 0
 
-        with open(HERE + "/guest-agent.sh") as file:
-            script = file.read().replace("stty raw -echo", "").replace("/tmp/.tsroot", folder.name + "/command")
-        agent = subprocess.Popen(["bash", "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True, bufsize=0)
-        self.addCleanup(agent.communicate)
-        self.addCleanup(os.killpg, agent.pid, 9)
-        links: list[socket.socket] = []  # as in a TV: one agent for all, and what it says goes to who is there now
-
-        def answer():
-            while data := agent.stdout.read(65536):
-                try:
-                    links[-1].sendall(data)
-                except OSError:
-                    pass  # it did not wait
+        self.links: list[socket.socket] = []  # as in a TV: one agent for all, and what it says goes to who is there now
+        links = self.links
+        self.boot()
 
         def serve():
             while True:
@@ -216,10 +206,25 @@ class Agent(unittest.TestCase):
                 while data := links[-1].recv(65536):
                     if self.damage:
                         self.damage, data = 0, data.replace(b"Q ", b"Q x", 1)
-                    agent.stdin.write(data)
+                    self.agent.stdin.write(data)
                 links[-1].close()
-        threading.Thread(target=answer, daemon=True).start()
         threading.Thread(target=serve, daemon=True).start()
+
+    def boot(self):
+        """The agent of a TV that starts."""
+        with open(HERE + "/guest-agent.sh") as file:
+            script = file.read().replace("stty raw -echo", "").replace("/tmp/.tsroot", os.path.dirname(self.path) + "/command")
+        self.agent = agent = subprocess.Popen(["bash", "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True, bufsize=0)
+        self.addCleanup(agent.communicate)
+        self.addCleanup(os.killpg, agent.pid, 9)
+
+        def answer():
+            while data := agent.stdout.read(65536):
+                try:
+                    self.links[-1].sendall(data)
+                except OSError:
+                    pass  # it did not wait
+        threading.Thread(target=answer, daemon=True).start()
 
     def test_a_command_gives_its_output_and_its_exit_code(self):
         self.assertEqual(rootsh.run(self.path, "echo 'an open \" quote'; echo ü; exit 3", 10), ("an open \" quote\nü\n", 3))
@@ -232,6 +237,23 @@ class Agent(unittest.TestCase):
         count = self.path + ".count"
         with mock.patch.object(rootsh.socket, "socket", lossy(b"\nE")):
             self.assertEqual(rootsh.run(self.path, "echo one >> %s; wc -l < %s" % (count, count), 20), ("1\n", 0))
+
+    def test_a_command_that_a_power_cut_ends_does_not_run_in_the_next_start(self):
+        ran, starts = self.path + ".ran", [1]
+
+        def cut():
+            while not tv.read(ran):
+                time.sleep(0.01)
+            os.killpg(self.agent.pid, 9)
+            starts.append(2)
+            self.boot()
+            cuts.append(time.monotonic())
+        cuts: list[float] = []
+        threading.Thread(target=cut, daemon=True).start()
+        with self.assertRaisesRegex(ConnectionResetError, "started again"):
+            rootsh.run(self.path, "echo begun >> %s; sleep 3" % ran, 20, lambda: len(starts) == 1)
+        self.assertLess(time.monotonic() - cuts[0], 2)
+        self.assertEqual(rootsh.run(self.path, "cat " + ran, 10), ("begun\n", 0))
 
     def test_a_long_output_comes_whole(self):
         self.assertEqual(rootsh.run(self.path, "seq 100000", 20)[0], "".join("%d\n" % n for n in range(1, 100001)))
@@ -412,7 +434,7 @@ class Apps(unittest.TestCase):
 
 
     def test_a_tv_that_stops_in_an_install_is_named_and_the_others_have_the_app(self):
-        def run(path, command, seconds):
+        def run(path, command, seconds, same):
             if "/9/" in path:
                 raise ConnectionResetError()
             return "install completed\nlaunched", 0
@@ -428,7 +450,7 @@ class Opened(unittest.TestCase):
     def test_an_app_that_ran_already_is_there(self):
         answers = {"launched": True, "resumed": True, "launch failed[400]\nlaunch app failed": False}
         for said, there in answers.items():
-            with self.subTest(said), mock.patch.object(tv.rootsh, "run", lambda path, command, seconds: ("" if "/run/" in command else "launch app A.App\napp_id[A.App] launch start\napp_id[A.App] " + said, 0)):
+            with self.subTest(said), mock.patch.object(tv.rootsh, "run", lambda path, command, seconds, same: ("" if "/run/" in command else "launch app A.App\napp_id[A.App] launch start\napp_id[A.App] " + said, 0)):
                 self.assertEqual(tv.open_app("9", "Abcdefghij.App"), there)
 
 
@@ -438,7 +460,7 @@ class Settled(unittest.TestCase):
     def opened(self, states):
         ran, told = [], []
 
-        def run(path, command, seconds):
+        def run(path, command, seconds, same):
             ran.append(command)
             return ("", next(states)) if "tvs.settled" in command else ("launched", 0)
 
@@ -676,6 +698,29 @@ class Starts(unittest.TestCase):
             viewer.wait(0.5)
         open(root + "/run/.wm_ready", "w").close()
         self.assertEqual(viewer.wait(10), 0)
+
+    def test_a_restart_cuts_the_power_first_and_is_ready_with_the_same_emulator(self):
+        ready, asked = self.folder.name + "/9/ready", []
+
+        def monitor(link, command, seconds):
+            asked.append((command, os.path.exists(ready)))
+
+        def wait_ready(path, ended, seconds):
+            asked.append(("wait", os.path.exists(ready)))
+        for alive in (True, False):
+            asked.clear()
+            with open(ready, "w") as file:
+                file.write("77")
+            with self.subTest(alive=alive), mock.patch.multiple(tv, running=lambda: {"9": {"pid": 77}}, monitor=monitor, wait_ready=wait_ready, gone=lambda pid, seconds: not alive), \
+                    mock.patch.object(tv.rootsh, "run", lambda path, command, seconds: asked.append((command.split()[0], os.path.exists(ready)))):
+                if alive:
+                    tv.restart("9", lambda *_, **__: None)
+                else:
+                    with self.assertRaises(images.Problem) as ended:
+                        tv.restart("9", lambda *_, **__: None)
+                    self.assertEqual(ended.exception.reason["code"], "emulator-ended")
+            self.assertEqual(asked, [("system_reset", True), ("wait", False), ("date", False)][:3 if alive else 2])
+            self.assertEqual(tv.read(ready), "77" if alive else "")
 
     def test_a_home_that_was_moved_keeps_its_saves(self):
         self.assertEqual(os.path.basename(tv.saved("9", "/one/images/9/disk-1.raw")), os.path.basename(tv.saved("9", "/two/images/9/disk-1.raw")))
@@ -946,6 +991,28 @@ class States(unittest.TestCase):
             self.until("failed")
         self.assertEqual(fleet.tvs["9"].shown()["reason"], {"code": "no-disk", "free": 3, "needs": 500})
 
+    def test_a_restart_needs_a_tv_that_runs_and_can_be_stopped_and_is_no_usual_start(self):
+        nine, going = fleet.tvs["9"], threading.Event()
+        for state in ("off", "starting", "halted"):
+            nine.set(state=state)
+            self.assertFalse(nine.restart(), state)
+        self.on()
+        fleet.look()
+        with mock.patch.object(tv, "restart", lambda version, say: going.wait(5) and say("starting", step="boot")):
+            self.assertTrue(nine.restart())
+            self.assertFalse(nine.restart(), "it does it already")
+            self.assertEqual(self.state()[0], "starting")
+            going.set()
+            self.assertEqual(self.until("on"), ("on", None))
+            nine.came(time.time())
+            self.assertEqual((nine.facts["picture"], fleet.times), (True, {}))
+            going.clear()
+            nine.restart()
+            with mock.patch.object(tv, "stop", lambda version: self.up.clear()):
+                nine.stop()
+                going.set()
+                self.assertEqual(self.until("off"), ("off", None))
+
     def test_a_download_makes_the_save_too_one_at_a_time_and_only_where_a_tv_can_run(self):
         saves, together, most = [], [], []
 
@@ -1175,7 +1242,7 @@ class Queue(unittest.TestCase):
     def test_who_came_first_is_first_who_waits_hears_for_what_and_who_has_gone_is_left_out(self):
         first, ran, heard = threading.Event(), [], []
 
-        def run(path, command, seconds):
+        def run(path, command, seconds, same):
             ran.append(command)
             return first.wait(5) and "", 0
 
@@ -2186,6 +2253,13 @@ class Commands(unittest.TestCase):
         wrong = run("strat", "9")
         self.assertEqual((wrong.returncode, "Did you mean: tvs start" in wrong.stderr), (1, True))
         self.assertEqual(run("help").returncode, 0)
+
+    def test_a_restart_without_a_tv_or_with_two_says_what_to_type(self):
+        command = importlib.machinery.SourceFileLoader("tvs", HERE + "/tvs").load_module()
+        for on, words in (((), "no TV is running\n.*tvs start 9"), (("9", "10"), "which TV\\? Running: 9, 10\n.*Add the version, or: all")):
+            told = {"tvs": [{"version": v, "state": "on" if v in on else "off"} for v in images.YEARS]}
+            with self.subTest(on=on), mock.patch.object(client, "get", lambda path: told), self.assertRaisesRegex(images.Problem, words):
+                command.restart(argparse.Namespace(version=[]))
 
     def test_two_pictures_of_one_second_are_two_files(self):
         command = importlib.machinery.SourceFileLoader("tvs", HERE + "/tvs").load_module()

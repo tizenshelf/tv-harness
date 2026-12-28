@@ -340,7 +340,7 @@ def keep(version, files, save, say, graphics):
             os.makedirs(new)
             run = launch(version, files, graphics, held=True)
             try:
-                wait_ready(here + "/root.sock", run, 240)
+                wait_ready(here + "/root.sock", lambda: run.poll() is not None, 240)
                 if rootsh.run(here + "/root.sock", QUIET, 90)[1]:
                     raise Problem("the held TV did not become quiet")
                 # not stopped first: a TV that is saved while it is stopped comes back stopped. QEMU stops it at the end
@@ -514,7 +514,7 @@ def boot(version, files, say, graphics, live_tv, save=None):
             if save:
                 wake(root, run, live_tv)
             elif run.poll() is None:
-                wait_ready(root, run, 240)
+                wait_ready(root, lambda: run.poll() is not None, 240)
                 rootsh.run(root, "date -s @%d >/dev/null" % time.time(), 60)  # some images start in the past, and then no certificate is valid
         except BaseException:
             end(run)
@@ -526,6 +526,25 @@ def boot(version, files, say, graphics, live_tv, save=None):
         with open(folder(version) + "/ready", "w") as file:
             file.write(str(running()[version]["pid"]))
         return True
+
+
+def restart(version: str, say: Callable[..., object]) -> None:
+    """Cuts the power of a TV and starts it again from its own disk. What it had not written yet is lost, as at home.
+
+    The emulator goes on, because it holds what the TV changed (launch). So the TV keeps its display and its port."""
+    here, pid = folder(version), running()[version]["pid"]
+    ended = lambda: gone(pid, 0)
+    cuts[version] += 1
+    monitor(here + "/monitor.sock", "system_reset", 20)
+    cuts[version] += 1  # a command that began between the two was for the old start too
+    os.remove(here + "/ready")
+    say("starting", step="boot")
+    wait_ready(here + "/root.sock", ended, 240)
+    if ended():
+        raise Problem("emulator-ended", said="it said nothing")
+    rootsh.run(here + "/root.sock", "date -s @%d >/dev/null" % time.time(), 60)  # as in boot()
+    with open(here + "/ready", "w") as file:
+        file.write(str(pid))
 
 
 def wake(path, run, live_tv):
@@ -545,12 +564,12 @@ def wake(path, run, live_tv):
         time.sleep(0.02)
 
 
-def wait_ready(path, run, seconds):
+def wait_ready(path: str, ended: Callable[[], bool], seconds: float) -> None:
     """Ready: packages are listed and the installer runs, the same process as two seconds before.
 
     The TV starts its installer late, when Home is up: it is asked for as soon as the root shell answers."""
     end, seen, since, answered = time.monotonic() + seconds, None, 0, False
-    while time.monotonic() < end and run.poll() is None:
+    while time.monotonic() < end and not ended():
         try:
             text, _ = rootsh.run(path, 'pkgcmd -l 2>/dev/null | grep -c pkgid; [ -e /run/was_ready ] && pidof webappservice '
                                        '|| systemctl start --no-block org.tizen.webappservice', 25 if answered else 3)
@@ -565,7 +584,7 @@ def wait_ready(path, run, seconds):
         else:
             seen, since = found and found.group(1), time.monotonic()
         time.sleep(0.3)
-    if run.poll() is None:
+    if not ended():
         raise Problem("the TV did not finish its start in %d seconds" % seconds)
 
 
@@ -722,15 +741,19 @@ class Line:
 
 
 lines: "collections.defaultdict[str, Line]" = collections.defaultdict(Line)
+cuts: "collections.Counter[str]" = collections.Counter()  # how often the power of a TV was cut (restart)
 # What a client asked for, in words, and how it hears what it waits for (service.py).
 asked: "contextvars.ContextVar[tuple[str, Callable[[str], object]]]" = contextvars.ContextVar("asked", default=("the service", lambda what: None))
 
 
 def shell(version: str, command: str, seconds: float = 60) -> tuple[str, int]:
     with lines[version].turn():
+        before = cuts[version]
         try:
-            return rootsh.run(folder(version) + "/root.sock", command, seconds)
+            return rootsh.run(folder(version) + "/root.sock", command, seconds, lambda: cuts[version] == before)
         except OSError:
+            if cuts[version] != before:
+                raise NoAnswer("Tizen %s was started again while it did this\n       Try again when tvs list says that it is running" % version)
             now = running().get(version)
             if not now:
                 raise Problem("Tizen %s stopped\n       Start it: tvs start %s" % (version, version))

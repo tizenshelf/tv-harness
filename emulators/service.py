@@ -72,6 +72,8 @@ class Handler(view.Handler):
         if what == "start" and len(rest) == 3 and rest[0] in fleet.tvs:
             began = fleet.tvs[rest[0]].start(rest[1], rest[2] == "live-tv")
             return self.answer(200, "application/json", json.dumps({"began": began}).encode())
+        if what == "restart" and len(rest) == 1 and rest[0] in fleet.tvs:
+            return self.answer(200, "application/json", json.dumps({"began": fleet.tvs[rest[0]].restart()}).encode())
         if what == "do" and rest and rest[0] in CALLS:
             return self.do(rest[0], json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
         super().do_POST()

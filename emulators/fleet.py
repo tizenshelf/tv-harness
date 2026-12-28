@@ -178,6 +178,24 @@ class Tv:
                 starts.remove(self.version)
         self.end("on")
 
+    def restart(self) -> bool:
+        """False: it does not run, or a job changes it now."""
+        with changed:
+            if self.facts["state"] != "on" or self.job:
+                return False
+            self.clock = slept()
+            self.set(picture=False, app=None)
+            self.begin("starting", self.restarting)
+            self.began = 0.0  # not a start as the others: its time says nothing about theirs
+            return True
+
+    def restarting(self, before: Optional[threading.Thread]) -> None:
+        try:
+            tv.restart(self.version, self.say)
+        except Exception as error:
+            return self.end("failed", images.reason(error))
+        self.end("on")
+
     def stop(self) -> None:
         """Also a TV that is off: its failed start, or that it ended by itself, is said until somebody closes it."""
         with changed:
