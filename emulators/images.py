@@ -4,7 +4,7 @@ Tizen 7 to 10 come from Samsung's package server. Older versions are only in the
 Samsung's "TV extension" page: a part of such a file can be asked for, so only what is needed is
 downloaded. Each package is compared with the SHA-256 in Samsung's own list.
 """
-import contextlib, errno, fcntl, glob, hashlib, io, os, re, shutil, signal, stat, subprocess, sys, threading, time
+import contextlib, errno, fcntl, glob, hashlib, io, os, re, shutil, signal, stat, subprocess, sys, threading, time, uuid
 
 from typing import Any, Callable, Iterator, Optional
 
@@ -107,10 +107,6 @@ def free_disk() -> int:
     return shutil.disk_usage(place).free >> 20
 
 
-promised: list[tuple[int, str, int]] = []  # the MB that a job will need in a folder, and what was in it when it began
-counting = threading.Lock()
-
-
 def size(folder: str) -> int:
     """The MB that the files in a folder take."""
     total = 0
@@ -121,24 +117,47 @@ def size(folder: str) -> int:
     return total >> 11
 
 
+def promises() -> str:
+    """The folder with one file for each job of any home that uses these images: the MB that it needs, its folder, and what was in it
+    when it began. The file is locked as long as the job goes on, however it ends."""
+    return os.path.join(beside("images"), ".promises")
+
+
 def unpromised() -> int:
-    """The MB of the disk that are free, without what the jobs of this process will still write."""
-    return free_disk() - sum(max(0, mb - max(0, size(folder) - before)) for mb, folder, before in list(promised))
+    """The MB of the disk that are free, without what the jobs of this computer will still write there."""
+    free = free_disk()
+    for path in glob.glob(os.path.join(promises(), "*")):
+        with contextlib.suppress(FileNotFoundError), open(path) as file:
+            try:
+                fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                os.remove(path)  # its job was killed
+            except BlockingIOError:
+                mb, before, folder = file.read().split(" ", 2)
+                free -= max(0, int(mb) - max(0, size(folder) - int(before)))
+    return free
 
 
 @contextlib.contextmanager
 def space(mb: int, folder: str) -> Iterator[None]:
     """Keeps so much of the disk for a job that writes into this folder. Versions that are prepared together do not count the same free space."""
-    with counting:
-        free = unpromised()
-        if free < mb:
-            raise Problem("no-disk", free=max(0, free), needs=mb)
-        mine = (mb, folder, size(folder))
-        promised.append(mine)
-    try:
-        yield
-    finally:
-        promised.remove(mine)
+    os.makedirs(promises(), exist_ok=True)
+    name = uuid.uuid4().hex
+    path, new = os.path.join(promises(), name), os.path.join(promises(), "." + name)  # unpromised() does not see the dot
+    with open(new, "w") as mine:
+        fcntl.flock(mine, fcntl.LOCK_EX)
+        mine.write("%d %d %s" % (mb, size(folder), folder))
+        mine.flush()
+        try:
+            with Lock("space", beside("images")):
+                free = unpromised()
+                if free < mb:
+                    raise Problem("no-disk", free=max(0, free), needs=mb)
+                os.rename(new, path)
+            yield
+        finally:
+            for one in (new, path):
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(one)
 
 
 def in_words(error: BaseException) -> str:
@@ -372,6 +391,17 @@ class Lock:
         self.file.close()
 
 
+def beside(name: str) -> str:
+    """Where a folder of this home really is. Homes can share their images and the emulator through a link, and what guards such a
+    folder lies beside it: with a lock in each home, eight homes prepared the same disk at the same time."""
+    return os.path.dirname(os.path.realpath(os.path.join(HOME, name)))
+
+
+def guard(version: str, waits: Callable[[], object] = lambda: None) -> Lock:
+    """One process at a time changes the images of a version."""
+    return Lock("image-" + version, beside("images"), waits=waits)
+
+
 def one(pattern: str, folder: str) -> Optional[str]:
     found = sorted(glob.glob(os.path.join(folder, "**", pattern), recursive=True))
     return found[0] if found else None
@@ -408,12 +438,12 @@ def run(command: list[str], env: dict[str, str], tell: Callable[[], object]) -> 
             raise
 
 
-def prepare(version: str, say: Callable[..., object]) -> tuple[str, str, str]:
-    """Everything a TV of this version needs: the disk, the kernel and the skin folder."""
+def prepare(version: str, say: Callable[..., object], own_disk: str = "") -> tuple[str, str, str]:
+    """Everything a TV of this version needs: the disk, the kernel and the skin folder. own_disk: that of a kept TV, which needs no other."""
     if not os.path.exists(os.path.join(PROGRAM, "bin/emulator-x86_64")) or not have(version):
         accept_licence(False)
     waits = lambda: say("preparing")
-    with Lock("emulator", waits=waits):
+    with Lock("emulator", beside("emulator"), waits=waits):
         if not os.path.exists(os.path.join(HOME, "emulator", "complete")):
             fetch("10", EMULATOR, os.path.join(HOME, "emulator"), say)
             # The emulator calls this every 2 seconds. Samsung's sdb would start a server that takes hold of
@@ -425,14 +455,14 @@ def prepare(version: str, say: Callable[..., object]) -> tuple[str, str, str]:
             os.chmod(tool, 0o755)
             open(os.path.join(HOME, "emulator", "complete"), "w").close()
     folder = os.path.join(HOME, "images", version)
-    with Lock("image-" + version, waits=waits):
+    with guard(version, waits):
         if not have(version):
             new = folder + ".new"
             fetch(version, IMAGE, new, say)
             for name in os.listdir(new):  # the folder can be there, with its saves and without its image
                 shutil.rmtree(os.path.join(folder, name), ignore_errors=True)
                 os.renames(os.path.join(new, name), os.path.join(folder, name))
-        image, disk = one("emulimg-*", folder), patched(version)
+        image, disk = one("emulimg-*", folder), own_disk or patched(version)
         kernel = one("bzImage.x86_64" if (image or "").endswith("x86_64") else "bzImage.x86", folder)
         skin = one("tv-samsung/emulator-resources/skins/tv-1920x1080", folder)
         if not (image and kernel and skin):

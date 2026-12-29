@@ -312,7 +312,7 @@ class Images(unittest.TestCase):
                              (True, ["changelog", "data", "saved-1-gpu"], ["bzImage.x86_64"]))
 
     def test_versions_that_are_prepared_together_do_not_count_the_same_free_disk(self):
-        with tempfile.TemporaryDirectory() as home, mock.patch.object(images, "free_disk", lambda: 6000 - images.size(home)):
+        with tempfile.TemporaryDirectory() as home, mock.patch.multiple(images, HOME=home, free_disk=lambda: 6000 - images.size(home)):
             ends, together, told = threading.Event(), threading.Barrier(3), []
 
             def job(name):
@@ -339,6 +339,58 @@ class Images(unittest.TestCase):
                 self.assertEqual(images.unpromised(), 2000, "what a job has written is not counted twice")
             self.assertEqual(images.unpromised(), 5997, "a job that has ended needs nothing")
 
+    def linked(self, folder, name):
+        """A home that has the images and the emulator of the home "plain" through links."""
+        for one in ("images", "emulator"):
+            os.makedirs("%s/plain/%s" % (folder, one), exist_ok=True)
+        os.mkdir(folder + "/" + name)
+        for one in ("images", "emulator"):
+            os.symlink("%s/plain/%s" % (folder, one), "%s/%s/%s" % (folder, name, one))
+        return folder + "/" + name
+
+    def test_homes_that_share_their_images_do_not_count_the_same_free_disk(self):
+        """A job of another home counts as long as its process lives."""
+        holds = "import images\nwith images.space(4000, images.HOME + '/x'):\n    print('has it', flush=True)\n    input()"
+        with tempfile.TemporaryDirectory() as folder:
+            other = subprocess.Popen([sys.executable, "-c", "import images; images.free_disk = lambda: 6000\n" + holds], cwd=HERE, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     env=dict(os.environ, TVS_HOME=self.linked(folder, "one")))
+            with other, mock.patch.multiple(images, HOME=self.linked(folder, "two"), free_disk=lambda: 6000):
+                self.assertEqual(other.stdout.readline(), b"has it\n")
+                with self.assertRaises(images.Problem) as refused, images.space(4000, folder + "/two/y"):
+                    pass
+                self.assertEqual(refused.exception.reason, {"code": "no-disk", "free": 2000, "needs": 4000})
+                other.kill()
+                other.wait()
+                self.assertEqual(images.unpromised(), 6000, "it was killed, and says nothing any more")
+
+    PREPARES = """import os, sys, time, images
+def patch(command, env, tell):
+    print("made", flush=True)
+    time.sleep(0.3)
+    os.makedirs(command[-1])
+    open(command[-1] + "/disk.raw", "w").close()
+    return "", 0
+images.run, images.patched, images.PROGRAM, images.free_disk = patch, lambda version: images.HOME + "/images/9/disk-1.raw", images.HOME + "/emulator", lambda: 50000
+print(images.prepare("9", lambda *_, **__: None, *sys.argv[1:])[0])"""
+
+    def prepared(self, homes, *own_disk):
+        """What the homes said when each prepared Tizen 9 at the same time, in a process of its own."""
+        plain = os.path.dirname(homes[0]) + "/plain/"
+        for name in ("emulator/bin/emulator-x86_64", "emulator/complete", "images/9/emulimg-9.x86_64", "images/9/bzImage.x86_64", "images/9/tv-samsung/emulator-resources/skins/tv-1920x1080/x"):
+            os.makedirs(os.path.dirname(plain + name), exist_ok=True)
+            open(plain + name, "w").close()
+        jobs = [subprocess.Popen([sys.executable, "-c", self.PREPARES, *own_disk], cwd=HERE, env=dict(os.environ, TVS_HOME=home), stdout=subprocess.PIPE, text=True) for home in homes]
+        return sorted("".join(job.communicate()[0] for job in jobs).split())
+
+    def test_a_disk_is_prepared_once_however_many_homes_want_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            homes = [self.linked(folder, name) for name in "abcd"]
+            self.assertEqual(self.prepared(homes), sorted(["made"] + [home + "/images/9/disk-1.raw" for home in homes]))
+
+    def test_a_kept_tv_needs_no_other_disk(self):
+        with tempfile.TemporaryDirectory() as folder:
+            open(folder + "/kept.raw", "w").close()
+            self.assertEqual(self.prepared([self.linked(folder, "a")], folder + "/kept.raw"), [folder + "/kept.raw"])
 
     def test_every_wait_of_a_start_ends_when_somebody_stops_it(self):
         calls = [0]
@@ -544,6 +596,17 @@ class Starts(unittest.TestCase):
         self.stopped = False
         self.enterContext(mock.patch.object(tv, "running", dict))
 
+    def test_a_save_is_made_once_for_tvs_that_start_together(self):
+        made = []
+
+        def keep(version, files, save, say, graphics):
+            made.append(save)
+            time.sleep(0.1)
+            os.mkdir(save + "-gpu")
+        with mock.patch.object(tv, "keep", keep), concurrent.futures.ThreadPoolExecutor(4) as pool:
+            list(pool.map(lambda _: tv.keep_once("9", ("disk",), self.save, lambda *_, **__: None, "auto"), range(4)))
+        self.assertEqual(made, [self.save])
+
     def start(self, keep, boot):
         def noted(version, files, say, graphics, live_tv, save=None):
             say("starting")
@@ -736,7 +799,7 @@ class Starts(unittest.TestCase):
         def boot(version, files, say, graphics, live_tv, save=None):
             used.append((files[0], os.path.dirname(save)))
             return True
-        with mock.patch.multiple(tv, HOME=self.folder.name, keep=keep, boot=boot, drawn_by=lambda version: "gpu"), mock.patch.object(images, "prepare", lambda *_: (plain, "kernel", "skin")):
+        with mock.patch.multiple(tv, HOME=self.folder.name, keep=keep, boot=boot, drawn_by=lambda version: "gpu"), mock.patch.object(images, "prepare", lambda version, say, own_disk="": (own_disk or plain, "kernel", "skin")):
             tv.start("9", lambda *_, **__: None)
             before = sorted(os.listdir(images_of_9))
             self.assertEqual(tv.kept_tvs("9"), {"signed-in": kept})
