@@ -69,15 +69,16 @@ and the viewer of Live TV. An app that is open by then would be covered, so `tvs
 wait until the TV says that its start is over. You do not have to wait yourself.
 
 The TV says it with the file `/run/tvs.settled`. The program that makes it is [settle.sh](settle.sh). It runs in the TV after
-each start of its system, also after a restart from inside, and has a comment for each thing that it repairs. Its last steps
-end Live TV and wait for the network. To see what it did: `tvs shell <version> 'systemctl status tvs-settle'`.
+each start of its system, also after a restart from inside, and has a comment for each thing that it repairs. One of them
+ends a wait of Samsung's programs for a tuner, which the emulator does not have. Its last steps end Live TV and wait for the
+network. To see what it did: `tvs shell <version> 'systemctl status tvs-settle'`.
 
 ## A power cut
 
 `tvs restart` cuts the power of a TV, as when somebody pulls the plug. The TV starts again from its own disk: apps and what
 they saved are there, and what a program had not written to the disk yet is lost. The emulator itself goes on, because it
-holds all that the TV changed since `tvs start`, so the TV keeps its display and its port. It takes 17 to 29 seconds until
-Home is there and everything is quiet; commands work after 8 to 12.
+holds all that the TV changed since `tvs start`, so the TV keeps its display and its port. It takes 8 to 14 seconds until
+Home is there and everything is quiet, on Tizen 3.0 and 4.0 16 to 26.
 
 ## Memory
 

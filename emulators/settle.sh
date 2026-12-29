@@ -9,6 +9,11 @@
 # Failure". On Tizen 3.0 and 4.0 no film played.
 [ -e /dev/snd/controlC0 ] || ln -s controlC2 /dev/snd/controlC0
 
+# Samsung's library looks for the tuner ten times a second, and gives up after 5 to 15 seconds, in each program that asks which
+# tuner the TV has: on Tizen 6.5 to 10 also in the one that opens Home. The emulator has no tuner. This name ends the wait.
+mkdir -p /dev/dvb/adapter0
+[ -e /dev/dvb/adapter0/frontend0 ] || ln -s /dev/null /dev/dvb/adapter0/frontend0
+
 # Samsung's images of Tizen 7 to 10 are muted, and the TV shows its sign for that over every app.
 until vconftool set -t int file/private/sound/volume/MasterMuteOn 0 -f >/dev/null 2>&1; do sleep 0.2; done &
 
