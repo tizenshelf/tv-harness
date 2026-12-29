@@ -49,6 +49,10 @@ slower: `tvs start`, `tvs list` and the view say so, with the reason and the com
 - On Tizen 4.0 an app whose page is drawn only once can fail to come to the screen: 9 of 120 starts did, on a computer that
   was not busy. The browser of the TV loses the word that the page is drawn, and the TV waits for it. A page that is drawn again,
   for example by a short animation, came in all of 120 starts. We do not know whether a real TV does this too.
+- The emulator of Tizen 5.0 can end by itself when a web app closes, for example a store that replaces itself: about 1 in 15 did.
+  Its log then says "yagl_object_map_get: Assertion". Start the TV again. In the TV each thread of an app sends its drawing calls
+  in groups of its own, and one can end a texture that another one still uses. The driver can send each call at once
+  (`YAGL_MAX_CALL_SIZE=1`). Then the emulator stays, but on a busy computer a page showed a change 2 to 3 seconds later.
 - `tvs devmode` works on Tizen 3.0, 4.0, 5.0, 8, 9 and 10. On 5.5, 6.0, 6.5 and 7, 1 2 3 4 5 in Apps opens no
   Developer Mode dialog here, and `tvs devmode` stops before it sends other keys.
 - `tvs standin` does not serve port 8002: only Samsung has a certificate for it. An installer then uses port 8001, as with
