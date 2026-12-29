@@ -9,6 +9,8 @@
 #  - round corners on Tizen 8 to 10, as on a TV;
 #  - a window manager that waits for /run/tvs.go when the kernel was started with "tvs_hold" (tv.py, keep).
 #    Such a TV has no /dev/yagl yet: Tizen 3.0 to 5.5 would choose an OpenGL library that draws nothing;
+#  - a window manager on Tizen 5.0 that connects to D-Bus when that is there, and not in a thread of its own: the thread used
+#    Samsung's libraries together with the main thread, and in one start of some hundreds both then waited for ever;
 #  - a viewer of Live TV that waits for the window manager, and in such a TV until it is awake (tv.py, GO): before that it
 #    ends. Tizen 3.0 and 4.0 then have no Home, and settle.sh waits two minutes for the viewer;
 #  - no start picture on Tizen 10: Samsung shows it only in an emulator, and when Home was faster after a restart, the picture
@@ -87,8 +89,13 @@ EOF
     grep -q "not found" <<<"$(debugfs -R "stat /usr/lib/$d" "$R" 2>&1)" && grep -q Inode <<<"$(debugfs -R "stat /usr/lib64/$d" "$R" 2>&1)" && echo "symlink /usr/lib/$d /usr/lib64/$d"
   done
   echo "symlink /usr/lib/systemd/system/basic.target.wants/tsroot.service /usr/lib/systemd/system/tsroot.service"
+  is_5_0() { grep -q '^VERSION_ID="\?5\.0' <<<"$(debugfs -R "cat /etc/os-release" "$R" 2>/dev/null)"; }
   WM=/usr/bin/run_enlightenment.sh
   { echo 'if grep -q tvs_hold /proc/cmdline; then while [ ! -e /run/tvs.go ]; do sleep 0.05; done; fi'; debugfs -R "cat $WM" "$R" 2>/dev/null; } > "$W/wm.sh"
+  if is_5_0; then
+    grep -q '^export E_DBUS_CONN_USE_THREAD_INIT=' "$W/wm.sh" || { echo "the start of the window manager has a new form" >&2; exit 1; }
+    sed -i -e '/^export E_DBUS_CONN_USE_THREAD_INIT=/d' -e '1a until [ -S /run/dbus/system_bus_socket ]; do sleep 0.05; done' "$W/wm.sh"
+  fi
   echo "rm $WM"; echo "write $W/wm.sh $WM"; echo "sif $WM mode 0100755"; echo "sif $WM uid 0"; echo "sif $WM gid 0"; echo "ea_set $WM security.SMACK64 _"
   VIEWER=/usr/bin/tv-viewer.sh
   debugfs -R "cat $VIEWER" "$R" 2>/dev/null | sed '1a while [ ! -e /run/.wm_ready ]; do sleep 0.05; done; if grep -q tvs_hold /proc/cmdline; then while [ ! -e /run/tvs.awake ]; do sleep 0.05; done; fi' > "$W/viewer.sh"
