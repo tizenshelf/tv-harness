@@ -258,6 +258,21 @@ class Agent(unittest.TestCase):
     def test_a_long_output_comes_whole(self):
         self.assertEqual(rootsh.run(self.path, "seq 100000", 20)[0], "".join("%d\n" % n for n in range(1, 100001)))
 
+    def test_an_answer_that_takes_long_to_come_is_asked_for_once(self):
+        asked = []
+
+        class Slow(socket.socket):
+            def recv(self, size):
+                time.sleep(0.1)
+                return super().recv(500)
+
+            def sendall(self, data):
+                asked.extend([data] if data.startswith(b"\nQ ") else [])  # the TV's end of the line is a socket of this kind too
+                super().sendall(data)
+        with mock.patch.object(rootsh.socket, "socket", Slow):
+            self.assertEqual(rootsh.run(self.path, "seq 3000", 20)[0].count("\n"), 3000)
+        self.assertEqual(len(asked), 1)
+
     def test_no_answer_in_time_is_an_error(self):
         with self.assertRaises(TimeoutError):
             rootsh.run(self.path, "sleep 30", 1)
