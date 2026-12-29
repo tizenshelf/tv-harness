@@ -9,6 +9,8 @@ For a person who wants to know what `tvs` does to Samsung's images and to the co
   your computer, a root shell that only your computer can reach, and the setting for round corners, which
   Samsung's emulator has off. It also stops the copy of the error log on the serial port, which used much of the
   processor, and adds a wait before the window manager, for the quick start.
+- The kernel of a TV writes only what stops it to the serial port (`logs/serial.log` in the TV's folder). `dmesg` in the TV
+  has every line.
 - When a TV starts, `tvs` repairs two faults of Samsung's images. It removes from the TV's list the DRM systems
   (Widevine, PlayReady, on some versions ClearKey) whose library is not in the image: the browser crashed when a
   page used one, which ended YouTube in some of its starts. Now the TV refuses them, so no video with DRM plays. On
