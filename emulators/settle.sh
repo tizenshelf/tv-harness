@@ -66,9 +66,17 @@ done
 shown() { # the command lines of all programs with a window on the screen
   cat /dev/null $(enlightenment_info -topvwins 2>/dev/null | awk '/EC list/ { exit } { for (i = 9; i <= NF; i++) if ($i == "V") print "/proc/" $4 "/cmdline" }') 2>/dev/null | tr '\0' ' '
 }
+# Without the window manager nothing is ever drawn. That of Tizen 5.0 can hang in its own start (patch-image.sh), and then it answers
+# nobody: tv.py says so in place of "settled". One that runs answers in some milliseconds, also under load.
+answers() {
+  dbus-send --system --print-reply --reply-timeout=5000 --dest=org.enlightenment.wm / org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1
+}
+answered=$SECONDS
 for _ in $(seq 600); do
   windows=$(shown)
   [[ $windows == *tv-viewer* && $windows =~ csfs|firstscreen ]] && break
+  if answers; then answered=$SECONDS; fi
+  if [ $((SECONDS - answered)) -ge 10 ]; then touch /run/tvs.no-window-manager; break; fi
   sleep 0.2
 done
 
