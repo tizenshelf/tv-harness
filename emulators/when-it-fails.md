@@ -46,6 +46,9 @@ slower: `tvs start`, `tvs list` and the view say so, with the reason and the com
   on 8 and 9 VP8 files, on 10 VP8 and VP9 files.
 - On Tizen 3.0 the screen is black until you open an app or press the Home key. This is normal here.
 - On Tizen 4.0 "Not For Sale" is beside Home. It is a part of Samsung's Live TV, and apps cover it.
+- On Tizen 4.0 an app whose page is drawn only once can fail to come to the screen: 9 of 120 starts did, on a computer that
+  was not busy. The browser of the TV loses the word that the page is drawn, and the TV waits for it. A page that is drawn again,
+  for example by a short animation, came in all of 120 starts. We do not know whether a real TV does this too.
 - `tvs devmode` works on Tizen 3.0, 4.0, 5.0, 8, 9 and 10. On 5.5, 6.0, 6.5 and 7, 1 2 3 4 5 in Apps opens no
   Developer Mode dialog here, and `tvs devmode` stops before it sends other keys.
 - `tvs standin` does not serve port 8002: only Samsung has a certificate for it. An installer then uses port 8001, as with
