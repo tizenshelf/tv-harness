@@ -80,7 +80,8 @@ cd emulators
 The first start asks you to accept Samsung's licence, and downloads the TV from Samsung. The
 first start of a version also saves a TV that has almost finished its start, which takes about half a minute (`tvs get`
 does it too, when a TV can run then). Later starts go on from there: the TV
-runs after 2 to 4 seconds, and its start is complete after 4 to 20 seconds. `install`, `open`, `devmode` and `check`
+runs after 2 to 4 seconds, and its start is complete after 4 to 6 seconds, on Tizen 3.0 and
+4.0 after 13 to 18. `install`, `open`, `devmode` and `check`
 wait for that end. This takes longer when several TVs start together. `./tvs` alone shows every version and its state.
 A start goes on when you close the terminal. `Ctrl-C` ends it.
 

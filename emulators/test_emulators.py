@@ -494,7 +494,7 @@ class Settled(unittest.TestCase):
             os.chmod(root + "/bin/" + name, 0o755)
         for name in ("vconftool", "dlogutil", "iptables", "chsmack"):
             os.symlink("/bin/true", root + "/bin/" + name)
-        script = re.sub(r"/(run|etc|opt|dev/u?random|dev/snd|proc/cmdline|proc/net/route)\b", lambda found: root + found.group(), tv.read(HERE + "/settle.sh")).replace("sleep 2", "sleep 0.1")
+        script = re.sub(r"/(run|etc|opt|dev/u?random|dev/snd|dev/dvb|proc/cmdline|proc/net/route)\b", lambda found: root + found.group(), tv.read(HERE + "/settle.sh")).replace("sleep 2", "sleep 0.1")
         settle = subprocess.Popen(["bash", "-c", script], env=dict(os.environ, PATH=root + "/bin:" + os.environ["PATH"]))
         for one in (settle, home, live):
             self.addCleanup(one.wait)
@@ -514,6 +514,7 @@ class Settled(unittest.TestCase):
                 root, settle, live = self.settle(version, kept)
                 time.sleep(0.8)
                 self.assertEqual((tv.read(root + "/done"), os.path.exists(root + "/run/tvs.settled")), ("", False), "the viewer has not come")
+                self.assertEqual(os.path.realpath(root + "/dev/dvb/adapter0/frontend0"), "/dev/null", "each program that asks for the tuner waits for it")
                 self.shows(root, live)
                 with self.assertRaises(subprocess.TimeoutExpired, msg="the TV has no network"):
                     settle.wait(1.5)
