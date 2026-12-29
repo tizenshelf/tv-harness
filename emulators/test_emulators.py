@@ -509,12 +509,12 @@ class Settled(unittest.TestCase):
     def test_live_tv_goes_when_its_viewer_has_come_and_with_a_network_the_start_is_over(self):
         """The viewer goes too where Home fills the screen: there Home opens it over an app."""
         ends_it, sleeps = "try-restart tvs_deamon aaa_tvs_deamon\n", "mount --bind %s/run/tvs.viewer /usr/apps/org.tizen.tv-viewer/bin/tv-viewer\n"
-        for version, kept, done, ends in (("9.0", False, sleeps + ends_it, True), ("6.0", False, ends_it, False), ("9.0", True, "", False)):
+        for version, kept, done, ends in (("9.0", False, sleeps + ends_it, True), ("6.0", False, ends_it, False), ("4.0", False, ends_it, False), ("9.0", True, "", False)):
             with self.subTest(version=version, live_tv=kept):
                 root, settle, live = self.settle(version, kept)
                 time.sleep(0.8)
                 self.assertEqual((tv.read(root + "/done"), os.path.exists(root + "/run/tvs.settled")), ("", False), "the viewer has not come")
-                self.assertEqual(os.path.realpath(root + "/dev/dvb/adapter0/frontend0"), "/dev/null", "each program that asks for the tuner waits for it")
+                self.assertEqual(os.path.lexists(root + "/dev/dvb/adapter0/frontend0"), version != "4.0", "4.0 tunes for ever, the others wait for a tuner")
                 self.shows(root, live)
                 with self.assertRaises(subprocess.TimeoutExpired, msg="the TV has no network"):
                     settle.wait(1.5)
