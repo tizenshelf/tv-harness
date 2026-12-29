@@ -266,17 +266,14 @@ def start(version, say, graphics="auto", live_tv=False, source=""):
     save for it ends, and the save is made.
     source: the name of a kept TV, whose disk takes the place of the plain one."""
     stop(version)  # what a start left that did not finish
-    files = images.prepare(version, say)
-    if source:
-        files = (kept_tvs(version)[source], *files[1:])
+    files = images.prepare(version, say, kept_tvs(version)[source] if source else "")
     save = saved(version, files[0])
     try:
-        if not glob.glob(save + "-*"):
-            keep(version, files, save, say, graphics)
+        keep_once(version, files, save, say, graphics)
         if boot(version, files, say, graphics, live_tv, save):
             return loaded(save + "-" + drawn_by(version))
         if not os.path.exists(save + "-" + drawn_by(version)):
-            keep(version, files, save, say, graphics)
+            keep_once(version, files, save, say, graphics, drawn_by(version))
             if boot(version, files, say, graphics, live_tv, save):
                 return loaded(save + "-" + drawn_by(version))
         shutil.rmtree(save + "-" + drawn_by(version), ignore_errors=True)
@@ -313,8 +310,7 @@ def ready_to_start(version: str, say: Callable[..., object]) -> None:
     stop(version)
     files = images.prepare(version, say)
     save = saved(version, files[0])
-    if not glob.glob(save + "-*"):
-        keep(version, files, save, say, "auto")
+    keep_once(version, files, save, say, "auto")
 
 
 def drawn_by(version: str) -> str:
@@ -344,7 +340,7 @@ def keep_disk(version: str, name: str, replace: bool = False) -> None:
     shell(version, "sync")
     folder_of_all, link = os.path.join(HOME, "images", version, "kept"), folder(version) + "/monitor.sock"
     place, new = os.path.join(folder_of_all, name), os.path.join(folder_of_all, "." + name + ".new")  # kept_tvs does not see the dot
-    with images.Lock("image-" + version):
+    with images.guard(version):
         shutil.rmtree(new, ignore_errors=True)
         os.makedirs(new)
         try:
@@ -375,6 +371,15 @@ def saved(version, disk):
     mark.update("".join(sorted(set(re.findall(r"^(?:model name|flags)\s*:.*$", read("/proc/cpuinfo"), re.M)))).encode())
     mark.update(read("/sys/devices/system/clocksource/clocksource0/current_clocksource").encode())
     return os.path.join(os.path.dirname(disk), "saved-" + mark.hexdigest()[:10])
+
+
+def keep_once(version, files, save, say, graphics, who="*"):
+    """TVs of homes that share their images start from the same save: one makes it, and the others wait. who: gpu or software, when that is known."""
+    if glob.glob(save + "-" + who):
+        return
+    with images.guard(version, lambda: say("preparing", step="save")):
+        if not glob.glob(save + "-" + who):
+            keep(version, files, save, say, graphics)
 
 
 def keep(version, files, save, say, graphics):

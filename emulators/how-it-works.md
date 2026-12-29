@@ -89,7 +89,8 @@ does not use, once a minute. With systemd, each TV also has a memory group of it
 a TV stops, and not your terminal.
 
 Versions that are downloaded or saved at the same time each reserve their disk space first: the one for which there is
-no room is refused at once.
+no room is refused at once. The files in `images/.promises` say who reserved how much. Homes whose `images` folder is a
+link to the same folder count together, and each disk and each save is made once for all of them.
 
 ## The files
 
