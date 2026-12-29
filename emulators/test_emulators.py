@@ -528,7 +528,7 @@ class Settled(unittest.TestCase):
         self.assertEqual([command.split()[0] for command in ran], ["[", "[", "[", "wascmd"])
         self.assertEqual(told, ["Tizen 9, which finishes its start"] * 2)
 
-    def settle(self, version, kept):
+    def settle(self, version, kept=False):
         """settle.sh itself, with stand-ins for the programs of a TV that it calls. Returns its folder, itself and the viewer."""
         root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, root)
@@ -540,13 +540,13 @@ class Settled(unittest.TestCase):
             file.write("NAME=Tizen\nVERSION_ID=%s.0\n" % version)
         home, live = [subprocess.Popen(["bash", "-c", "exec -a %s sleep 60" % name]) for name in ("csfs.dll", "tv-viewer")]
         for name, does in {"enlightenment_info": "cat %s/windows" % root, "systemctl": 'echo "$*" >> %s/done' % root, "mount": 'echo "mount $*" >> %s/done' % root,
-                           "pidof": "[ $1 = webappservice ] && echo 7 || echo %d" % live.pid}.items():
+                           "pidof": "[ $1 = webappservice ] && echo 7 || echo %d" % live.pid, "dbus-send": "[ ! -e %s/hangs ]" % root}.items():
             with open(root + "/bin/" + name, "w") as file:
                 file.write("#!/bin/bash\n" + does + "\n")
             os.chmod(root + "/bin/" + name, 0o755)
         for name in ("vconftool", "dlogutil", "iptables", "chsmack"):
             os.symlink("/bin/true", root + "/bin/" + name)
-        script = re.sub(r"/(run|etc|opt|dev/u?random|dev/snd|dev/dvb|proc/cmdline|proc/net/route)\b", lambda found: root + found.group(), tv.read(HERE + "/settle.sh")).replace("sleep 2", "sleep 0.1")
+        script = re.sub(r"/(run|etc|opt|dev/u?random|dev/snd|dev/dvb|proc/cmdline|proc/net/route)\b", lambda found: root + found.group(), tv.read(HERE + "/settle.sh")).replace("sleep 2", "sleep 0.1").replace("-ge 10", "-ge 1")
         settle = subprocess.Popen(["bash", "-c", script], env=dict(os.environ, PATH=root + "/bin:" + os.environ["PATH"]))
         for one in (settle, home, live):
             self.addCleanup(one.wait)
@@ -576,6 +576,18 @@ class Settled(unittest.TestCase):
                 self.assertTrue(os.path.exists(root + "/run/tvs.settled"))
                 self.assertEqual(tv.read(root + "/done"), done.replace("%s", root))
                 self.assertTrue(live.wait(5) if ends else live.poll() is None)
+
+    def test_a_window_manager_that_hangs_is_said_soon(self):
+        """The two windows never come then, and settle.sh waited two minutes for them and said that the start was over."""
+        root, settle, _ = self.settle("5.0")
+        time.sleep(1.5)
+        self.assertFalse(os.path.exists(root + "/run/tvs.no-window-manager"), "it answers: its windows can still come")
+        open(root + "/hangs", "w").close()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            settle.wait(3)
+        self.assertTrue(os.path.exists(root + "/run/tvs.no-window-manager"))
+        with mock.patch.object(tv.rootsh, "run", lambda path, command, seconds, same: ("hangs\n", 0)), self.assertRaisesRegex(images.Problem, "the window manager of Tizen 5.0 hangs"):
+            tv.settled("5.0")
 
     def test_a_start_that_never_ends_is_said(self):
         with mock.patch.object(tv, "SETTLE_S", -1), self.assertRaisesRegex(images.Problem, "the start of Tizen 9 is not over"):

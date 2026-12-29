@@ -756,7 +756,12 @@ SETTLE_S = 180
 def settled(version):
     """Returns when the start of the TV is over (settle.sh). A start does not wait for that, and who does something in the TV does."""
     late = time.monotonic() + SETTLE_S
-    while shell(version, "[ -e /run/tvs.settled ]")[1]:
+    while True:
+        said, goes_on = shell(version, "[ ! -e /run/tvs.no-window-manager ] || echo hangs; [ -e /run/tvs.settled ]")
+        if "hangs" in said:
+            raise Problem("the window manager of Tizen %s hangs since its start: the screen stays black\n       Start the TV again: tvs restart %s" % (version, version))
+        if not goes_on:
+            return
         if time.monotonic() > late:
             raise Problem("the start of Tizen %s is not over after %d seconds\n       See it: tvs view. What it does: tvs shell %s systemctl list-jobs" % (version, SETTLE_S, version))
         asked.get()[1]("Tizen %s, which finishes its start" % version)
